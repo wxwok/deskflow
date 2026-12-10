@@ -161,6 +161,279 @@ void MonitorLayoutTests::travelMapping()
   QCOMPARE(clampY, 100);
 }
 
+void MonitorLayoutTests::groupedClientKeepsRelativeAdjacency()
+{
+  const auto layout = userLayout();
+  int32_t clampX = 0;
+  int32_t clampY = 0;
+
+  // laptop's right edge is the operating-system neighbour of VX2263. Crossing it stays on workwin.
+  const auto across = layout.travel("workwin", 1910, 400, 1930, 400, clampX, clampY);
+  QVERIFY(!across.has_value());
+  QCOMPARE(clampX, 1930);
+  QCOMPARE(clampY, 400);
+
+  // The outside of the group still switches. Samsung's right edge meets dream.
+  const auto out = hit(layout, "workwin", 3840 + 3840 - 1, 100);
+  QVERIFY(out.has_value());
+  QVERIFY(out->computer == "dream");
+  QCOMPARE(out->travel, Direction::Right);
+  QCOMPARE(out->x, 0);
+  QCOMPARE(out->y, 100);
+}
+
+MonitorLayout twoEdgeLayout(bool separated)
+{
+  MonitorLayout layout;
+  layout.setComputer("work", 0, 0, {monitor("work", 0, 0, 2000, 800)});
+  const std::vector<deskflow::MonitorRect> monitors = {
+      monitor("panelA", 0, 0, 800, 600),
+      monitor("panelB", 800, 0, 800, 600),
+  };
+  // panelA's right edge meets work's left edge. panelB's left edge meets work's right edge.
+  // In the client operating system the two panels still share x = 800.
+  const std::vector<deskflow::MonitorPlace> places = {
+      {"panelA", -800, 100},
+      {"panelB", 2000, 200},
+  };
+  layout.setComputer("client", 0, 0, monitors, true, 0, separated, places);
+  return layout;
+}
+
+void MonitorLayoutTests::separatedScreensEnterOnDifferentEdges()
+{
+  const auto layout = twoEdgeLayout(true);
+  int32_t clampX = 0;
+  int32_t clampY = 0;
+
+  const auto fromLeft = hit(layout, "work", 0, 250);
+  QVERIFY(fromLeft.has_value());
+  QVERIFY(fromLeft->computer == "client");
+  QCOMPARE(fromLeft->travel, Direction::Left);
+  QCOMPARE(fromLeft->x, 799);
+  QCOMPARE(fromLeft->y, 150);
+
+  const auto fromRight = hit(layout, "work", 1999, 350);
+  QVERIFY(fromRight.has_value());
+  QVERIFY(fromRight->computer == "client");
+  QCOMPARE(fromRight->travel, Direction::Right);
+  QCOMPARE(fromRight->x, 800);
+  QCOMPARE(fromRight->y, 150);
+
+  const auto intoPanelA = layout.travel("work", 5, 250, -10, 250, clampX, clampY);
+  QVERIFY(intoPanelA.has_value());
+  QVERIFY(intoPanelA->computer == "client");
+  QCOMPARE(intoPanelA->x, 790);
+  QCOMPARE(intoPanelA->y, 150);
+
+  const auto intoPanelB = layout.travel("work", 1990, 350, 2015, 350, clampX, clampY);
+  QVERIFY(intoPanelB.has_value());
+  QVERIFY(intoPanelB->computer == "client");
+  QCOMPARE(intoPanelB->x, 815);
+  QCOMPARE(intoPanelB->y, 150);
+
+  // The raw point (820, 150) is inside panelB's operating-system rect, but the
+  // motion left panelA toward work. It must not jump to panelB.
+  const auto leavePanelA = layout.travel("client", 790, 150, 820, 150, clampX, clampY);
+  QVERIFY(leavePanelA.has_value());
+  QVERIFY(leavePanelA->computer == "work");
+  QCOMPARE(leavePanelA->x, 20);
+  QCOMPARE(leavePanelA->y, 250);
+
+  const auto leavePanelB = layout.travel("client", 810, 150, 780, 150, clampX, clampY);
+  QVERIFY(leavePanelB.has_value());
+  QVERIFY(leavePanelB->computer == "work");
+  QCOMPARE(leavePanelB->x, 1980);
+  QCOMPARE(leavePanelB->y, 350);
+
+  // Virtually adjacent screens of one client still continue, and the landing
+  // point is converted into the next screen's operating-system coordinates.
+  MonitorLayout touching;
+  touching.setComputer(
+      "client", 0, 0,
+      {
+          monitor("a", 0, 0, 100, 100),
+          monitor("b", 0, 100, 100, 100),
+      },
+      true, 0, true,
+      {
+          {"a", 0, 0},
+          {"b", 100, 0},
+      }
+  );
+  const auto across = touching.travel("client", 90, 40, 110, 40, clampX, clampY);
+  QVERIFY(!across.has_value());
+  QCOMPARE(clampX, 10);
+  QCOMPARE(clampY, 140);
+
+  touching.setComputer(
+      "client", 0, 0,
+      {
+          monitor("a", 0, 0, 100, 100),
+          monitor("b", 0, 100, 100, 100),
+      },
+      true, 0, true,
+      {
+          {"a", 0, 0},
+          {"b", 110, 0},
+      }
+  );
+  const auto gap = touching.travel("client", 90, 40, 130, 40, clampX, clampY);
+  QVERIFY(!gap.has_value());
+  QCOMPARE(clampX, 99);
+  QCOMPARE(clampY, 40);
+}
+
+void MonitorLayoutTests::separatedModeIsReversible()
+{
+  const auto separated = twoEdgeLayout(true);
+  const auto fromLeft = hit(separated, "work", 0, 250);
+  QVERIFY(fromLeft.has_value());
+  QCOMPARE(fromLeft->x, 799);
+  QCOMPARE(fromLeft->y, 150);
+
+  // The saved places stay on the placement, but grouped mode ignores them.
+  const auto grouped = twoEdgeLayout(false);
+  QVERIFY(!grouped.computers().at(1).separated);
+  QCOMPARE(static_cast<int>(grouped.computers().at(1).places.size()), 2);
+  QVERIFY(!hit(grouped, "work", 0, 250).has_value());
+  int32_t clampX = 0;
+  int32_t clampY = 0;
+  const auto seam = grouped.travel("client", 790, 150, 820, 150, clampX, clampY);
+  QVERIFY(!seam.has_value());
+  QCOMPARE(clampX, 820);
+  QCOMPARE(clampY, 150);
+
+  const auto restored = twoEdgeLayout(true);
+  const auto again = hit(restored, "work", 0, 250);
+  QVERIFY(again.has_value());
+  QCOMPARE(again->x, 799);
+  QCOMPARE(again->y, 150);
+  const auto leave = restored.travel("client", 790, 150, 820, 150, clampX, clampY);
+  QVERIFY(leave.has_value());
+  QCOMPARE(leave->x, 20);
+  QCOMPARE(leave->y, 250);
+}
+
+void MonitorLayoutTests::legacyLayoutStaysGrouped()
+{
+  const char *text = R"(section: layout
+	work:
+		origin = 0, 0
+		monitor = work, 0, 0, 2000, 800
+	client:
+		origin = 2000, 0
+		monitor = panelA, 0, 0, 800, 600
+		monitor = panelB, 800, 0, 800, 600
+end
+)";
+  std::stringstream input(text);
+  Config parsed(nullptr);
+  input >> parsed;
+  const auto client = parsed.monitorPlacements().find("client");
+  QVERIFY(client != parsed.monitorPlacements().end());
+  QVERIFY(!client->second.separated);
+  QCOMPARE(static_cast<int>(client->second.places.size()), 0);
+
+  MonitorLayout layout;
+  for (const auto &[name, placement] : parsed.monitorPlacements()) {
+    layout.setComputer(
+        name, placement.originX, placement.originY, placement.monitors, true, placement.z, placement.separated,
+        placement.places
+    );
+  }
+
+  int32_t clampX = 0;
+  int32_t clampY = 0;
+  const auto seam = layout.travel("client", 790, 100, 820, 100, clampX, clampY);
+  QVERIFY(!seam.has_value());
+  QCOMPARE(clampX, 820);
+  QCOMPARE(clampY, 100);
+
+  const auto entered = hit(layout, "work", 1999, 100);
+  QVERIFY(entered.has_value());
+  QVERIFY(entered->computer == "client");
+  QCOMPARE(entered->x, 0);
+  QCOMPARE(entered->y, 100);
+}
+
+void MonitorLayoutTests::separateModeConfigRoundTrip()
+{
+  const char *text = R"(section: layout
+	work:
+		origin = 0, 0
+		monitor = work, 0, 0, 2000, 800
+	client:
+		origin = 0, 0
+		mode = separate
+		monitor = panelA, 0, 0, 800, 600
+		monitor = Dell, U2720Q, 800, 0, 800, 600
+		place = panelA, -800, 100
+		place = Dell, U2720Q, 2000, 200
+	kept:
+		origin = 10, 20
+		monitor = only, 0, 0, 100, 80
+		place = only, 400, 500
+end
+)";
+  std::stringstream input(text);
+  Config parsed(nullptr);
+  input >> parsed;
+  const auto client = parsed.monitorPlacements().find("client");
+  const auto kept = parsed.monitorPlacements().find("kept");
+  QVERIFY(client != parsed.monitorPlacements().end());
+  QVERIFY(kept != parsed.monitorPlacements().end());
+  QVERIFY(client->second.separated);
+  QCOMPARE(static_cast<int>(client->second.places.size()), 2);
+  QVERIFY(client->second.places[0].name == "panelA");
+  QCOMPARE(client->second.places[0].x, -800);
+  QCOMPARE(client->second.places[0].y, 100);
+  QVERIFY(client->second.places[1].name == "Dell, U2720Q");
+  QCOMPARE(client->second.places[1].x, 2000);
+  QCOMPARE(client->second.places[1].y, 200);
+  QVERIFY(client->second.monitors[1].name == "Dell, U2720Q");
+  QVERIFY(!kept->second.separated);
+  QCOMPARE(static_cast<int>(kept->second.places.size()), 1);
+  QCOMPARE(kept->second.places[0].x, 400);
+  QCOMPARE(kept->second.places[0].y, 500);
+
+  std::stringstream output;
+  output << parsed;
+  const auto written = output.str();
+  QVERIFY(written.find("mode = group") == std::string::npos);
+  QVERIFY(written.find("mode = separate") != std::string::npos);
+  QVERIFY(written.find("place = panelA, -800, 100") != std::string::npos);
+  QVERIFY(written.find("place = Dell, U2720Q, 2000, 200") != std::string::npos);
+  QVERIFY(written.find("place = only, 400, 500") != std::string::npos);
+
+  // The core writer emits links before layout. A layout-first file is what the server loads.
+  const auto layoutAt = written.find("section: layout");
+  const auto optionsAt = written.find("section: options");
+  QVERIFY(layoutAt != std::string::npos);
+  QVERIFY(optionsAt != std::string::npos);
+  QVERIFY(optionsAt > layoutAt);
+  // Stop before section: options. Reading that section needs the network arch, which this test does not start.
+  std::stringstream layoutFirst(written.substr(layoutAt, optionsAt - layoutAt));
+  Config fromWriter(nullptr);
+  layoutFirst >> fromWriter;
+  QVERIFY(fromWriter == parsed);
+
+  std::stringstream second(text);
+  Config again(nullptr);
+  second >> again;
+  QVERIFY(again == parsed);
+
+  // A grouped computer keeps the saved place but does not use it.
+  MonitorLayout layout;
+  const auto &placement = kept->second;
+  layout.setComputer(
+      "kept", placement.originX, placement.originY, placement.monitors, true, placement.z, placement.separated,
+      placement.places
+  );
+  layout.setComputer("other", 500, 500, {monitor("other", 0, 0, 100, 80)});
+  QVERIFY(!hit(layout, "kept", 99, 40).has_value());
+}
+
 void MonitorLayoutTests::configRoundTrip()
 {
   const char *text = R"(section: layout
@@ -195,6 +468,8 @@ end
   QCOMPARE(workwin->second.originY, 1539);
   QCOMPARE(static_cast<int>(workwin->second.monitors.size()), 3);
   QVERIFY(workwin->second.monitors[2].name == "Samsung");
+  QVERIFY(!workwin->second.separated);
+  QCOMPARE(static_cast<int>(workwin->second.places.size()), 0);
 
   std::stringstream output;
   output << parsed;
@@ -624,6 +899,8 @@ end
   oldInput >> oldConfig;
   QCOMPARE(oldConfig.monitorPlacements().find("work")->second.z, 0);
   QCOMPARE(oldConfig.monitorPlacements().find("work")->second.originX, 1);
+  QVERIFY(!oldConfig.monitorPlacements().find("work")->second.separated);
+  QCOMPARE(static_cast<int>(oldConfig.monitorPlacements().find("work")->second.places.size()), 0);
 }
 
 void MonitorLayoutTests::disabledComputerIsNotASwitchTarget()
@@ -699,6 +976,51 @@ end
   QVERIFY(rule.find("switchToScreen(work)") != std::string::npos);
   QVERIFY(rule.find("sp7") == std::string::npos);
   QVERIFY(rule.find("missing") == std::string::npos);
+}
+
+void MonitorLayoutTests::snapDistanceFollowsConfiguration()
+{
+  const std::vector<deskflow::SnapRect> still = {placed(0, 0, 0, 100, 80)};
+  // 10 desktop pixels of gap between the right edge of still and the left edge of moving.
+  const std::vector<deskflow::SnapRect> moving = {placed(1, 110, 0, 50, 40)};
+
+  QCOMPARE(deskflow::snapThresholdForScale(12, 1.0), 12);
+  QCOMPARE(deskflow::snapThresholdForScale(12, 0.5), 24);
+  QCOMPARE(deskflow::snapThresholdForScale(12, 2.0), 6);
+  QCOMPARE(deskflow::snapThresholdForScale(12, 3.0), 4);
+  QCOMPARE(deskflow::snapThresholdForScale(12, 1000.0), 1);
+  QCOMPARE(deskflow::snapThresholdForScale(0, 1.0), 0);
+  QCOMPARE(deskflow::kDefaultSnapScreenPixels, 12);
+
+  const auto snapped = deskflow::snapMonitorPlacement(moving, still, deskflow::snapThresholdForScale(12, 1.0), true);
+  QCOMPARE(snapped.dx, -10);
+  QCOMPARE(snapped.dy, 0);
+  QVERIFY(snapped.snappedX);
+
+  const auto missed = deskflow::snapMonitorPlacement(moving, still, deskflow::snapThresholdForScale(4, 1.0), true);
+  QCOMPARE(missed.dx, 0);
+  QVERIFY(!missed.snappedX);
+
+  // Zoomed out, 12 screen pixels cover 24 desktop pixels, so the same 10px gap still snaps.
+  const auto zoomed = deskflow::snapMonitorPlacement(moving, still, deskflow::snapThresholdForScale(12, 0.5), true);
+  QCOMPARE(zoomed.dx, -10);
+  QCOMPARE(zoomed.dy, 0);
+  QVERIFY(zoomed.snappedX);
+
+  Settings::setValue(Settings::InternalConfig::SnapScreenPixels, 4);
+  QCOMPARE(Settings::value(Settings::InternalConfig::SnapScreenPixels).toInt(), 4);
+  const int configured =
+      deskflow::snapThresholdForScale(Settings::value(Settings::InternalConfig::SnapScreenPixels).toInt(), 1.0);
+  QCOMPARE(configured, 4);
+  const auto fromConfig = deskflow::snapMonitorPlacement(moving, still, configured, true);
+  QCOMPARE(fromConfig.dx, 0);
+
+  Settings::setValue(Settings::InternalConfig::SnapScreenPixels, deskflow::kDefaultSnapScreenPixels);
+  const int restored =
+      deskflow::snapThresholdForScale(Settings::value(Settings::InternalConfig::SnapScreenPixels).toInt(), 1.0);
+  QCOMPARE(restored, 12);
+  const auto restoredSnap = deskflow::snapMonitorPlacement(moving, still, restored, true);
+  QCOMPARE(restoredSnap.dx, -10);
 }
 
 QTEST_MAIN(MonitorLayoutTests)

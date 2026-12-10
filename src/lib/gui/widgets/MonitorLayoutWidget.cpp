@@ -32,14 +32,13 @@
 
 namespace {
 
-constexpr int kSnapScreenPixels = 12;
 constexpr int kPlaceholderWidth = 1920;
 constexpr int kPlaceholderHeight = 1080;
 constexpr int kOriginLimit = 20000000;
 
 QRect monitorGlobal(const LayoutComputer &computer, const LayoutMonitor &monitor)
 {
-  return {computer.originX + monitor.x, computer.originY + monitor.y, monitor.width, monitor.height};
+  return layoutMonitorRect(computer, monitor);
 }
 
 bool areasOverlap(const QRect &a, const QRect &b)
@@ -89,6 +88,23 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   auto *controls = new QVBoxLayout(m_controls);
   controls->setContentsMargins(0, 0, 0, 0);
   m_enabled = new QCheckBox(tr("Use monitor layout for pointer switching"), m_controls);
+  m_separate = new QCheckBox(tr("Place screens separately"), m_controls);
+  m_separate->setObjectName(QStringLiteral("place-separately"));
+  m_separate->setToolTip(
+      tr("On: each screen of the selected client can be dragged on its own, and the pointer enters the screen that "
+         "touches the edge you leave. Off: those screens sit in the arrangement the client computer reports and move "
+         "as one group. Switching off does not forget the separated positions.")
+  );
+  m_snap = new QSpinBox(m_controls);
+  m_snap->setObjectName(QStringLiteral("snap-screen-pixels"));
+  m_snap->setRange(0, 256);
+  m_snap->setPrefix(tr("Snap "));
+  m_snap->setSuffix(tr(" screen px"));
+  m_snap->setToolTip(
+      tr("How close an edge must come before it snaps, measured in screen pixels of this window. The view scales "
+         "the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale "
+         "and grows when the layout is zoomed out. Zero does not pull. The default is 12.")
+  );
   m_hint = new QLabel(m_controls);
   m_hint->setWordWrap(true);
   m_discoveryLabel = new QLabel(tr("Clients not in the layout"), m_controls);
@@ -138,7 +154,12 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   originRow->addWidget(m_stackDown);
   originRow->addWidget(m_stackBack);
   originRow->addStretch(1);
+  auto *modeRow = new QHBoxLayout();
+  modeRow->addWidget(m_separate);
+  modeRow->addWidget(m_snap);
+  modeRow->addStretch(1);
   controls->addWidget(m_enabled);
+  controls->addLayout(modeRow);
   controls->addWidget(m_hint);
   controls->addWidget(m_discoveryLabel);
   controls->addWidget(m_discoveryHost);
@@ -157,6 +178,50 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
     m_config.setUseMonitorLayout(checked);
     store();
   });
+  connect(m_separate, &QCheckBox::toggled, this, [this](bool checked) {
+    if (m_updatingSeparate || m_reloading || m_selected < 0 || m_selected >= m_layout.size()) {
+      return;
+    }
+    auto &computer = m_layout[m_selected];
+    if (computer.name == m_serverName) {
+      return;
+    }
+    if (checked) {
+      for (auto &monitor : computer.monitors) {
+        if (monitor.hasPlace) {
+          continue;
+        }
+        monitor.hasPlace = true;
+        monitor.placeX = computer.originX + monitor.x;
+        monitor.placeY = computer.originY + monitor.y;
+      }
+      computer.separated = true;
+      if (m_selectedMonitor < 0) {
+        m_selectedMonitor = 0;
+      }
+    } else {
+      computer.separated = false;
+    }
+    store();
+    syncOriginFields();
+    update();
+  });
+  const auto storedSnap = Settings::value(Settings::InternalConfig::SnapScreenPixels);
+  const int storedSnapPixels = storedSnap.isValid() ? storedSnap.toInt() : deskflow::kDefaultSnapScreenPixels;
+  m_snapPixels =
+      storedSnapPixels >= 0 && storedSnapPixels <= 256 ? storedSnapPixels : deskflow::kDefaultSnapScreenPixels;
+  m_updatingSeparate = true;
+  m_snap->setValue(m_snapPixels);
+  m_updatingSeparate = false;
+  connect(m_snap, &QSpinBox::valueChanged, this, [this](int value) {
+    if (m_reloading) {
+      return;
+    }
+    m_snapPixels = value;
+    Settings::setValue(Settings::InternalConfig::SnapScreenPixels, value);
+    Settings::proxy().setValue(Settings::InternalConfig::SnapScreenPixels, value);
+    update();
+  });
   connect(m_participation, &QPushButton::clicked, this, &MonitorLayoutWidget::toggleParticipation);
   connect(m_stackFront, &QPushButton::clicked, this, [this]() { restack(StackMove::Front); });
   connect(m_stackUp, &QPushButton::clicked, this, [this]() { restack(StackMove::Up); });
@@ -168,10 +233,15 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
     update();
   });
   const auto originEdited = [this](int) {
-    if (m_updatingOrigin || m_selected < 0) {
+    if (m_updatingOrigin || m_selected < 0 || m_selected >= m_layout.size()) {
       return;
     }
-    moveComputer(m_selected, m_originX->value(), m_originY->value(), false);
+    const auto &computer = m_layout.at(m_selected);
+    if (computer.separated && m_selectedMonitor >= 0 && m_selectedMonitor < computer.monitors.size()) {
+      moveMonitor(m_selected, m_selectedMonitor, m_originX->value(), m_originY->value(), false);
+    } else {
+      moveComputer(m_selected, m_originX->value(), m_originY->value(), false);
+    }
     store();
     update();
   };
@@ -189,12 +259,15 @@ bool MonitorLayoutWidget::isExternal() const
 void MonitorLayoutWidget::updateHint()
 {
   const auto drag =
-      tr("Drag a computer so its monitors touch or overlap another computer. Edges within about 12 px snap "
-         "together and line up; hold Alt or Shift to turn snapping off. A computer you drop on top of another "
-         "comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. "
-         "The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front "
-         "one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to "
-         "keep the grid links.");
+      tr("Drag a computer so its monitors touch or overlap another computer. Place screens separately to drag each "
+         "screen of the selected client on its own; switch it off to put that client back in its own arrangement. "
+         "The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view "
+         "scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold "
+         "Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the "
+         "front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server "
+         "stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one "
+         "receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep "
+         "the grid links.");
   if (!isExternal()) {
     m_hint->setText(drag);
     m_enabled->setEnabled(true);
@@ -255,6 +328,11 @@ void MonitorLayoutWidget::reloadFromConfig()
   if (m_selected >= m_layout.size()) {
     m_selected = -1;
   }
+  if (m_selected < 0 || !m_layout.at(m_selected).separated) {
+    m_selectedMonitor = -1;
+  } else if (m_selectedMonitor < 0 || m_selectedMonitor >= m_layout.at(m_selected).monitors.size()) {
+    m_selectedMonitor = 0;
+  }
   syncOriginFields();
   refreshDiscovery();
   refreshParticipation();
@@ -282,7 +360,8 @@ void MonitorLayoutWidget::ensureGridComputers()
   for (const auto &computer : m_layout) {
     names.insert(computer.name);
     for (const auto &monitor : computer.monitors) {
-      right = std::max(right, computer.originX + monitor.x + monitor.width);
+      const auto rect = layoutMonitorRect(computer, monitor);
+      right = (std::max)(right, rect.x() + rect.width());
     }
   }
 
@@ -346,7 +425,7 @@ void MonitorLayoutWidget::reloadReported()
     const auto body = Settings::value(key).toString();
     const auto monitors = parseMonitors(body);
     if (!monitors.isEmpty()) {
-      computer.monitors = monitors;
+      computer.monitors = deskflow::mergeReportedMonitors(computer.monitors, monitors);
       m_reported.insert(computer.name);
     }
   }
@@ -363,7 +442,7 @@ void MonitorLayoutWidget::applyReportedGeometry(const QString &computerName, con
   Settings::proxy().setValue(key, body);
   for (auto &computer : m_layout) {
     if (computer.name.compare(computerName, Qt::CaseInsensitive) == 0) {
-      computer.monitors = monitors;
+      computer.monitors = deskflow::mergeReportedMonitors(computer.monitors, monitors);
       m_reported.insert(computer.name);
       if (isExternal() || m_config.useMonitorLayout()) {
         store();
@@ -646,7 +725,7 @@ int MonitorLayoutWidget::computerAt(const QPointF &widgetPoint, bool includeServ
 
 int MonitorLayoutWidget::snapThreshold(const Transform &transform) const
 {
-  return std::max(1, static_cast<int>(std::lround(kSnapScreenPixels / std::max(transform.scale, 0.0001))));
+  return deskflow::snapThresholdForScale(m_snapPixels, transform.scale);
 }
 
 std::vector<deskflow::SnapRect> MonitorLayoutWidget::rectsFor(int index, int originX, int originY) const
@@ -657,10 +736,71 @@ std::vector<deskflow::SnapRect> MonitorLayoutWidget::rectsFor(int index, int ori
   }
   const auto &computer = m_layout.at(index);
   rects.reserve(static_cast<size_t>(computer.monitors.size()));
+  if (computer.separated) {
+    for (const auto &monitor : computer.monitors) {
+      const auto global = layoutMonitorRect(computer, monitor);
+      rects.push_back({global.x(), global.y(), global.width(), global.height(), index});
+    }
+    return rects;
+  }
   for (const auto &monitor : computer.monitors) {
     rects.push_back({originX + monitor.x, originY + monitor.y, monitor.width, monitor.height, index});
   }
   return rects;
+}
+
+int MonitorLayoutWidget::monitorIndexAt(int computerIndex, const QPointF &widgetPoint) const
+{
+  if (computerIndex < 0 || computerIndex >= m_layout.size()) {
+    return -1;
+  }
+  const auto transform = viewTransform();
+  const auto &computer = m_layout.at(computerIndex);
+  for (int index = computer.monitors.size() - 1; index >= 0; --index) {
+    const auto global = layoutMonitorRect(computer, computer.monitors.at(index));
+    const QRectF painted(
+        transform.originX + global.x() * transform.scale, transform.originY + global.y() * transform.scale,
+        global.width() * transform.scale, global.height() * transform.scale
+    );
+    if (painted.contains(widgetPoint)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+void MonitorLayoutWidget::moveMonitor(int computerIndex, int monitorIndex, int placeX, int placeY, bool enableSnap)
+{
+  if (computerIndex < 0 || computerIndex >= m_layout.size() || m_layout.at(computerIndex).name == m_serverName) {
+    return;
+  }
+  auto &computer = m_layout[computerIndex];
+  if (monitorIndex < 0 || monitorIndex >= computer.monitors.size()) {
+    return;
+  }
+  const auto &movingMonitor = computer.monitors.at(monitorIndex);
+  const std::vector<deskflow::SnapRect> moving{
+      {placeX, placeY, movingMonitor.width, movingMonitor.height, computerIndex}
+  };
+  std::vector<deskflow::SnapRect> stationary;
+  for (int other = 0; other < m_layout.size(); ++other) {
+    const auto &otherComputer = m_layout.at(other);
+    for (int index = 0; index < otherComputer.monitors.size(); ++index) {
+      if (other == computerIndex && index == monitorIndex) {
+        continue;
+      }
+      const auto global = layoutMonitorRect(otherComputer, otherComputer.monitors.at(index));
+      stationary.push_back({global.x(), global.y(), global.width(), global.height(), other});
+    }
+  }
+  const auto result = deskflow::snapMonitorPlacement(moving, stationary, snapThreshold(viewTransform()), enableSnap);
+  auto &target = computer.monitors[monitorIndex];
+  target.hasPlace = true;
+  target.placeX = placeX + result.dx;
+  target.placeY = placeY + result.dy;
+  raiseIfOverlapping(computerIndex);
+  m_guides = m_dragIndex == computerIndex ? result.guides : std::vector<deskflow::SnapGuide>{};
+  syncOriginFields();
 }
 
 void MonitorLayoutWidget::moveComputer(int index, int originX, int originY, bool enableSnap)
@@ -693,17 +833,41 @@ void MonitorLayoutWidget::syncOriginFields()
   const bool editable = selected && m_layout.at(m_selected).name != m_serverName;
   m_originX->setEnabled(editable);
   m_originY->setEnabled(editable);
+  m_updatingSeparate = true;
+  m_separate->setEnabled(editable);
   if (!selected) {
     m_originLabel->setText(tr("No computer selected"));
+    m_separate->setChecked(false);
+    m_updatingSeparate = false;
     refreshParticipation();
     return;
   }
   const auto &computer = m_layout.at(m_selected);
-  m_originLabel->setText(computer.name);
-  m_updatingOrigin = true;
-  m_originX->setValue(computer.originX);
-  m_originY->setValue(computer.originY);
-  m_updatingOrigin = false;
+  m_separate->setChecked(editable && computer.separated);
+  m_updatingSeparate = false;
+  const bool editScreen = editable && computer.separated && !computer.monitors.isEmpty();
+  if (editScreen) {
+    if (m_selectedMonitor < 0 || m_selectedMonitor >= computer.monitors.size()) {
+      m_selectedMonitor = 0;
+    }
+    const auto &monitor = computer.monitors.at(m_selectedMonitor);
+    const auto rect = layoutMonitorRect(computer, monitor);
+    m_originLabel->setText(QStringLiteral("%1 / %2").arg(computer.name, monitor.name));
+    m_originX->setToolTip(tr("Top-left of the selected screen on the shared desktop, in desktop pixels."));
+    m_originY->setToolTip(m_originX->toolTip());
+    m_updatingOrigin = true;
+    m_originX->setValue(rect.x());
+    m_originY->setValue(rect.y());
+    m_updatingOrigin = false;
+  } else {
+    m_originLabel->setText(computer.name);
+    m_originX->setToolTip(tr("Exact layout origin of the selected computer, in desktop pixels."));
+    m_originY->setToolTip(m_originX->toolTip());
+    m_updatingOrigin = true;
+    m_originX->setValue(computer.originX);
+    m_originY->setValue(computer.originY);
+    m_updatingOrigin = false;
+  }
   refreshParticipation();
 }
 
@@ -713,7 +877,15 @@ void MonitorLayoutWidget::nudge(int dx, int dy, bool enableSnap)
     return;
   }
   const auto &computer = m_layout.at(m_selected);
-  moveComputer(m_selected, computer.originX + dx, computer.originY + dy, enableSnap);
+  if (computer.separated && !computer.monitors.isEmpty() && computer.name != m_serverName) {
+    if (m_selectedMonitor < 0 || m_selectedMonitor >= computer.monitors.size()) {
+      m_selectedMonitor = 0;
+    }
+    const auto rect = layoutMonitorRect(computer, computer.monitors.at(m_selectedMonitor));
+    moveMonitor(m_selected, m_selectedMonitor, rect.x() + dx, rect.y() + dy, enableSnap);
+  } else {
+    moveComputer(m_selected, computer.originX + dx, computer.originY + dy, enableSnap);
+  }
   store();
   update();
 }
@@ -769,7 +941,10 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
     const bool fanned = m_fanGroup >= 0 && overlapGroup(m_fanGroup).contains(index);
     const bool showOwnName = !stacked || !fullyCovered(index);
     const auto *primary = largestMonitor(computer);
+    int monitorIndex = 0;
     for (const auto &monitor : computer.monitors) {
+      const bool monitorSelected = selected && (!computer.separated || monitorIndex == m_selectedMonitor);
+      ++monitorIndex;
       const auto global = monitorGlobal(computer, monitor);
       const QRect painted(
           static_cast<int>(std::lround(transform.originX + global.x() * transform.scale)),
@@ -782,14 +957,14 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
         painter.fillRect(painted.translated(4, 4), QColor(0, 0, 0, 50));
       }
       painter.fillRect(painted, fill);
-      QPen pen(selected ? QColor(255, 220, 120) : (top ? QColor(210, 225, 255) : QColor(Qt::white)));
-      pen.setWidth(selected || top ? 2 : 1);
+      QPen pen(monitorSelected ? QColor(255, 220, 120) : (top ? QColor(210, 225, 255) : QColor(Qt::white)));
+      pen.setWidth(monitorSelected || top ? 2 : 1);
       if (offline) {
-        pen.setColor(selected ? QColor(255, 220, 120) : QColor(140, 200, 230));
+        pen.setColor(monitorSelected ? QColor(255, 220, 120) : QColor(140, 200, 230));
         pen.setStyle(Qt::DashLine);
         pen.setWidth(2);
       } else if (disabled) {
-        pen.setColor(selected ? QColor(255, 220, 120) : QColor(190, 190, 190));
+        pen.setColor(monitorSelected ? QColor(255, 220, 120) : QColor(190, 190, 190));
         pen.setStyle(reported ? Qt::SolidLine : Qt::DashLine);
       } else {
         pen.setStyle(reported ? Qt::SolidLine : Qt::DashLine);
@@ -872,10 +1047,25 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
 
 void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
 {
+  const auto selectAt = [this](const QPointF &point, bool drag) {
+    m_selected = computerAt(point, true);
+    m_dragIndex = drag ? computerAt(point, false) : -1;
+    m_dragMonitor = -1;
+    m_selectedMonitor = -1;
+    if (m_selected < 0 || m_selected >= m_layout.size() || !m_layout.at(m_selected).separated) {
+      return;
+    }
+    m_selectedMonitor = monitorIndexAt(m_selected, point);
+    if (m_selectedMonitor < 0) {
+      m_selectedMonitor = 0;
+    }
+    if (m_dragIndex == m_selected) {
+      m_dragMonitor = m_selectedMonitor;
+    }
+  };
   if (event->button() == Qt::RightButton) {
     setFocus(Qt::MouseFocusReason);
-    m_selected = computerAt(event->position(), true);
-    m_dragIndex = -1;
+    selectAt(event->position(), false);
     syncOriginFields();
     update();
     showStackMenu(event->globalPosition().toPoint());
@@ -885,14 +1075,20 @@ void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
     return;
   }
   setFocus(Qt::MouseFocusReason);
-  m_selected = computerAt(event->position(), true);
-  m_dragIndex = computerAt(event->position(), false);
+  selectAt(event->position(), true);
   m_dragLast = event->position();
   m_guides.clear();
   if (m_dragIndex >= 0) {
     m_fanGroup = -1;
-    m_freeX = m_layout.at(m_dragIndex).originX;
-    m_freeY = m_layout.at(m_dragIndex).originY;
+    const auto &computer = m_layout.at(m_dragIndex);
+    if (computer.separated && m_dragMonitor >= 0 && m_dragMonitor < computer.monitors.size()) {
+      const auto rect = layoutMonitorRect(computer, computer.monitors.at(m_dragMonitor));
+      m_freeX = rect.x();
+      m_freeY = rect.y();
+    } else {
+      m_freeX = computer.originX;
+      m_freeY = computer.originY;
+    }
   }
   syncOriginFields();
   update();
@@ -913,7 +1109,14 @@ void MonitorLayoutWidget::mouseMoveEvent(QMouseEvent *event)
   m_freeX += delta.x() / transform.scale;
   m_freeY += delta.y() / transform.scale;
   const bool enableSnap = (event->modifiers() & (Qt::AltModifier | Qt::ShiftModifier)) == 0;
-  moveComputer(m_dragIndex, static_cast<int>(std::lround(m_freeX)), static_cast<int>(std::lround(m_freeY)), enableSnap);
+  const int x = static_cast<int>(std::lround(m_freeX));
+  const int y = static_cast<int>(std::lround(m_freeY));
+  const auto &computer = m_layout.at(m_dragIndex);
+  if (computer.separated && m_dragMonitor >= 0) {
+    moveMonitor(m_dragIndex, m_dragMonitor, x, y, enableSnap);
+  } else {
+    moveComputer(m_dragIndex, x, y, enableSnap);
+  }
   update();
 }
 
@@ -923,6 +1126,7 @@ void MonitorLayoutWidget::mouseReleaseEvent(QMouseEvent *)
     store();
   }
   m_dragIndex = -1;
+  m_dragMonitor = -1;
   m_guides.clear();
   update();
 }

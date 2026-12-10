@@ -43,15 +43,38 @@ On the primary computer the pointer is still inside a monitor. The edge pixel (t
 
 Corner locking still uses the bounding box. Switch delay and double-tap still apply to edge crossings.
 
+## Grouped and separate clients
+
+Each client has a layout mode. The server computer stays one group: its monitors are not pulled apart, because a Wayland server can only barrier the outside of its own monitor union.
+
+- `group` (the default). The client's monitors keep the relative positions reported by its operating system. The layout page drags them as one group, using that client's `origin`.
+- `separate`. Each of that client's monitors has its own virtual top-left (`place`) and can be dragged on its own. Two client screens can sit on two different outer edges of the server. The pointer enters the screen that touches the edge it left, and the landing point is converted into that screen's real operating-system coordinates. Virtual neighbours are not the same as operating-system neighbours: after the screens are pulled apart, the server does not treat them as adjacent just because the client operating system still has them side by side. If you place them so their virtual edges touch again, the pointer does continue from one to the other, and the coordinates are still converted into the screen that was entered.
+
+Switching is reversible. Turning separate mode off puts the screens back at `origin` plus their operating-system positions. The `place` lines stay in the config, so turning separate mode on again restores the positions that were dragged. Both the mode and the places are saved, and they are still there after a restart.
+
+Old files have neither field. They stay in group mode.
+
+```
+mode = separate
+place = laptop, -1920, 2160
+place = VX2263, 6840, 459
+```
+
+`place` is the virtual top-left, in shared-desktop pixels. The `monitor` line is unchanged and is still that screen's rectangle on the client. A `place` whose name does not match a `monitor` is ignored. A separated monitor with no `place` falls back to `origin` plus its operating-system position. `mode = group`, or no `mode` line, ignores `place` for pointer switching but does not delete it.
+
 ## Wayland, X11, Windows, macOS
 
 Wayland input capture only notices an edge that has a pointer barrier, and a barrier must lie on the outside of the union of the zones and on a single zone. The portal backend places barriers on the free parts of each zone edge (the parts no other zone touches, which includes concave notches) that overlap a switch edge. If the portal coordinates cannot be matched to those edges, it falls back to every free edge; a dead edge is captured and then released. Legacy mode, used when the layout is empty, still barriers only the outer bounding-box sides that have a neighbour.
+
+Separating a client's screens does not move the server's own monitors. If two server screens touch in the operating system, their shared seam still cannot hold a barrier. Client screens are placed only in Deskflow's virtual layout, not by changing the client operating system's arrangement. On Windows that system arrangement cannot leave a gap between monitors anyway; corner-to-corner is as far as it goes.
 
 X11, Windows, and macOS report pointer motion. The server treats the edge pixel as the switch. The Windows hook is told about a bounding-box side only when a switch edge lies on that extreme, so it does not trap the cursor on a dead outer edge. Interior edges are seen because the hook forwards every move and the compositor clamps the cursor to the monitor.
 
 ## Arrangement view
 
-The server configuration dialog opens maximized. Its title-bar button restores a normal window for that visit; the next open is maximized again. The Monitor layout tab drags each client as one group. The server stays where it is. While dragging, a monitor edge within about 12 screen pixels of another computer's monitor edge snaps to it. The axes are independent: opposite edges meet with no gap (left against right, top against bottom), and parallel edges line up (top against top, and the same for the other sides). The nearest edge wins. Overlap is kept: the computer you drop on top of another comes to the front. Hold Alt or Shift while dragging to ignore the magnet. The origin boxes set an exact position, and the arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. Orange marks the edges that will switch the pointer.
+The server configuration dialog opens maximized. Its title-bar button restores a normal window for that visit; the next open is maximized again. In group mode the Monitor layout tab drags each client as one group. "Place screens separately" switches the selected client: each of its screens can then be dragged, nudged, and given an exact top-left of its own. The X and Y boxes edit the group origin in group mode, and the selected screen's top-left in separate mode. The server stays where it is and cannot be separated here.
+
+The Snap box sets the magnet distance. The unit is **screen pixels** of the layout window, not shared-desktop pixels. The default is 12, which is the distance the view used before the box existed. The view scales every screen to fit the window, so the desktop distance that snaps is `max(1, round(screenPixels / scale))` and grows when the layout is zoomed out. The on-screen distance stays the size you set. Zero does not pull. The value is saved as `internalConfig/snapScreenPixels` and is a property of this desk, not of `section: layout`. While dragging, a monitor edge within that distance of another monitor edge snaps to it. The axes are independent: opposite edges meet with no gap (left against right, top against bottom), and parallel edges line up (top against top, and the same for the other sides). The nearest edge wins. In separate mode the screen being dragged can also snap to the other screens of the same client. Overlap is kept: the computer you drop on top of another comes to the front. Hold Alt or Shift while dragging to ignore the magnet. The arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. Cyan dashed lines are the guides drawn while a snap is active. Orange 3 px lines are the edges that will switch the pointer.
 
 A stack draws every member's name in a small list on the front screen, numbered from the front, with the front name slightly stronger. The list sits inside that screen. The front screen is brighter and casts a shadow; screens behind it are faded. Hovering a stack whose back screens are completely covered fans the members into separate cards so one can be clicked. The cards stay centered on that screen and do not follow the pointer, and the screen rectangle remains underneath them. Each card shows the computer name, its largest resolution, and its place as 1/N. The four stack buttons, and the same names on the right-click menu, reorder the selected computer. They stay disabled when it overlaps nothing.
 

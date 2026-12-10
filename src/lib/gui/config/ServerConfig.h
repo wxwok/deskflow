@@ -14,6 +14,7 @@
 #include "gui/config/ComputerList.h"
 
 #include <QList>
+#include <QRect>
 
 class QTextStream;
 class QSettings;
@@ -29,6 +30,10 @@ struct LayoutMonitor
   int y = 0;
   int width = 0;
   int height = 0;
+  //! Virtual top-left on the shared desktop. Used only while the computer is separated.
+  bool hasPlace = false;
+  int placeX = 0;
+  int placeY = 0;
 
   bool operator==(const LayoutMonitor &) const = default;
 };
@@ -42,9 +47,25 @@ struct LayoutComputer
   QList<LayoutMonitor> monitors;
   //! Higher values are in front. Old layouts omit it and stay at 0.
   int z = 0;
+  //! False keeps the operating-system arrangement and drags every screen together.
+  bool separated = false;
 
   bool operator==(const LayoutComputer &) const = default;
 };
+
+//! Shared-desktop rectangle of one monitor.
+/*!
+Grouped computers use \c origin + the operating-system position. Separated
+computers use the saved place. A separated monitor without a place falls
+back to the grouped position.
+*/
+inline QRect layoutMonitorRect(const LayoutComputer &computer, const LayoutMonitor &monitor)
+{
+  if (computer.separated && monitor.hasPlace) {
+    return {monitor.placeX, monitor.placeY, monitor.width, monitor.height};
+  }
+  return {computer.originX + monitor.x, computer.originY + monitor.y, monitor.width, monitor.height};
+}
 
 class ServerConfig : public ComputerConfig
 {

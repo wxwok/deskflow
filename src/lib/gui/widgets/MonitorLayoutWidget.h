@@ -90,6 +90,8 @@ private:
   int computerAt(const QPointF &widgetPoint, bool includeServer) const;
   int snapThreshold(const Transform &transform) const;
   void moveComputer(int index, int originX, int originY, bool enableSnap);
+  void moveMonitor(int computerIndex, int monitorIndex, int placeX, int placeY, bool enableSnap);
+  int monitorIndexAt(int computerIndex, const QPointF &widgetPoint) const;
   void syncOriginFields();
   void nudge(int dx, int dy, bool enableSnap);
   void store();
@@ -133,6 +135,9 @@ private:
   QString m_serverName;
   QWidget *m_controls = nullptr;
   QCheckBox *m_enabled = nullptr;
+  QCheckBox *m_separate = nullptr;
+  QSpinBox *m_snap = nullptr;
+  int m_snapPixels = deskflow::kDefaultSnapScreenPixels;
   QLabel *m_hint = nullptr;
   QLabel *m_discoveryLabel = nullptr;
   QLabel *m_status = nullptr;
@@ -156,7 +161,10 @@ private:
   QSpinBox *m_originX = nullptr;
   QSpinBox *m_originY = nullptr;
   int m_dragIndex = -1;
+  int m_dragMonitor = -1;
   int m_selected = -1;
+  int m_selectedMonitor = -1;
+  bool m_updatingSeparate = false;
   double m_freeX = 0.0;
   double m_freeY = 0.0;
   QPointF m_dragLast;

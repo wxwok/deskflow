@@ -764,7 +764,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Drag a computer so its monitors touch or overlap another computer. Edges within about 12 px snap together and line up; hold Alt or Shift to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
-        <translation>拖动一台计算机，使其显示器与另一台相接或重叠。相距约 12 像素的边缘会吸附并对齐；按住 Alt 或 Shift 可关闭吸附。拖到另一台上松手后，它会到最前面。方向键每次移动 1 像素，按住 Shift 为 10 像素；按住 Alt 则移动时不吸附。服务器保持不动。橙色线条是会切换指针的边缘。屏幕重叠处只有最前面的一台接收指针，下面的在该处暂停，但仍留在布局里。关闭此选项则继续使用网格链接。</translation>
+        <translation type="vanished">拖动一台计算机，使其显示器与另一台相接或重叠。相距约 12 像素的边缘会吸附并对齐；按住 Alt 或 Shift 可关闭吸附。拖到另一台上松手后，它会到最前面。方向键每次移动 1 像素，按住 Shift 为 10 像素；按住 Alt 则移动时不吸附。服务器保持不动。橙色线条是会切换指针的边缘。屏幕重叠处只有最前面的一台接收指针，下面的在该处暂停，但仍留在布局里。关闭此选项则继续使用网格链接。</translation>
     </message>
     <message>
         <source>Clients not in the layout</source>
@@ -861,6 +861,38 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <message>
         <source>Offline</source>
         <translation>离线</translation>
+    </message>
+    <message>
+        <source>Place screens separately</source>
+        <translation>分别放置屏幕</translation>
+    </message>
+    <message>
+        <source>On: each screen of the selected client can be dragged on its own, and the pointer enters the screen that touches the edge you leave. Off: those screens sit in the arrangement the client computer reports and move as one group. Switching off does not forget the separated positions.</source>
+        <translation>开启：所选客户端的每块屏幕可以单独拖动，指针从哪条边离开，就进入贴着这条边的那块屏幕。关闭：这些屏幕按客户端电脑上报的相对位置排成一组，一起移动。关闭后不会忘掉分离模式下放过的位置。</translation>
+    </message>
+    <message>
+        <source>Snap </source>
+        <translation>吸附 </translation>
+    </message>
+    <message>
+        <source> screen px</source>
+        <translation> 屏幕像素</translation>
+    </message>
+    <message>
+        <source>How close an edge must come before it snaps, measured in screen pixels of this window. The view scales the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale and grows when the layout is zoomed out. Zero does not pull. The default is 12.</source>
+        <translation>边缘靠近到这个距离内才会吸附，单位是这个窗口的屏幕像素。视图会把整张桌面缩放到窗口里，所以对应的桌面距离大约是这个值除以视图缩放，布局缩得越小，桌面距离越大。0 表示不吸。默认是 12。</translation>
+    </message>
+    <message>
+        <source>Drag a computer so its monitors touch or overlap another computer. Place screens separately to drag each screen of the selected client on its own; switch it off to put that client back in its own arrangement. The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
+        <translation>拖动一台计算机，使其显示器与另一台相接或重叠。勾选「分别放置屏幕」后，所选客户端的每块屏幕可以单独拖动；取消勾选则按该客户端自己的排列恢复成一组。吸附框的距离是这个窗口的屏幕像素，不是桌面坐标。视图会把所有屏幕缩放到窗口里，所以桌面距离大约是这个值除以视图缩放。按住 Alt 或 Shift 可关闭吸附。拖到另一台上松手后，它会到最前面。方向键每次移动 1 像素，按住 Shift 为 10 像素；按住 Alt 则移动时不吸附。服务器保持不动。橙色线条是会切换指针的边缘。屏幕重叠处只有最前面的一台接收指针，下面的在该处暂停，但仍留在布局里。关闭此选项则继续使用网格链接。</translation>
+    </message>
+    <message>
+        <source>Top-left of the selected screen on the shared desktop, in desktop pixels.</source>
+        <translation>所选屏幕在共享桌面上的左上角，单位是桌面像素。</translation>
+    </message>
+    <message>
+        <source>Exact layout origin of the selected computer, in desktop pixels.</source>
+        <translation>所选电脑的布局原点，单位是桌面像素。</translation>
     </message>
 </context>
 <context>

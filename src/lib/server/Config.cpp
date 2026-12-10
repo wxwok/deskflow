@@ -752,7 +752,8 @@ void Config::readSectionLinks(ConfigReadContext &s)
 }
 
 void Config::setMonitorPlacement(
-    const std::string &name, int32_t originX, int32_t originY, std::vector<deskflow::MonitorRect> monitors, int32_t z
+    const std::string &name, int32_t originX, int32_t originY, std::vector<deskflow::MonitorRect> monitors, int32_t z,
+    bool separated, std::vector<deskflow::MonitorPlace> places
 )
 {
   std::erase_if(monitors, [](const deskflow::MonitorRect &monitor) { return !monitor.valid(); });
@@ -760,7 +761,9 @@ void Config::setMonitorPlacement(
     m_monitorPlacements.erase(name);
     return;
   }
-  m_monitorPlacements.insert_or_assign(name, MonitorPlacement{originX, originY, std::move(monitors), z});
+  m_monitorPlacements.insert_or_assign(
+      name, MonitorPlacement{originX, originY, std::move(monitors), z, separated, std::move(places)}
+  );
 }
 
 void Config::clearMonitorLayout()
@@ -816,15 +819,19 @@ void Config::readSectionLayout(ConfigReadContext &s)
   int32_t originX = 0;
   int32_t originY = 0;
   int32_t z = 0;
+  bool separated = false;
   std::vector<deskflow::MonitorRect> monitors;
+  std::vector<deskflow::MonitorPlace> places;
   const auto commit = [&]() {
     if (!computer.empty()) {
-      setMonitorPlacement(computer, originX, originY, monitors, z);
+      setMonitorPlacement(computer, originX, originY, monitors, z, separated, places);
     }
     monitors.clear();
+    places.clear();
     originX = 0;
     originY = 0;
     z = 0;
+    separated = false;
   };
 
   while (s.readLine(line)) {
@@ -891,6 +898,36 @@ void Config::readSectionLayout(ConfigReadContext &s)
       if (!parseInt(value, z)) {
         throw ServerConfigReadException(s, "invalid layout z");
       }
+    } else if (key == "mode") {
+      if (value == "separate") {
+        separated = true;
+      } else if (value == "group") {
+        separated = false;
+      } else {
+        throw ServerConfigReadException(s, "invalid layout mode");
+      }
+    } else if (key == "place") {
+      const auto parts = splitComma(value);
+      if (parts.size() < 3) {
+        throw ServerConfigReadException(s, "invalid layout place");
+      }
+      int32_t placeX = 0;
+      int32_t placeY = 0;
+      const auto count = parts.size();
+      if (!parseInt(parts[count - 2], placeX) || !parseInt(parts[count - 1], placeY)) {
+        throw ServerConfigReadException(s, "invalid layout place");
+      }
+      std::string placeName;
+      for (size_t index = 0; index + 2 < count; ++index) {
+        if (index != 0) {
+          placeName += ", ";
+        }
+        placeName += parts[index];
+      }
+      if (placeName.empty()) {
+        throw ServerConfigReadException(s, "invalid layout place");
+      }
+      places.push_back(deskflow::MonitorPlace{placeName, placeX, placeY});
     } else {
       throw ServerConfigReadException(s, "unknown layout key \"%{1}\"", key);
     }
@@ -1467,9 +1504,15 @@ std::ostream &operator<<(std::ostream &s, const Config &config)
       s << "\t" << name << ":" << std::endl;
       s << "\t\torigin = " << placement.originX << ", " << placement.originY << std::endl;
       s << "\t\tz = " << placement.z << std::endl;
+      if (placement.separated) {
+        s << "\t\tmode = separate" << std::endl;
+      }
       for (const auto &monitor : placement.monitors) {
         s << "\t\tmonitor = " << monitor.name << ", " << monitor.x << ", " << monitor.y << ", " << monitor.width << ", "
           << monitor.height << std::endl;
+      }
+      for (const auto &place : placement.places) {
+        s << "\t\tplace = " << place.name << ", " << place.x << ", " << place.y << std::endl;
       }
     }
     s << "end" << std::endl;

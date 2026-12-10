@@ -16,7 +16,13 @@ private Q_SLOTS:
   void initTestCase();
   void edgeAdjacency();
   void travelMapping();
+  void groupedClientKeepsRelativeAdjacency();
+  void separatedScreensEnterOnDifferentEdges();
+  void separatedModeIsReversible();
+  void legacyLayoutStaysGrouped();
+  void separateModeConfigRoundTrip();
   void configRoundTrip();
+  void snapDistanceFollowsConfiguration();
   void snapAdjacencyAndAlignment();
   void snapAllowsOverlap();
   void switchEdgeSegments();

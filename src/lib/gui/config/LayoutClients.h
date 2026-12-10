@@ -76,6 +76,10 @@ void unregisterComputer(const QString &name);
 
 QList<LayoutMonitor> parseMonitorBody(const QString &body);
 QList<LayoutMonitor> reportedMonitors(const QString &computerName);
+
+//! Replace operating-system rectangles and keep saved virtual places by monitor name.
+QList<LayoutMonitor> mergeReportedMonitors(const QList<LayoutMonitor> &previous, const QList<LayoutMonitor> &reported);
+
 QList<LayoutComputer> parseLayoutSection(const QString &configText);
 QString replaceLayoutSection(const QString &configText, const QList<LayoutComputer> &layout);
 LayoutComputer
