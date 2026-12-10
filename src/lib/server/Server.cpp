@@ -978,7 +978,8 @@ void Server::rebuildMonitorLayout()
       const auto canonical = getName(client);
       const bool enabled = m_config == nullptr || !m_config->isComputerDisabled(canonical);
       m_monitorLayout.setComputer(
-          canonical, placement.originX, placement.originY, std::move(monitors), enabled, placement.z
+          canonical, placement.originX, placement.originY, std::move(monitors), enabled, placement.z,
+          placement.separated, placement.places
       );
     }
   }
@@ -1035,6 +1036,9 @@ BaseClientProxy *Server::clientByCanonicalName(const std::string &name) const
 
 bool Server::layoutGlobal(const std::string &name, int32_t x, int32_t y, int32_t &globalX, int32_t &globalY) const
 {
+  if (m_monitorLayout.mapToGlobal(name, x, y, globalX, globalY)) {
+    return true;
+  }
   if (m_config == nullptr) {
     return false;
   }
@@ -1042,9 +1046,10 @@ bool Server::layoutGlobal(const std::string &name, int32_t x, int32_t y, int32_t
   if (placement == m_config->monitorPlacements().end()) {
     return false;
   }
-  globalX = placement->second.originX + x;
-  globalY = placement->second.originY + y;
-  return true;
+  return deskflow::mapPlacementPoint(
+      placement->second.separated, placement->second.originX, placement->second.originY, placement->second.monitors,
+      placement->second.places, x, y, globalX, globalY
+  );
 }
 
 std::vector<deskflow::StackCandidate> Server::stackCandidatesAt(int32_t globalX, int32_t globalY) const
@@ -1083,7 +1088,7 @@ std::vector<deskflow::StackCandidate> Server::stackCandidatesAt(int32_t globalX,
     }
     deskflow::appendStackCandidate(
         candidates, name, placement.z, extraOrder, availability, placement.originX, placement.originY,
-        placement.monitors, globalX, globalY
+        placement.monitors, globalX, globalY, placement.separated, placement.places
     );
     --extraOrder;
   }

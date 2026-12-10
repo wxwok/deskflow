@@ -343,8 +343,10 @@ public:
 
   //! One computer's monitors placed on the shared virtual desktop.
   /*!
-  \c originX/Y is added to each monitor's local coordinates. Monitors stay
-  in the arrangement reported by that computer.
+  Grouped placement adds \c originX/Y to each monitor's operating-system
+  coordinates. Separate placement uses \c places for each monitor's virtual
+  top-left and still reports operating-system coordinates to the client.
+  Old files omit \c separated and \c places, which means grouped.
   */
   struct MonitorPlacement
   {
@@ -353,6 +355,10 @@ public:
     std::vector<deskflow::MonitorRect> monitors;
     //! Higher values are drawn and hit-tested in front. Omitted in old files, which means 0.
     int32_t z = 0;
+    //! False arranges every monitor from \c origin and the operating-system rects.
+    bool separated = false;
+    //! Saved virtual top-lefts. Kept when \c separated is false so the mode can be switched back.
+    std::vector<deskflow::MonitorPlace> places;
 
     bool operator==(const MonitorPlacement &) const = default;
   };
@@ -362,7 +368,7 @@ public:
   //! Replace one computer in the monitor layout. Empty monitors removes it.
   void setMonitorPlacement(
       const std::string &name, int32_t originX, int32_t originY, std::vector<deskflow::MonitorRect> monitors,
-      int32_t z = 0
+      int32_t z = 0, bool separated = false, std::vector<deskflow::MonitorPlace> places = {}
   );
 
   //! Drop the monitor layout so neighbour links control pointer switching.

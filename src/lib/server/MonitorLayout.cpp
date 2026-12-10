@@ -115,10 +115,51 @@ bool deskflow::stackPointOnPlacement(
   return false;
 }
 
+bool deskflow::mapPlacementPoint(
+    bool separated, int32_t originX, int32_t originY, const std::vector<MonitorRect> &monitors,
+    const std::vector<MonitorPlace> &places, int32_t x, int32_t y, int32_t &globalX, int32_t &globalY
+)
+{
+  const MonitorRect *nearest = nullptr;
+  int32_t nearestX = originX;
+  int32_t nearestY = originY;
+  int64_t best = INT64_MAX;
+  for (const auto &monitor : monitors) {
+    if (!monitor.valid()) {
+      continue;
+    }
+    int32_t offsetX = originX;
+    int32_t offsetY = originY;
+    monitorVirtualOffset(separated, originX, originY, monitor, places, offsetX, offsetY);
+    if (monitor.contains(x, y)) {
+      globalX = offsetX + x;
+      globalY = offsetY + y;
+      return true;
+    }
+    const int32_t cx = clampTo(x, monitor.x, monitor.width);
+    const int32_t cy = clampTo(y, monitor.y, monitor.height);
+    const int64_t dx = static_cast<int64_t>(x) - cx;
+    const int64_t dy = static_cast<int64_t>(y) - cy;
+    const int64_t distance = dx * dx + dy * dy;
+    if (nearest == nullptr || distance < best) {
+      best = distance;
+      nearest = &monitor;
+      nearestX = offsetX;
+      nearestY = offsetY;
+    }
+  }
+  if (nearest == nullptr) {
+    return false;
+  }
+  globalX = nearestX + x;
+  globalY = nearestY + y;
+  return true;
+}
+
 bool deskflow::appendStackCandidate(
     std::vector<StackCandidate> &candidates, const std::string &name, int32_t z, int order,
     StackAvailability availability, int32_t originX, int32_t originY, const std::vector<MonitorRect> &monitors,
-    int32_t globalX, int32_t globalY
+    int32_t globalX, int32_t globalY, bool separated, const std::vector<MonitorPlace> &places
 )
 {
   if (name.empty()) {
@@ -131,8 +172,27 @@ bool deskflow::appendStackCandidate(
   }
   int32_t localX = 0;
   int32_t localY = 0;
-  if (!stackPointOnPlacement(originX, originY, monitors, globalX, globalY, localX, localY)) {
-    return false;
+  if (!separated) {
+    if (!stackPointOnPlacement(originX, originY, monitors, globalX, globalY, localX, localY)) {
+      return false;
+    }
+  } else {
+    bool covered = false;
+    for (const auto &monitor : monitors) {
+      if (!monitor.valid()) {
+        continue;
+      }
+      int32_t offsetX = originX;
+      int32_t offsetY = originY;
+      monitorVirtualOffset(true, originX, originY, monitor, places, offsetX, offsetY);
+      if (stackPointOnPlacement(offsetX, offsetY, {monitor}, globalX, globalY, localX, localY)) {
+        covered = true;
+        break;
+      }
+    }
+    if (!covered) {
+      return false;
+    }
   }
   candidates.push_back(StackCandidate{name, z, order, availability, localX, localY});
   return true;
@@ -145,7 +205,7 @@ void MonitorLayout::clear()
 
 void MonitorLayout::setComputer(
     const std::string &name, int32_t originX, int32_t originY, std::vector<deskflow::MonitorRect> monitors,
-    bool enabled, int32_t z
+    bool enabled, int32_t z, bool separated, std::vector<deskflow::MonitorPlace> places
 )
 {
   std::erase_if(monitors, [](const deskflow::MonitorRect &monitor) { return !monitor.valid(); });
@@ -161,11 +221,15 @@ void MonitorLayout::setComputer(
       placement.monitors = std::move(monitors);
       placement.enabled = enabled;
       placement.z = z;
+      placement.separated = separated;
+      placement.places = std::move(places);
       return;
     }
   }
 
-  m_computers.push_back(Placement{name, originX, originY, std::move(monitors), enabled, z});
+  m_computers.push_back(
+      Placement{name, originX, originY, std::move(monitors), enabled, z, separated, std::move(places)}
+  );
 }
 
 bool MonitorLayout::enabled() const
@@ -196,7 +260,12 @@ std::vector<MonitorLayout::GlobalMonitor> MonitorLayout::globals() const
       continue;
     }
     for (const auto &monitor : placement.monitors) {
-      all.push_back(GlobalMonitor{placement.name, monitor, placement.originX, placement.originY});
+      int32_t offsetX = placement.originX;
+      int32_t offsetY = placement.originY;
+      deskflow::monitorVirtualOffset(
+          placement.separated, placement.originX, placement.originY, monitor, placement.places, offsetX, offsetY
+      );
+      all.push_back(GlobalMonitor{placement.name, monitor, offsetX, offsetY});
     }
   }
   return all;
@@ -418,11 +487,14 @@ std::vector<MonitorLayout::StackMember> MonitorLayout::stackMembersAt(int32_t gl
   for (const auto &placement : m_computers) {
     const int order = index++;
     for (const auto &monitor : placement.monitors) {
+      int32_t offsetX = placement.originX;
+      int32_t offsetY = placement.originY;
+      deskflow::monitorVirtualOffset(
+          placement.separated, placement.originX, placement.originY, monitor, placement.places, offsetX, offsetY
+      );
       int32_t localX = 0;
       int32_t localY = 0;
-      if (!deskflow::stackPointOnPlacement(
-              placement.originX, placement.originY, {monitor}, globalX, globalY, localX, localY
-          )) {
+      if (!deskflow::stackPointOnPlacement(offsetX, offsetY, {monitor}, globalX, globalY, localX, localY)) {
         continue;
       }
       StackMember member;
@@ -457,8 +529,14 @@ MonitorLayout::stackTarget(const std::string &computer, int32_t x, int32_t y) co
     return std::nullopt;
   }
 
+  int32_t globalX = 0;
+  int32_t globalY = 0;
+  if (!mapToGlobal(computer, x, y, globalX, globalY)) {
+    return std::nullopt;
+  }
+
   std::vector<deskflow::StackCandidate> candidates;
-  for (const auto &member : stackMembersAt(self->originX + x, self->originY + y)) {
+  for (const auto &member : stackMembersAt(globalX, globalY)) {
     deskflow::StackCandidate candidate;
     candidate.name = member.name;
     candidate.z = member.z;
@@ -483,11 +561,201 @@ MonitorLayout::stackTarget(const std::string &computer, int32_t x, int32_t y) co
   return crossing;
 }
 
+std::optional<deskflow::MonitorCrossing> MonitorLayout::travelSeparated(
+    const std::string &computer, int32_t fromX, int32_t fromY, int32_t toX, int32_t toY, int32_t &clampX,
+    int32_t &clampY
+) const
+{
+  clampX = toX;
+  clampY = toY;
+  const auto all = globals();
+  if (monitorAt(all, computer, fromX, fromY) == nullptr) {
+    if (auto stacked = stackTarget(computer, toX, toY); stacked.has_value()) {
+      return stacked;
+    }
+    clampToComputer(computer, clampX, clampY);
+    return std::nullopt;
+  }
+
+  // Motion is a pixel delta from the monitor that currently holds the pointer.
+  // The absolute operating-system point can fall inside a sibling that the
+  // client OS still has next door, even when that sibling is somewhere else
+  // on the shared desktop. Walk the virtual rectangles instead of accepting
+  // any monitor of this computer that contains the raw point.
+  int32_t x = fromX;
+  int32_t y = fromY;
+  int32_t remainDx = toX - fromX;
+  int32_t remainDy = toY - fromY;
+  for (int guard = 0; guard < 8; ++guard) {
+    const GlobalMonitor *monitor = monitorAt(all, computer, x, y);
+    if (monitor == nullptr) {
+      clampToComputer(computer, clampX, clampY);
+      return std::nullopt;
+    }
+
+    const int32_t osToX = x + remainDx;
+    const int32_t osToY = y + remainDy;
+    const auto &local = monitor->local;
+    if (local.contains(osToX, osToY)) {
+      if (auto stacked = stackTarget(computer, osToX, osToY); stacked.has_value()) {
+        return stacked;
+      }
+      clampX = osToX;
+      clampY = osToY;
+      return std::nullopt;
+    }
+
+    const bool exitLeft = osToX < local.x;
+    const bool exitRight = osToX >= local.right();
+    const bool exitTop = osToY < local.y;
+    const bool exitBottom = osToY >= local.bottom();
+    if (!exitLeft && !exitRight && !exitTop && !exitBottom) {
+      clampX = osToX;
+      clampY = osToY;
+      return std::nullopt;
+    }
+
+    auto tFor = [](int32_t from, int32_t to, int32_t boundary) {
+      const double denom = static_cast<double>(to) - static_cast<double>(from);
+      if (denom == 0.0) {
+        return 2.0;
+      }
+      return (static_cast<double>(boundary) - static_cast<double>(from)) / denom;
+    };
+
+    Direction side = Direction::NoDirection;
+    double bestT = 2.0;
+    auto consider = [&](bool exits, Direction candidate, double t) {
+      if (!exits || t < 0.0 || t > 1.0) {
+        return;
+      }
+      if (t < bestT) {
+        bestT = t;
+        side = candidate;
+      }
+    };
+    consider(exitLeft, Direction::Left, tFor(x, osToX, local.x));
+    consider(exitRight, Direction::Right, tFor(x, osToX, local.right()));
+    consider(exitTop, Direction::Top, tFor(y, osToY, local.y));
+    consider(exitBottom, Direction::Bottom, tFor(y, osToY, local.bottom()));
+
+    if (side == Direction::NoDirection) {
+      clampX = clampTo(osToX, local.x, local.width);
+      clampY = clampTo(osToY, local.y, local.height);
+      return std::nullopt;
+    }
+
+    int32_t along = 0;
+    int32_t overshoot = 1;
+    using enum Direction;
+    switch (side) {
+    case Left:
+      along = clampTo(osToY, local.y, local.height);
+      overshoot = local.x - osToX;
+      break;
+    case Right:
+      along = clampTo(osToY, local.y, local.height);
+      overshoot = osToX - (local.right() - 1);
+      break;
+    case Top:
+      along = clampTo(osToX, local.x, local.width);
+      overshoot = local.y - osToY;
+      break;
+    case Bottom:
+      along = clampTo(osToX, local.x, local.width);
+      overshoot = osToY - (local.bottom() - 1);
+      break;
+    case NoDirection:
+      break;
+    }
+    if (overshoot < 1) {
+      overshoot = 1;
+    }
+
+    const Neighbor neighbor = neighborAcross(all, *monitor, side, along);
+    if (neighbor.kind == NeighborKind::Same && neighbor.monitor != nullptr) {
+      const int32_t globalAlong = (side == Left || side == Right) ? monitor->originY + along : monitor->originX + along;
+      int32_t entryX = neighbor.monitor->local.x;
+      int32_t entryY = neighbor.monitor->local.y;
+      switch (side) {
+      case Left:
+        entryX = neighbor.monitor->local.right() - 1;
+        entryY = globalAlong - neighbor.monitor->originY;
+        break;
+      case Right:
+        entryX = neighbor.monitor->local.x;
+        entryY = globalAlong - neighbor.monitor->originY;
+        break;
+      case Top:
+        entryX = globalAlong - neighbor.monitor->originX;
+        entryY = neighbor.monitor->local.bottom() - 1;
+        break;
+      case Bottom:
+        entryX = globalAlong - neighbor.monitor->originX;
+        entryY = neighbor.monitor->local.y;
+        break;
+      case NoDirection:
+        break;
+      }
+      entryX = clampTo(entryX, neighbor.monitor->local.x, neighbor.monitor->local.width);
+      entryY = clampTo(entryY, neighbor.monitor->local.y, neighbor.monitor->local.height);
+      const int32_t virtualToX = monitor->originX + osToX;
+      const int32_t virtualToY = monitor->originY + osToY;
+      remainDx = virtualToX - (neighbor.monitor->originX + entryX);
+      remainDy = virtualToY - (neighbor.monitor->originY + entryY);
+      x = entryX;
+      y = entryY;
+      continue;
+    }
+
+    if (neighbor.kind == NeighborKind::Remote) {
+      if (auto crossing = crossAt(all, *monitor, side, along, overshoot); crossing.has_value()) {
+        return crossing;
+      }
+    }
+
+    const int32_t virtualToX = monitor->originX + osToX;
+    const int32_t virtualToY = monitor->originY + osToY;
+    std::vector<deskflow::StackCandidate> candidates;
+    for (const auto &member : stackMembersAt(virtualToX, virtualToY)) {
+      deskflow::StackCandidate candidate;
+      candidate.name = member.name;
+      candidate.z = member.z;
+      candidate.order = member.order;
+      candidate.x = member.x;
+      candidate.y = member.y;
+      candidate.availability =
+          member.enabled ? deskflow::StackAvailability::Available : deskflow::StackAvailability::Unreachable;
+      candidates.push_back(std::move(candidate));
+    }
+    const auto decision = deskflow::chooseActiveStackLayer(std::move(candidates));
+    if (!decision.active.empty() && decision.active != computer) {
+      deskflow::MonitorCrossing crossing;
+      crossing.computer = decision.active;
+      crossing.x = decision.x;
+      crossing.y = decision.y;
+      crossing.travel = Direction::NoDirection;
+      return crossing;
+    }
+
+    clampX = clampTo(osToX, local.x, local.width);
+    clampY = clampTo(osToY, local.y, local.height);
+    return std::nullopt;
+  }
+
+  clampToComputer(computer, clampX, clampY);
+  return std::nullopt;
+}
+
 std::optional<deskflow::MonitorCrossing> MonitorLayout::travel(
     const std::string &computer, int32_t fromX, int32_t fromY, int32_t toX, int32_t toY, int32_t &clampX,
     int32_t &clampY
 ) const
 {
+  if (const auto *placement = find(computer); placement != nullptr && placement->separated) {
+    return travelSeparated(computer, fromX, fromY, toX, toY, clampX, clampY);
+  }
+
   clampX = toX;
   clampY = toY;
   const auto all = globals();
@@ -638,6 +906,20 @@ std::optional<deskflow::MonitorCrossing> MonitorLayout::travel(
   }
   clampToComputer(computer, clampX, clampY);
   return std::nullopt;
+}
+
+bool MonitorLayout::mapToGlobal(
+    const std::string &computer, int32_t x, int32_t y, int32_t &globalX, int32_t &globalY
+) const
+{
+  const Placement *placement = find(computer);
+  if (placement == nullptr) {
+    return false;
+  }
+  return deskflow::mapPlacementPoint(
+      placement->separated, placement->originX, placement->originY, placement->monitors, placement->places, x, y,
+      globalX, globalY
+  );
 }
 
 bool MonitorLayout::clampToComputer(const std::string &computer, int32_t &x, int32_t &y) const

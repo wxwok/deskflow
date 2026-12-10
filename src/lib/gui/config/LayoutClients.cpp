@@ -62,6 +62,7 @@ void writeLayoutArray(QSettings &store, bool useMonitorLayout, const QList<Layou
     store.setValue(QStringLiteral("originX"), computer.originX);
     store.setValue(QStringLiteral("originY"), computer.originY);
     store.setValue(QStringLiteral("z"), computer.z);
+    store.setValue(QStringLiteral("separated"), computer.separated);
     store.beginWriteArray(QStringLiteral("monitors"));
     for (int monitorIndex = 0; monitorIndex < computer.monitors.size(); ++monitorIndex) {
       store.setArrayIndex(monitorIndex);
@@ -71,6 +72,9 @@ void writeLayoutArray(QSettings &store, bool useMonitorLayout, const QList<Layou
       store.setValue(QStringLiteral("y"), monitor.y);
       store.setValue(QStringLiteral("width"), monitor.width);
       store.setValue(QStringLiteral("height"), monitor.height);
+      store.setValue(QStringLiteral("hasPlace"), monitor.hasPlace);
+      store.setValue(QStringLiteral("placeX"), monitor.placeX);
+      store.setValue(QStringLiteral("placeY"), monitor.placeY);
     }
     store.endArray();
   }
@@ -87,6 +91,9 @@ QStringList layoutSectionLines(const QList<LayoutComputer> &layout)
     lines.append(QStringLiteral("\t%1:").arg(computer.name));
     lines.append(QStringLiteral("\t\torigin = %1, %2").arg(computer.originX).arg(computer.originY));
     lines.append(QStringLiteral("\t\tz = %1").arg(computer.z));
+    if (computer.separated) {
+      lines.append(QStringLiteral("\t\tmode = separate"));
+    }
     for (const auto &monitor : computer.monitors) {
       lines.append(QStringLiteral("\t\tmonitor = %1, %2, %3, %4, %5")
                        .arg(monitor.name)
@@ -94,6 +101,12 @@ QStringList layoutSectionLines(const QList<LayoutComputer> &layout)
                        .arg(monitor.y)
                        .arg(monitor.width)
                        .arg(monitor.height));
+    }
+    for (const auto &monitor : computer.monitors) {
+      if (!monitor.hasPlace) {
+        continue;
+      }
+      lines.append(QStringLiteral("\t\tplace = %1, %2, %3").arg(monitor.name).arg(monitor.placeX).arg(monitor.placeY));
     }
   }
   lines.append(QStringLiteral("end"));
@@ -278,6 +291,23 @@ QList<LayoutMonitor> parseMonitorBody(const QString &body)
   return monitors;
 }
 
+QList<LayoutMonitor> mergeReportedMonitors(const QList<LayoutMonitor> &previous, const QList<LayoutMonitor> &reported)
+{
+  QList<LayoutMonitor> merged = reported;
+  for (auto &monitor : merged) {
+    for (const auto &old : previous) {
+      if (old.name != monitor.name) {
+        continue;
+      }
+      monitor.hasPlace = old.hasPlace;
+      monitor.placeX = old.placeX;
+      monitor.placeY = old.placeY;
+      break;
+    }
+  }
+  return merged;
+}
+
 QList<LayoutMonitor> reportedMonitors(const QString &computerName)
 {
   const auto key = QStringLiteral("internalConfig/reportedGeometry/%1").arg(computerName);
@@ -293,15 +323,35 @@ QList<LayoutComputer> parseLayoutSection(const QString &configText)
   QString normalized = configText;
   normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
   const auto lines = normalized.split(QLatin1Char('\n'));
+  struct PendingPlace
+  {
+    QString name;
+    int x = 0;
+    int y = 0;
+  };
+
   QList<LayoutComputer> layout;
   bool inSection = false;
   LayoutComputer current;
+  QList<PendingPlace> places;
   bool haveCurrent = false;
   const auto commit = [&]() {
     if (haveCurrent && !current.name.isEmpty() && !current.monitors.isEmpty()) {
+      for (const auto &place : places) {
+        for (auto &monitor : current.monitors) {
+          if (monitor.name != place.name) {
+            continue;
+          }
+          monitor.hasPlace = true;
+          monitor.placeX = place.x;
+          monitor.placeY = place.y;
+          break;
+        }
+      }
       layout.append(current);
     }
     current = {};
+    places.clear();
     haveCurrent = false;
   };
 
@@ -341,6 +391,31 @@ QList<LayoutComputer> parseLayoutSection(const QString &configText)
       int z = 0;
       if (parseIntField(value, z)) {
         current.z = z;
+      }
+    } else if (key == QStringLiteral("mode")) {
+      if (value == QStringLiteral("separate")) {
+        current.separated = true;
+      } else if (value == QStringLiteral("group")) {
+        current.separated = false;
+      }
+    } else if (key == QStringLiteral("place")) {
+      const auto parts = value.split(QLatin1Char(','));
+      if (parts.size() < 3) {
+        continue;
+      }
+      const auto count = parts.size();
+      int placeX = 0;
+      int placeY = 0;
+      if (!parseIntField(parts.at(count - 2), placeX) || !parseIntField(parts.at(count - 1), placeY)) {
+        continue;
+      }
+      QStringList nameParts;
+      for (int index = 0; index < count - 2; ++index) {
+        nameParts.append(parts.at(index).trimmed());
+      }
+      const auto placeName = nameParts.join(QStringLiteral(", "));
+      if (!placeName.isEmpty()) {
+        places.append(PendingPlace{placeName, placeX, placeY});
       }
     } else if (key == QStringLiteral("monitor")) {
       const auto parts = value.split(QLatin1Char(','));
@@ -424,7 +499,8 @@ placeToTheRight(const QList<LayoutComputer> &layout, const QString &name, const 
   for (const auto &computer : layout) {
     for (const auto &monitor : computer.monitors) {
       any = true;
-      right = std::max(right, computer.originX + monitor.x + monitor.width);
+      const auto rect = layoutMonitorRect(computer, monitor);
+      right = (std::max)(right, rect.x() + rect.width());
     }
   }
 

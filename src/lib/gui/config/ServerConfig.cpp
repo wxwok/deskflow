@@ -121,6 +121,7 @@ void ServerConfig::commit()
     settings().setValue("originX", computer.originX);
     settings().setValue("originY", computer.originY);
     settings().setValue("z", computer.z);
+    settings().setValue("separated", computer.separated);
     settings().beginWriteArray("monitors");
     for (int monitorIndex = 0; monitorIndex < computer.monitors.size(); ++monitorIndex) {
       settings().setArrayIndex(monitorIndex);
@@ -130,6 +131,9 @@ void ServerConfig::commit()
       settings().setValue("y", monitor.y);
       settings().setValue("width", monitor.width);
       settings().setValue("height", monitor.height);
+      settings().setValue("hasPlace", monitor.hasPlace);
+      settings().setValue("placeX", monitor.placeX);
+      settings().setValue("placeY", monitor.placeY);
     }
     settings().endArray();
   }
@@ -191,6 +195,7 @@ void ServerConfig::recall()
     computer.originX = settings().value("originX").toInt();
     computer.originY = settings().value("originY").toInt();
     computer.z = settings().value("z").toInt();
+    computer.separated = settings().value("separated").toBool();
     const int numMonitors = settings().beginReadArray("monitors");
     for (int monitorIndex = 0; monitorIndex < numMonitors; ++monitorIndex) {
       settings().setArrayIndex(monitorIndex);
@@ -200,6 +205,9 @@ void ServerConfig::recall()
       monitor.y = settings().value("y").toInt();
       monitor.width = settings().value("width").toInt();
       monitor.height = settings().value("height").toInt();
+      monitor.hasPlace = settings().value("hasPlace").toBool();
+      monitor.placeX = settings().value("placeX").toInt();
+      monitor.placeY = settings().value("placeY").toInt();
       if (monitor.width > 0 && monitor.height > 0) {
         computer.monitors.append(monitor);
       }
@@ -260,9 +268,18 @@ QTextStream &operator<<(QTextStream &outStream, const ServerConfig &config)
       outStream << "\t" << computer.name << ":" << Qt::endl;
       outStream << "\t\torigin = " << computer.originX << ", " << computer.originY << Qt::endl;
       outStream << "\t\tz = " << computer.z << Qt::endl;
+      if (computer.separated) {
+        outStream << "\t\tmode = separate" << Qt::endl;
+      }
       for (const auto &monitor : computer.monitors) {
         outStream << "\t\tmonitor = " << monitor.name << ", " << monitor.x << ", " << monitor.y << ", " << monitor.width
                   << ", " << monitor.height << Qt::endl;
+      }
+      for (const auto &monitor : computer.monitors) {
+        if (!monitor.hasPlace) {
+          continue;
+        }
+        outStream << "\t\tplace = " << monitor.name << ", " << monitor.placeX << ", " << monitor.placeY << Qt::endl;
       }
     }
     outStream << "end" << Qt::endl << Qt::endl;

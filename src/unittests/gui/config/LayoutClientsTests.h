@@ -15,6 +15,9 @@ class LayoutClientsTests : public QObject
 private Q_SLOTS:
   void initTestCase();
   void discoveryDiff();
+  void separateModeRoundTrip();
+  void reportedGeometryKeepsPlaces();
+  void separateToggleAndSnapControl();
   void internalAddAndDisableRoundTrip();
   void externalAddKeepsOneLayout();
   void hotkeyTargetsFollowTheComputerTable();

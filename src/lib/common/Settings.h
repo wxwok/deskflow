@@ -171,6 +171,8 @@ public:
     inline static const auto Protocol = QStringLiteral("internalConfig/protocol");
     inline static const auto ClipboardSharingSize = QStringLiteral("internalConfig/clipboardSharingSize");
     inline static const auto ConnectedClients = QStringLiteral("internalConfig/connectedClients");
+    //! Magnet size for the monitor layout view, in screen pixels. Absent means 12.
+    inline static const auto SnapScreenPixels = QStringLiteral("internalConfig/snapScreenPixels");
   };
 
   // Enums types used in settings
