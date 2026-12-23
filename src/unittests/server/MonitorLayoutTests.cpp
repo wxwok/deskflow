@@ -10,6 +10,7 @@
 #include "base/Log.h"
 #include "common/Settings.h"
 #include "deskflow/MonitorSnap.h"
+#include "platform/InputCaptureRecovery.h"
 #include "server/Config.h"
 #include "server/MonitorLayout.h"
 
@@ -1024,3 +1025,202 @@ void MonitorLayoutTests::snapDistanceFollowsConfiguration()
 }
 
 QTEST_MAIN(MonitorLayoutTests)
+
+namespace {
+
+MonitorLayout a15WithT400OnRight()
+{
+  MonitorLayout layout;
+  layout.setComputer("a15", 0, 0, {monitor("output-2", 0, 0, 1920, 1080), monitor("output-1", 1920, 0, 1920, 1080)});
+  layout.setComputer("t400", 3840, 94, {monitor("LVDS-1", 0, 0, 1440, 900)});
+  return layout;
+}
+
+// work as the server: lower 1920x1080 monitor at 1709,1920 with a15 to its right.
+MonitorLayout workLayout()
+{
+  MonitorLayout layout;
+  layout.setComputer(
+      "work", 0, 0,
+      {
+          monitor("output-1", 4152, 840, 1920, 1080),
+          monitor("output-2", 1709, 1920, 1920, 1080),
+          monitor("output-3", 1080, 192, 3072, 1728),
+          monitor("output-4", 0, 0, 1080, 1920),
+      }
+  );
+  layout.setComputer(
+      "a15", 3629, 1920,
+      {monitor("a", 0, 0, 1920, 1080), monitor("b", 1920, 0, 1920, 1080), monitor("c", 3840, 0, 3840, 2160)}
+  );
+  layout.setComputer("sur3", -1440, -240, {monitor("eDP-1", 0, 0, 1440, 2160)});
+  layout.setComputer("sp7", -1027, 1920, {monitor("Surface Panel", 0, 0, 2736, 1824)});
+  return layout;
+}
+
+} // namespace
+
+void MonitorLayoutTests::switchEdgesMarkInnerEdges()
+{
+  const auto a15 = a15WithT400OnRight();
+  const auto a15Edges = a15.switchEdges("a15");
+  QCOMPARE(static_cast<int>(a15Edges.size()), 1);
+  QVERIFY(a15Edges[0].side == Direction::Right);
+  QCOMPARE(a15Edges[0].position, 3839);
+  QVERIFY(!a15Edges[0].inner);
+
+  const auto work = workLayout();
+  bool sawLowerRight = false;
+  bool sawLeft = false;
+  for (const auto &edge : work.switchEdges("work")) {
+    qInfo(
+        "work switch edge side=%d position=%d along=%d..%d inner=%d", static_cast<int>(edge.side), edge.position,
+        edge.begin, edge.end, edge.inner ? 1 : 0
+    );
+    if (edge.side == Direction::Right && edge.position == 3628) {
+      sawLowerRight = true;
+      QVERIFY(edge.inner);
+    }
+    if (edge.side == Direction::Left && edge.position == 0) {
+      sawLeft = true;
+      QVERIFY(!edge.inner);
+    }
+  }
+  QVERIFY(sawLowerRight);
+  QVERIFY(sawLeft);
+}
+
+void MonitorLayoutTests::returnOnOuterEdgeStaysNextToEdge()
+{
+  const auto layout = a15WithT400OnRight();
+  const std::vector<deskflow::MonitorRect> monitors = {
+      monitor("output-2", 0, 0, 1920, 1080), monitor("output-1", 1920, 0, 1920, 1080)
+  };
+  const auto edges = layout.switchEdges("a15");
+
+  // t400 -> a15: the pointer travels left and arrives on a15's right edge.
+  for (const int32_t y : {618, 581, 558, 560}) {
+    int32_t x = 3839;
+    int32_t ry = y;
+    deskflow::insetLayoutRelease(monitors, edges, Direction::Left, 1, x, ry);
+    qInfo("a15 return from t400: y=%d -> %d,%d", y, x, ry);
+    QCOMPARE(x, 3838);
+    QCOMPARE(ry, y);
+  }
+
+  // Ordinary outer left, top and bottom edges.
+  struct Case
+  {
+    const char *name;
+    int32_t originX;
+    int32_t originY;
+    Direction travel;
+    int32_t x;
+    int32_t y;
+    int32_t expectX;
+    int32_t expectY;
+  };
+  const Case cases[] = {
+      {"left", -1440, 0, Direction::Right, 0, 500, 1, 500},
+      {"top", 0, -900, Direction::Bottom, 2500, 0, 2500, 1},
+      {"bottom", 0, 1080, Direction::Top, 2500, 1079, 2500, 1078},
+  };
+  for (const auto &c : cases) {
+    MonitorLayout l;
+    l.setComputer("a15", 0, 0, monitors);
+    const bool vertical = c.originY != 0;
+    l.setComputer("nb", c.originX, c.originY, {monitor("nb", 0, 0, vertical ? 3840 : 1440, vertical ? 900 : 1080)});
+    const auto e = l.switchEdges("a15");
+    QVERIFY(!e.empty());
+    for (const auto &edge : e) {
+      QVERIFY(!edge.inner);
+    }
+    int32_t x = c.x;
+    int32_t y = c.y;
+    deskflow::insetLayoutRelease(monitors, e, c.travel, 1, x, y);
+    qInfo("a15 outer %s return: %d,%d -> %d,%d", c.name, c.x, c.y, x, y);
+    QCOMPARE(x, c.expectX);
+    QCOMPARE(y, c.expectY);
+  }
+}
+
+void MonitorLayoutTests::returnOnInnerEdgeKeepsHalfMonitorInset()
+{
+  const auto work = workLayout();
+  std::vector<deskflow::MonitorRect> monitors;
+  for (const auto &p : work.computers()) {
+    if (p.name == "work") {
+      monitors = p.monitors;
+    }
+  }
+  const auto edges = work.switchEdges("work");
+
+  // a15 -> work onto the right edge of the lower monitor (3628,1920..2999).
+  for (const int32_t y : {2984, 2609, 2223}) {
+    int32_t x = 3628;
+    int32_t ry = y;
+    deskflow::insetLayoutRelease(monitors, edges, Direction::Left, 1, x, ry);
+    qInfo("work return from a15 on inner right edge: y=%d -> %d,%d", y, x, ry);
+    QCOMPARE(x, 2669); // 3628 - (1920 - 1) / 2
+    QCOMPARE(ry, y);
+  }
+
+  // Concave bottom: a monitor whose bottom is inside the bounding box.
+  MonitorLayout l;
+  const std::vector<deskflow::MonitorRect> stepped = {
+      monitor("tall", 0, 0, 1920, 2160), monitor("short", 1920, 0, 1920, 1080)
+  };
+  l.setComputer("srv", 0, 0, stepped);
+  l.setComputer("below", 1920, 1080, {monitor("below", 0, 0, 1920, 1080)});
+  const auto all = l.switchEdges("srv");
+  std::vector<deskflow::EdgeSpan> e;
+  for (const auto &edge : all) {
+    if (edge.side == Direction::Bottom) {
+      e.push_back(edge);
+    }
+  }
+  QCOMPARE(static_cast<int>(e.size()), 1);
+  QCOMPARE(e[0].position, 1079);
+  QVERIFY(e[0].inner);
+  int32_t x = 2500;
+  int32_t y = 1079;
+  deskflow::insetLayoutRelease(stepped, e, Direction::Top, 1, x, y);
+  qInfo("concave bottom return: 2500,1079 -> %d,%d", x, y);
+  QCOMPARE(y, 1079 - (1080 - 1) / 2);
+  QCOMPARE(x, 2500);
+}
+
+void MonitorLayoutTests::portalNudgeOnOuterEdgeStaysNextToEdge()
+{
+  // Portal zone of a15's right monitor: 1920x1080@1920,0, right barrier at 3840.
+  const auto a15 = a15WithT400OnRight();
+  const auto edges = a15.switchEdges("a15");
+  QCOMPARE(static_cast<int>(edges.size()), 1);
+  const deskflow::ReleaseSwitchEdge zone{deskflow::ReleaseSwitchEdge::Side::Right, 1920, 0, 3839, 1079};
+  double y = 618.0;
+  double x = 3838.0;
+  deskflow::nudgeReleaseAwayFromSwitchEdges(x, y, &zone, 1, edges[0].inner ? 960 : 1);
+  qInfo("portal release a15: -> %.1f,%.1f", x, y);
+  QCOMPARE(x, 3838.0);
+
+  // Old behaviour for comparison: margin 960 lands at the half monitor.
+  double ox = 3838.0;
+  deskflow::nudgeReleaseAwayFromSwitchEdges(ox, y, &zone, 1, 960);
+  QCOMPARE(ox, 3839.0 - (3839 - 1920) / 2.0);
+
+  // work inner right edge of the lower monitor keeps the half-monitor push.
+  const auto work = workLayout();
+  bool inner = false;
+  for (const auto &edge : work.switchEdges("work")) {
+    if (edge.side == Direction::Right && edge.position == 3628) {
+      inner = edge.inner;
+    }
+  }
+  QVERIFY(inner);
+  const deskflow::ReleaseSwitchEdge lower{deskflow::ReleaseSwitchEdge::Side::Right, 1709, 1920, 3628, 2999};
+  double wx = 3627.0;
+  double wy = 2609.0;
+  deskflow::nudgeReleaseAwayFromSwitchEdges(wx, wy, &lower, 1, inner ? 960 : 1);
+  qInfo("portal release work inner: -> %.1f,%.1f", wx, wy);
+  QCOMPARE(wx, 3628.0 - (3628 - 1709) / 2.0);
+}

@@ -164,8 +164,8 @@ void App::initApp()
   // kVersionFull is DESKFLOW_VERSION_FULL (semantic version + git short hash).
   // kVersionBuildTag is DESKFLOW_BUILD_TAG, so two builds of one number differ.
   LOG_INFO(
-      "%s version %s tag=%s (ReleaseAt half-monitor inset + travel edge prefer)", kCoreBinName, kVersionFull,
-      kVersionBuildTag
+      "%s version %s tag=%s (ReleaseAt outer-edge inset, half-monitor inset on inner edges + travel edge prefer)",
+      kCoreBinName, kVersionFull, kVersionBuildTag
   );
 
   // load configuration
