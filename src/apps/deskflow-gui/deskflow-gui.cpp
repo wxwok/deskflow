@@ -132,7 +132,7 @@ int main(int argc, char *argv[])
 
   qInstallMessageHandler(deskflow::gui::messages::messageHandler);
   {
-    const auto line = QStringLiteral("%1 version %2 tag=%3 (ReleaseAt half-monitor inset + travel edge prefer)")
+    const auto line = QStringLiteral("%1 version %2 tag=%3 (ReleaseAt outer-edge inset, half-monitor inset on inner edges + travel edge prefer)")
                           .arg(kAppName, kVersionFull, kVersionBuildTag);
     qInfo().noquote() << line;
     QFile logFile(QDir::home().filePath(QStringLiteral("deskflow.log")));
