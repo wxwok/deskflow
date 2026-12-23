@@ -709,8 +709,29 @@ PortalInputCapture::mapPortalActivationToComputerPosition(guint barrierId, doubl
 
 void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y) const
 {
-  // Matches Server::avoidJumpZoneLayout half-monitor inset; helper clamps to half-zone.
+  // Matches Server::avoidJumpZoneLayout: half-monitor inset on inner (concave)
+  // switch edges, helper clamps to half-zone. Outer switch edges only step in
+  // by the jump zone so the pointer comes back next to the edge.
   constexpr int kPortalReleaseMargin = 960;
+  constexpr int kPortalOuterReleaseMargin = 1;
+  const auto spans = switchEdges();
+  const auto marginFor = [&](Direction side, int32_t position, int32_t alongBegin, int32_t alongEnd) {
+    constexpr int kPositionTolerance = 8;
+    bool matched = false;
+    bool inner = false;
+    for (const auto &span : spans) {
+      if (span.side != side || std::abs(span.position - position) > kPositionTolerance) {
+        continue;
+      }
+      if (span.end < std::min(alongBegin, alongEnd) || span.begin > std::max(alongBegin, alongEnd)) {
+        continue;
+      }
+      matched = true;
+      inner = inner || span.inner;
+    }
+    // Unknown edges keep the old protective inset.
+    return (!matched || inner) ? kPortalReleaseMargin : kPortalOuterReleaseMargin;
+  };
   if (m_barrierInfo.empty()) {
     // Barriers may still be applying asynchronously; switch edges still know where
     // ReleaseAt must stay clear of (output-3 bottom → sp7).
@@ -775,7 +796,9 @@ void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y
       case NoDirection:
         continue;
       }
-      deskflow::nudgeReleaseAwayFromSwitchEdges(cx, cy, &edge, 1, kPortalReleaseMargin);
+      deskflow::nudgeReleaseAwayFromSwitchEdges(
+          cx, cy, &edge, 1, span.inner ? kPortalReleaseMargin : kPortalOuterReleaseMargin
+      );
     }
     x = static_cast<double>(
         scaleCoordinateBetweenRanges(cx, computerX, computerRight, portalBounds.left, portalBounds.right)
@@ -789,34 +812,69 @@ void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y
     return;
   }
 
-  std::vector<deskflow::ReleaseSwitchEdge> edges;
-  edges.reserve(m_barrierInfo.size());
+  std::int32_t computerX = 0;
+  std::int32_t computerY = 0;
+  std::int32_t computerW = 0;
+  std::int32_t computerH = 0;
+  m_computer->getShape(computerX, computerY, computerW, computerH);
+  const int computerRight = computerX + computerW - 1;
+  const int computerBottom = computerY + computerH - 1;
+  Bounds portalBounds;
+  const bool havePortalBounds = getPortalBounds(portalBounds);
+  const auto toComputerX = [&](int value) {
+    return havePortalBounds
+               ? scaleCoordinateBetweenRanges(value, portalBounds.left, portalBounds.right, computerX, computerRight)
+               : value;
+  };
+  const auto toComputerY = [&](int value) {
+    return havePortalBounds
+               ? scaleCoordinateBetweenRanges(value, portalBounds.top, portalBounds.bottom, computerY, computerBottom)
+               : value;
+  };
+
+  const double beforeX = x;
+  const double beforeY = y;
   for (const auto &info : m_barrierInfo) {
     deskflow::ReleaseSwitchEdge edge;
     edge.zoneLeft = info.x;
     edge.zoneTop = info.y;
     edge.zoneRight = info.x + static_cast<gint>(info.width) - 1;
     edge.zoneBottom = info.y + static_cast<gint>(info.height) - 1;
+    Direction spanSide = Direction::NoDirection;
     using enum BarrierSide;
     switch (info.side) {
     case Left:
       edge.side = deskflow::ReleaseSwitchEdge::Side::Left;
+      spanSide = Direction::Left;
       break;
     case Right:
       edge.side = deskflow::ReleaseSwitchEdge::Side::Right;
+      spanSide = Direction::Right;
       break;
     case Top:
       edge.side = deskflow::ReleaseSwitchEdge::Side::Top;
+      spanSide = Direction::Top;
       break;
     case Bottom:
       edge.side = deskflow::ReleaseSwitchEdge::Side::Bottom;
+      spanSide = Direction::Bottom;
       break;
     }
-    edges.push_back(edge);
+    int32_t position = 0;
+    int32_t alongBegin = 0;
+    int32_t alongEnd = 0;
+    if (spanSide == Direction::Left || spanSide == Direction::Right) {
+      position = toComputerX(spanSide == Direction::Left ? edge.zoneLeft : edge.zoneRight);
+      alongBegin = toComputerY(edge.zoneTop);
+      alongEnd = toComputerY(edge.zoneBottom);
+    } else {
+      position = toComputerY(spanSide == Direction::Top ? edge.zoneTop : edge.zoneBottom);
+      alongBegin = toComputerX(edge.zoneLeft);
+      alongEnd = toComputerX(edge.zoneRight);
+    }
+    // One barrier at a time so each edge uses its own margin.
+    deskflow::nudgeReleaseAwayFromSwitchEdges(x, y, &edge, 1, marginFor(spanSide, position, alongBegin, alongEnd));
   }
-  const double beforeX = x;
-  const double beforeY = y;
-  deskflow::nudgeReleaseAwayFromSwitchEdges(x, y, edges.data(), edges.size(), kPortalReleaseMargin);
   if (x != beforeX || y != beforeY) {
     LOG_DEBUG("nudged portal release from %.1f,%.1f to %.1f,%.1f (away from switch barriers)", beforeX, beforeY, x, y);
   }

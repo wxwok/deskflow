@@ -332,6 +332,47 @@ std::vector<deskflow::EdgeSpan> MonitorLayout::switchEdges(const std::string &co
 {
   std::vector<deskflow::EdgeSpan> spans;
   const auto all = globals();
+
+  // Outermost bounds of this computer's monitors on the shared desktop.
+  bool haveBounds = false;
+  int32_t boundLeft = 0;
+  int32_t boundTop = 0;
+  int32_t boundRight = 0;
+  int32_t boundBottom = 0;
+  for (const auto &monitor : all) {
+    if (monitor.computer != computer) {
+      continue;
+    }
+    if (!haveBounds) {
+      boundLeft = monitor.gx();
+      boundTop = monitor.gy();
+      boundRight = monitor.gright();
+      boundBottom = monitor.gbottom();
+      haveBounds = true;
+      continue;
+    }
+    boundLeft = std::min(boundLeft, monitor.gx());
+    boundTop = std::min(boundTop, monitor.gy());
+    boundRight = std::max(boundRight, monitor.gright());
+    boundBottom = std::max(boundBottom, monitor.gbottom());
+  }
+  const auto isInner = [&](const GlobalMonitor &monitor, Direction side) {
+    using enum Direction;
+    switch (side) {
+    case Left:
+      return monitor.gx() > boundLeft;
+    case Right:
+      return monitor.gright() < boundRight;
+    case Top:
+      return monitor.gy() > boundTop;
+    case Bottom:
+      return monitor.gbottom() < boundBottom;
+    case NoDirection:
+      break;
+    }
+    return false;
+  };
+
   for (const auto &monitor : all) {
     if (monitor.computer != computer) {
       continue;
@@ -370,7 +411,9 @@ std::vector<deskflow::EdgeSpan> MonitorLayout::switchEdges(const std::string &co
           ++run;
         }
         if (neighbor.kind == NeighborKind::Remote) {
-          spans.push_back(deskflow::EdgeSpan{side.direction, side.position, cursor, run - 1});
+          spans.push_back(
+              deskflow::EdgeSpan{side.direction, side.position, cursor, run - 1, isInner(monitor, side.direction)}
+          );
         }
         cursor = run;
       }

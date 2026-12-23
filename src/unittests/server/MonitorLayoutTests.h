@@ -27,6 +27,10 @@ private Q_SLOTS:
   void layoutZOrderRoundTrip();
   void disabledComputerIsNotASwitchTarget();
   void unknownOrDisabledSwitchIsSkipped();
+  void switchEdgesMarkInnerEdges();
+  void returnOnOuterEdgeStaysNextToEdge();
+  void returnOnInnerEdgeKeepsHalfMonitorInset();
+  void portalNudgeOnOuterEdgeStaysNextToEdge();
 
 private:
   inline static const QString m_settingsPath = QStringLiteral("tmp/monitor-layout");
