@@ -25,6 +25,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGuiApplication>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -33,10 +34,12 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSet>
 #include <QShortcut>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -277,28 +280,65 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
   if (layout == nullptr) {
     return;
   }
-  auto *title = new QLabel(tr("Android phones"), host);
   auto *enabled = new QCheckBox(tr("Use Android phone screens"), host);
+  enabled->setObjectName(QStringLiteral("android-phones-enabled"));
   enabled->setChecked(featureEnabled());
-  auto *limit = new QLabel(limitationText(), host);
-  limit->setWordWrap(true);
-  auto *adb = new QLineEdit(Settings::value(Settings::Gui::AdbExecutable).toString(), host);
-  adb->setPlaceholderText(tr("adb path, or empty to search PATH"));
-  auto *scrcpy = new QLineEdit(Settings::value(Settings::Gui::ScrcpyExecutable).toString(), host);
-  scrcpy->setPlaceholderText(tr("scrcpy path, or empty to search PATH and /opt/scrcpy-v5.0.1"));
   auto *pair = new QPushButton(tr("Pair wireless debugging"), host);
+  pair->setObjectName(QStringLiteral("android-phones-pair"));
+  auto *toggle = new QToolButton(host);
+  toggle->setObjectName(QStringLiteral("android-phones-details"));
+  toggle->setText(tr("Settings / Devices"));
+  toggle->setCheckable(true);
+  toggle->setChecked(false);
+  toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  toggle->setArrowType(Qt::RightArrow);
+  auto *bar = new QHBoxLayout();
+  bar->setContentsMargins(0, 0, 0, 0);
+  bar->addWidget(enabled);
+  bar->addWidget(pair);
+  bar->addWidget(toggle);
+  bar->addStretch(1);
+  layout->addLayout(bar);
+
+  auto *details = new QWidget(host);
+  details->setObjectName(QStringLiteral("phone-details"));
+  auto *detailsLayout = new QVBoxLayout(details);
+  detailsLayout->setContentsMargins(0, 0, 0, 0);
+  auto *limit = new QLabel(limitationText(), details);
+  limit->setWordWrap(true);
+  auto *adb = new QLineEdit(Settings::value(Settings::Gui::AdbExecutable).toString(), details);
+  adb->setPlaceholderText(tr("adb path, or empty to search PATH"));
+  auto *scrcpy = new QLineEdit(Settings::value(Settings::Gui::ScrcpyExecutable).toString(), details);
+  scrcpy->setPlaceholderText(tr("scrcpy path, or empty to search PATH and /opt/scrcpy-v5.0.1"));
   auto *paths = new QFormLayout();
   paths->addRow(tr("adb"), adb);
   paths->addRow(tr("scrcpy"), scrcpy);
-  layout->addWidget(title);
-  layout->addWidget(enabled);
-  layout->addWidget(limit);
-  layout->addLayout(paths);
-  layout->addWidget(pair);
-  auto *roster = new QVBoxLayout();
+  detailsLayout->addWidget(limit);
+  detailsLayout->addLayout(paths);
+  auto *scroll = new QScrollArea(details);
+  scroll->setWidgetResizable(true);
+  scroll->setMaximumHeight(88);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  auto *rosterHost = new QWidget(scroll);
+  auto *roster = new QVBoxLayout(rosterHost);
   roster->setObjectName(QStringLiteral("phone-roster"));
-  layout->addLayout(roster);
-  connect(enabled, &QCheckBox::toggled, this, [this](bool checked) {
+  roster->setContentsMargins(0, 0, 0, 0);
+  scroll->setWidget(rosterHost);
+  detailsLayout->addWidget(scroll);
+  details->hide();
+  layout->addWidget(details);
+
+  const auto syncPhoneChrome = [enabled, pair, toggle, details]() {
+    const bool on = enabled->isChecked();
+    pair->setVisible(on);
+    toggle->setVisible(on);
+    details->setVisible(on && toggle->isChecked());
+    toggle->setArrowType(toggle->isChecked() ? Qt::DownArrow : Qt::RightArrow);
+  };
+  connect(toggle, &QToolButton::toggled, this, [syncPhoneChrome](bool) { syncPhoneChrome(); });
+  syncPhoneChrome();
+  connect(enabled, &QCheckBox::toggled, this, [this, syncPhoneChrome](bool checked) {
+    syncPhoneChrome();
     Settings::setValue(Settings::Gui::AndroidPhones, checked);
     if (checked) {
       m_pollTimer->setInterval(2000);

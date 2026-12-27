@@ -11,13 +11,18 @@
 #include "gui/dialogs/MonitorLayoutDialog.h"
 #include "gui/widgets/MonitorLayoutWidget.h"
 
+#include "gui/phone/PhoneTypes.h"
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
+#include <QLabel>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTest>
+#include <QToolButton>
 
 namespace {
 
@@ -224,6 +229,87 @@ void MonitorLayoutDialogTests::externalMoveWritesTheConfigFile()
   QVERIFY(!text.contains(QStringLiteral("origin = 1920, 0")));
 
   Settings::setValue(Settings::Server::ExternalConfig, false);
+}
+
+void MonitorLayoutDialogTests::draggingAPhoneCommitsOnlyOnRelease()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout(twoComputerLayout());
+
+  MonitorLayoutDialog dialog(config);
+  auto *layout = dialog.layoutWidget();
+  QVERIFY(layout != nullptr);
+
+  deskflow::phone::PhoneLayoutItem phone;
+  phone.id = QStringLiteral("ABC123");
+  phone.label = QStringLiteral("Flip");
+  phone.placed = true;
+  phone.online = true;
+  phone.originX = 400;
+  phone.originY = 1400;
+  phone.width = 400;
+  phone.height = 800;
+  layout->setPhoneLayouts({phone});
+  showDialog(dialog);
+
+  const QRect painted = layout->placedPhoneRect(QStringLiteral("ABC123"));
+  QVERIFY(painted.isValid());
+  const QPoint start = painted.center();
+  QVERIFY(layout->rect().contains(start));
+
+  QSignalSpy moved(layout, &MonitorLayoutWidget::phoneMoved);
+  QTest::mouseEvent(QTest::MousePress, layout, Qt::LeftButton, Qt::AltModifier, start);
+  QTest::mouseEvent(QTest::MouseMove, layout, Qt::LeftButton, Qt::AltModifier, start + QPoint(24, 16));
+  QTest::mouseEvent(QTest::MouseMove, layout, Qt::LeftButton, Qt::AltModifier, start + QPoint(48, 28));
+  QApplication::processEvents();
+  QCOMPARE(moved.count(), 0);
+
+  QTest::mouseEvent(QTest::MouseRelease, layout, Qt::LeftButton, Qt::AltModifier, start + QPoint(48, 28));
+  QApplication::processEvents();
+  QCOMPARE(moved.count(), 1);
+}
+
+void MonitorLayoutDialogTests::layoutHelpAndEmptyClientListStayCollapsed()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout(twoComputerLayout());
+
+  MonitorLayoutDialog dialog(config);
+  auto *layout = dialog.layoutWidget();
+  QVERIFY(layout != nullptr);
+  showDialog(dialog);
+
+  auto *help = layout->findChild<QToolButton *>(QStringLiteral("layout-help"));
+  QVERIFY(help != nullptr);
+  QVERIFY(!help->isChecked());
+  bool hintVisible = false;
+  for (auto *label : layout->findChildren<QLabel *>()) {
+    if (label->isVisible() && label->text().contains(QStringLiteral("Drag a computer"))) {
+      hintVisible = true;
+    }
+    QVERIFY(label->text() != QStringLiteral("No clients are waiting to be added."));
+    QVERIFY(!(label->isVisible() && label->text() == QStringLiteral("Clients not in the layout")));
+  }
+  QVERIFY(!hintVisible);
+
+  help->click();
+  QApplication::processEvents();
+  QVERIFY(help->isChecked());
+  hintVisible = false;
+  for (auto *label : layout->findChildren<QLabel *>()) {
+    if (label->isVisible() && label->text().contains(QStringLiteral("Drag a computer"))) {
+      hintVisible = true;
+    }
+  }
+  QVERIFY(hintVisible);
 }
 
 QTEST_MAIN(MonitorLayoutDialogTests)

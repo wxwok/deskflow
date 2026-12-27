@@ -24,6 +24,7 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
 
@@ -109,10 +110,19 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   m_fontSizeBox->setPrefix(tr("Font "));
   m_fontSizeBox->setSuffix(tr(" pt"));
   m_fontSizeBox->setToolTip(tr("Font size for this Monitor layout page only, in points. The choice is saved."));
+  m_help = new QToolButton(m_controls);
+  m_help->setObjectName(QStringLiteral("layout-help"));
+  m_help->setText(tr("?"));
+  m_help->setCheckable(true);
+  m_help->setChecked(false);
+  m_help->setToolTip(tr("Show or hide the Monitor layout instructions."));
   m_hint = new QLabel(m_controls);
   m_hint->setWordWrap(true);
+  m_hint->hide();
   m_discoveryLabel = new QLabel(tr("Clients not in the layout"), m_controls);
+  m_discoveryLabel->hide();
   m_discoveryHost = new QWidget(m_controls);
+  m_discoveryHost->hide();
   m_discoveryLayout = new QVBoxLayout(m_discoveryHost);
   m_discoveryLayout->setContentsMargins(0, 0, 0, 0);
   m_status = new QLabel(m_controls);
@@ -168,14 +178,17 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   auto *modeRow = new QHBoxLayout();
   modeRow->addWidget(m_snap);
   modeRow->addWidget(m_fontSizeBox);
+  modeRow->addWidget(m_help);
   modeRow->addStretch(1);
   controls->addWidget(m_enabled);
   controls->addLayout(modeRow);
   controls->addWidget(m_hint);
+  connect(m_help, &QToolButton::toggled, this, [this](bool open) {
+    m_hint->setVisible(open);
+    update();
+  });
   controls->addWidget(m_discoveryLabel);
   controls->addWidget(m_discoveryHost);
-  controls->addWidget(m_phoneStatus);
-  controls->addWidget(m_phonePanel);
   controls->addWidget(m_status);
   controls->addLayout(originRow);
   layout->addWidget(m_controls);
@@ -236,7 +249,7 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
       return;
     }
     if (!m_selectedPhone.isEmpty()) {
-      moveSelectedPhone(m_originX->value(), m_originY->value(), false);
+      moveSelectedPhone(m_originX->value(), m_originY->value(), false, true);
       return;
     }
     if (m_selected < 0 || m_selected >= m_layout.size()) {
@@ -558,11 +571,12 @@ void MonitorLayoutWidget::refreshDiscovery()
   const auto waiting =
       deskflow::unplacedClients(deskflow::connectedComputerNames(), deskflow::reportedComputerNames(), placed);
   if (waiting.isEmpty()) {
-    auto *empty = new QLabel(tr("No clients are waiting to be added."), m_discoveryHost);
-    empty->setWordWrap(true);
-    m_discoveryLayout->addWidget(empty);
+    m_discoveryLabel->hide();
+    m_discoveryHost->hide();
     return;
   }
+  m_discoveryLabel->show();
+  m_discoveryHost->show();
 
   for (const auto &client : waiting) {
     auto *row = new QWidget(m_discoveryHost);
@@ -1030,7 +1044,7 @@ void MonitorLayoutWidget::nudge(int dx, int dy, bool enableSnap)
   if (!m_selectedPhone.isEmpty()) {
     for (const auto &phone : m_phones) {
       if (phone.id == m_selectedPhone) {
-        moveSelectedPhone(phone.originX + dx, phone.originY + dy, enableSnap);
+        moveSelectedPhone(phone.originX + dx, phone.originY + dy, enableSnap, true);
         return;
       }
     }
@@ -1362,9 +1376,8 @@ void MonitorLayoutWidget::mouseMoveEvent(QMouseEvent *event)
     m_phoneFreeY += delta.y() / transform.scale;
     const bool enableSnap = (event->modifiers() & (Qt::AltModifier | Qt::ShiftModifier)) == 0;
     moveSelectedPhone(
-        static_cast<int>(std::lround(m_phoneFreeX)), static_cast<int>(std::lround(m_phoneFreeY)), enableSnap
+        static_cast<int>(std::lround(m_phoneFreeX)), static_cast<int>(std::lround(m_phoneFreeY)), enableSnap, false
     );
-    update();
     return;
   }
   if (m_dragIndex < 0 || m_dragIndex >= m_layout.size()) {
@@ -1394,8 +1407,7 @@ void MonitorLayoutWidget::mouseMoveEvent(QMouseEvent *event)
 void MonitorLayoutWidget::mouseReleaseEvent(QMouseEvent *)
 {
   if (m_phoneDrag >= 0 && m_phoneDrag < m_phones.size()) {
-    const auto &phone = m_phones.at(m_phoneDrag);
-    Q_EMIT phoneMoved(phone.id, phone.originX, phone.originY);
+    commitPhoneMove();
   } else if (m_dragIndex >= 0) {
     store();
   }
@@ -1973,8 +1985,36 @@ QRect MonitorLayoutWidget::stackRosterChip(const QString &name) const
   return {};
 }
 
+void MonitorLayoutWidget::ensurePhoneChrome()
+{
+  if (m_controls == nullptr || m_phonePanel == nullptr || m_phoneStatus == nullptr) {
+    return;
+  }
+  auto *controls = qobject_cast<QVBoxLayout *>(m_controls->layout());
+  if (controls == nullptr) {
+    return;
+  }
+  if (controls->indexOf(m_phonePanel) >= 0) {
+    m_phonePanel->show();
+    return;
+  }
+  const int statusIndex = controls->indexOf(m_status);
+  const int insertAt = statusIndex >= 0 ? statusIndex : controls->count();
+  controls->insertWidget(insertAt, m_phoneStatus);
+  controls->insertWidget(insertAt + 1, m_phonePanel);
+  m_phonePanel->show();
+  applyLayoutFont();
+}
+
+QWidget *MonitorLayoutWidget::phonePanel()
+{
+  ensurePhoneChrome();
+  return m_phonePanel;
+}
+
 void MonitorLayoutWidget::setPhoneLayouts(const QList<deskflow::phone::PhoneLayoutItem> &phones)
 {
+  ensurePhoneChrome();
   if (m_phoneDrag >= 0 && m_phoneDrag < m_phones.size()) {
     const auto draggedId = m_phones.at(m_phoneDrag).id;
     const int draggedX = m_phones.at(m_phoneDrag).originX;
@@ -2009,6 +2049,7 @@ void MonitorLayoutWidget::setPhoneLayouts(const QList<deskflow::phone::PhoneLayo
 
 void MonitorLayoutWidget::setPhoneStatus(const QString &status)
 {
+  ensurePhoneChrome();
   m_phoneStatus->setText(status);
   m_phoneStatus->setVisible(!status.isEmpty());
 }
@@ -2039,7 +2080,7 @@ int MonitorLayoutWidget::phoneAt(const QPointF &widgetPoint) const
   return -1;
 }
 
-void MonitorLayoutWidget::moveSelectedPhone(int originX, int originY, bool enableSnap)
+void MonitorLayoutWidget::moveSelectedPhone(int originX, int originY, bool enableSnap, bool commit)
 {
   int phoneIndex = -1;
   for (int index = 0; index < m_phones.size(); ++index) {
@@ -2054,6 +2095,7 @@ void MonitorLayoutWidget::moveSelectedPhone(int originX, int originY, bool enabl
   auto &phone = m_phones[phoneIndex];
   std::vector<deskflow::SnapRect> moving{{originX, originY, phone.width, phone.height, -1}};
   std::vector<deskflow::SnapRect> stationary;
+  stationary.reserve(static_cast<size_t>(m_layout.size() + m_phones.size()));
   for (int index = 0; index < m_layout.size(); ++index) {
     const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
     stationary.insert(stationary.end(), part.begin(), part.end());
@@ -2065,15 +2107,41 @@ void MonitorLayoutWidget::moveSelectedPhone(int originX, int originY, bool enabl
     const auto &other = m_phones.at(index);
     stationary.push_back({other.originX, other.originY, other.width, other.height, -2 - index});
   }
-  const auto result = deskflow::snapMonitorPlacement(moving, stationary, snapThreshold(viewTransform()), enableSnap);
+  const auto transform = viewTransform();
+  const auto result = deskflow::snapMonitorPlacement(moving, stationary, snapThreshold(transform), enableSnap);
   phone.originX = originX + result.dx;
   phone.originY = originY + result.dy;
-  m_phoneFreeX = phone.originX;
-  m_phoneFreeY = phone.originY;
+  if (commit) {
+    m_phoneFreeX = phone.originX;
+    m_phoneFreeY = phone.originY;
+  }
   m_guides = m_phoneDrag == phoneIndex ? result.guides : std::vector<deskflow::SnapGuide>{};
-  Q_EMIT phoneMoved(phone.id, phone.originX, phone.originY);
   syncOriginFields();
   update();
+  if (commit) {
+    commitPhoneMove();
+  }
+}
+
+void MonitorLayoutWidget::commitPhoneMove()
+{
+  for (const auto &phone : m_phones) {
+    if (phone.id == m_selectedPhone) {
+      Q_EMIT phoneMoved(phone.id, phone.originX, phone.originY);
+      return;
+    }
+  }
+}
+
+QRect MonitorLayoutWidget::placedPhoneRect(const QString &id) const
+{
+  const auto transform = viewTransform();
+  for (const auto &phone : m_phones) {
+    if (phone.id == id && phone.placed) {
+      return paintRect(transform, QRect(phone.originX, phone.originY, phone.width, phone.height));
+    }
+  }
+  return {};
 }
 
 void MonitorLayoutWidget::paintPhones(QPainter *painter, const Transform &transform) const

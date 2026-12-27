@@ -815,7 +815,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>No clients are waiting to be added.</source>
-        <translation>没有等待加入的客户端。</translation>
+        <translation type="vanished">没有等待加入的客户端。</translation>
     </message>
     <message>
         <source>Connected, reported geometry</source>
@@ -936,6 +936,14 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <message>
         <source>Unregister phone</source>
         <translation>取消注册手机</translation>
+    </message>
+    <message>
+        <source>?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show or hide the Monitor layout instructions.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1751,7 +1759,7 @@ Enabling this setting will disable the server config GUI.</source>
     <name>deskflow::phone::PhoneController</name>
     <message>
         <source>Android phones</source>
-        <translation>安卓手机</translation>
+        <translation type="vanished">安卓手机</translation>
     </message>
     <message>
         <source>Use Android phone screens</source>
@@ -1967,6 +1975,10 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>That app could not be launched. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settings / Devices</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

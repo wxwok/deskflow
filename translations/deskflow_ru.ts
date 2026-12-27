@@ -810,10 +810,6 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No clients are waiting to be added.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Connected, reported geometry</source>
         <translation type="unfinished"></translation>
     </message>
@@ -919,6 +915,14 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Unregister phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show or hide the Monitor layout instructions.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1732,10 +1736,6 @@ Enabling this setting will disable the server config GUI.</source>
 <context>
     <name>deskflow::phone::PhoneController</name>
     <message>
-        <source>Android phones</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Use Android phone screens</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1937,6 +1937,10 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>That app could not be launched. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settings / Devices</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

@@ -810,10 +810,6 @@ Inoltre, verifica di poter %1 il file di configurazione del server: %2</translat
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>No clients are waiting to be added.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Connected, reported geometry</source>
         <translation type="unfinished"></translation>
     </message>
@@ -919,6 +915,14 @@ Inoltre, verifica di poter %1 il file di configurazione del server: %2</translat
     </message>
     <message>
         <source>Unregister phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>?</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show or hide the Monitor layout instructions.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1733,10 +1737,6 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
 <context>
     <name>deskflow::phone::PhoneController</name>
     <message>
-        <source>Android phones</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Use Android phone screens</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1938,6 +1938,10 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
     </message>
     <message>
         <source>That app could not be launched. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Settings / Devices</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

@@ -25,6 +25,7 @@ class QLabel;
 class QPainter;
 class QPushButton;
 class QSpinBox;
+class QToolButton;
 class QVBoxLayout;
 
 //! Drag computers so their monitors share one virtual desktop.
@@ -39,10 +40,7 @@ public:
   void reloadDiscovery();
   void setPhoneLayouts(const QList<deskflow::phone::PhoneLayoutItem> &phones);
   void setPhoneStatus(const QString &status);
-  QWidget *phonePanel() const
-  {
-    return m_phonePanel;
-  }
+  QWidget *phonePanel();
   void applyReportedGeometry(const QString &computer, const QString &body);
   const QList<LayoutComputer> &layout() const
   {
@@ -66,6 +64,9 @@ public:
 
   //! Widget rectangle of a placed computer's largest monitor. Invalid when it is not placed.
   QRect placedMonitorRect(const QString &name) const;
+
+  //! Widget rectangle of a placed phone. Invalid when that phone is not on the canvas.
+  QRect placedPhoneRect(const QString &id) const;
 
   //! Hover card for a stacked computer. Invalid unless that stack is fanned open.
   QRect stackFanCard(const QString &name) const;
@@ -156,8 +157,10 @@ private:
   QPointF mapLayout(const Transform &transform, int32_t x, int32_t y) const;
   QRect paintRect(const Transform &transform, const QRect &layoutRect) const;
   int phoneAt(const QPointF &widgetPoint) const;
-  void moveSelectedPhone(int originX, int originY, bool enableSnap);
+  void moveSelectedPhone(int originX, int originY, bool enableSnap, bool commit);
+  void commitPhoneMove();
   void paintPhones(QPainter *painter, const Transform &transform) const;
+  void ensurePhoneChrome();
 
   ServerConfig &m_config;
   QList<LayoutComputer> m_layout;
@@ -172,6 +175,7 @@ private:
   int m_snapPixels = deskflow::kDefaultSnapScreenPixels;
   int m_fontSize = 14;
   QLabel *m_hint = nullptr;
+  QToolButton *m_help = nullptr;
   QLabel *m_discoveryLabel = nullptr;
   QLabel *m_status = nullptr;
   QLabel *m_phoneStatus = nullptr;
