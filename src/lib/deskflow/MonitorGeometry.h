@@ -54,6 +54,48 @@ struct MonitorRect
   bool operator==(const MonitorRect &) const = default;
 };
 
+//! Virtual top-left of one monitor on the shared desktop.
+/*!
+\c x and \c y are shared-desktop pixels. They are not the monitor's
+position in the client operating system. A grouped computer does not
+use these: its monitors stay at \c origin + the operating-system rect.
+*/
+struct MonitorPlace
+{
+  std::string name;
+  int32_t x = 0;
+  int32_t y = 0;
+
+  bool operator==(const MonitorPlace &) const = default;
+};
+
+//! Offset that turns an operating-system point into a shared-desktop point.
+/*!
+Grouped placement uses \p originX/Y for every monitor. A separated
+monitor with a saved place uses \c place - operating-system origin, so
+the screen can sit somewhere else while the coordinates sent to the
+client stay in that monitor's real operating-system space. A separated
+monitor with no saved place keeps the group origin.
+*/
+inline void monitorVirtualOffset(
+    bool separated, int32_t originX, int32_t originY, const MonitorRect &monitor,
+    const std::vector<MonitorPlace> &places, int32_t &offsetX, int32_t &offsetY
+)
+{
+  offsetX = originX;
+  offsetY = originY;
+  if (!separated) {
+    return;
+  }
+  for (const auto &place : places) {
+    if (place.name == monitor.name) {
+      offsetX = place.x - monitor.x;
+      offsetY = place.y - monitor.y;
+      return;
+    }
+  }
+}
+
 //! A monitor edge segment that should switch to another computer.
 /*!
 \c position is the pixel column (left/right) or row (top/bottom) on this
@@ -143,10 +185,10 @@ inline void insetLayoutRelease(
   // above stacked sp7). Half-monitor inset held in testing; quarter did not.
   constexpr int32_t kPortalEdgeTolerance = 512;
   constexpr int32_t kPortalMinInset = 512;
-  const int32_t halfW = std::max<int32_t>(0, (hit->width - 1) / 2);
-  const int32_t halfH = std::max<int32_t>(0, (hit->height - 1) / 2);
-  const int32_t insetX = std::max({zone, kPortalMinInset, halfW});
-  const int32_t insetY = std::max({zone, kPortalMinInset, halfH});
+  const int32_t halfW = (std::max<int32_t>)(0, (hit->width - 1) / 2);
+  const int32_t halfH = (std::max<int32_t>)(0, (hit->height - 1) / 2);
+  const int32_t insetX = (std::max)({zone, kPortalMinInset, halfW});
+  const int32_t insetY = (std::max)({zone, kPortalMinInset, halfH});
 
   auto edgeMatches = [&](const deskflow::EdgeSpan &edge, Direction side) {
     if (edge.side != side) {
@@ -181,8 +223,8 @@ inline void insetLayoutRelease(
   // Only recessed (inner / concave) switch edges need the half-monitor push.
   // An outer edge, such as the right side of a15 next to t400, returns next
   // to the edge with just the jump-zone inset, like upstream avoidJumpZone.
-  const int32_t outerInsetX = std::max<int32_t>(zone, 1);
-  const int32_t outerInsetY = std::max<int32_t>(zone, 1);
+  const int32_t outerInsetX = (std::max<int32_t>)(zone, 1);
+  const int32_t outerInsetY = (std::max<int32_t>)(zone, 1);
 
   const auto &edges = switchEdges;
   auto applySide = [&](Direction side) {
@@ -201,16 +243,16 @@ inline void insetLayoutRelease(
     const int32_t sideInsetY = inner ? insetY : outerInsetY;
     switch (side) {
     case Left:
-      x = std::min(hit->right() - 1, std::max(x, hit->x + sideInsetX));
+      x = (std::min)(hit->right() - 1, (std::max)(x, hit->x + sideInsetX));
       break;
     case Right:
-      x = std::max(hit->x, std::min(x, hit->right() - 1 - sideInsetX));
+      x = (std::max)(hit->x, (std::min)(x, hit->right() - 1 - sideInsetX));
       break;
     case Top:
-      y = std::min(hit->bottom() - 1, std::max(y, hit->y + sideInsetY));
+      y = (std::min)(hit->bottom() - 1, (std::max)(y, hit->y + sideInsetY));
       break;
     case Bottom:
-      y = std::max(hit->y, std::min(y, hit->bottom() - 1 - sideInsetY));
+      y = (std::max)(hit->y, (std::min)(y, hit->bottom() - 1 - sideInsetY));
       break;
     case NoDirection:
       break;

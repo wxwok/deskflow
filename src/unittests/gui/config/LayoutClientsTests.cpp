@@ -14,12 +14,14 @@
 
 #include <QApplication>
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTest>
 #include <QTranslator>
@@ -501,7 +503,8 @@ void LayoutClientsTests::stackHoverStaysOnTheFrame()
   const QRect screen = widget.placedMonitorRect(QStringLiteral("sp7"));
   QVERIFY(screen.width() > 400);
   QVERIFY(screen.height() > 240);
-  const QPoint corner = screen.topLeft() + QPoint(16, 16);
+  // Below the computer name. The larger layout font makes the title reach the old (16, 16) sample.
+  const QPoint corner = screen.topLeft() + QPoint(16, (std::max)(48, screen.height() / 4));
   const QPoint other = screen.topRight() + QPoint(-16, 40);
   QVERIFY(screen.contains(corner));
   QVERIFY(screen.contains(other));
@@ -632,6 +635,214 @@ void LayoutClientsTests::renderPreview()
   fanned.fill(Qt::white);
   stackWidget.render(&fanned);
   QVERIFY(fanned.save(QStringLiteral("%1/stack-hover.png").arg(directory)));
+}
+
+void LayoutClientsTests::separateModeRoundTrip()
+{
+  const auto text = QStringLiteral(
+      "section: layout\n"
+      "\twork:\n"
+      "\t\torigin = 0, 0\n"
+      "\t\tmonitor = work, 0, 0, 2000, 800\n"
+      "\tclient:\n"
+      "\t\torigin = 0, 0\n"
+      "\t\tmode = separate\n"
+      "\t\tmonitor = panelA, 0, 0, 800, 600\n"
+      "\t\tmonitor = panelB, 800, 0, 800, 600\n"
+      "\t\tplace = panelA, -800, 100\n"
+      "\t\tplace = panelB, 2000, 200\n"
+      "end\n"
+  );
+  const auto parsed = deskflow::parseLayoutSection(text);
+  QCOMPARE(parsed.size(), 2);
+  QVERIFY(!parsed.at(0).separated);
+  QVERIFY(!parsed.at(0).monitors.at(0).hasPlace);
+  QVERIFY(parsed.at(1).separated);
+  QVERIFY(parsed.at(1).monitors.at(0).hasPlace);
+  QCOMPARE(parsed.at(1).monitors.at(0).placeX, -800);
+  QCOMPARE(parsed.at(1).monitors.at(0).placeY, 100);
+  QCOMPARE(parsed.at(1).monitors.at(1).placeX, 2000);
+  QCOMPARE(parsed.at(1).monitors.at(1).placeY, 200);
+  QCOMPARE(layoutMonitorRect(parsed.at(1), parsed.at(1).monitors.at(0)), QRect(-800, 100, 800, 600));
+  QCOMPARE(layoutMonitorRect(parsed.at(1), parsed.at(1).monitors.at(1)), QRect(2000, 200, 800, 600));
+
+  const auto legacy = deskflow::parseLayoutSection(
+      QStringLiteral("section: layout\n\tclient:\n\t\torigin = 5, 6\n\t\tmonitor = a, 0, 0, 10, 10\nend\n")
+  );
+  QCOMPARE(legacy.size(), 1);
+  QVERIFY(!legacy.at(0).separated);
+  QVERIFY(!legacy.at(0).monitors.at(0).hasPlace);
+  QCOMPARE(layoutMonitorRect(legacy.at(0), legacy.at(0).monitors.at(0)), QRect(5, 6, 10, 10));
+
+  const auto written = deskflow::replaceLayoutSection(text, parsed);
+  const auto again = deskflow::parseLayoutSection(written);
+  QCOMPARE(again, parsed);
+  QVERIFY(written.contains(QStringLiteral("mode = separate")));
+  QVERIFY(written.contains(QStringLiteral("place = panelA, -800, 100")));
+  QVERIFY(!written.contains(QStringLiteral("mode = group")));
+
+  // Switching the flag off restores the operating-system arrangement and keeps the places.
+  auto grouped = parsed;
+  grouped[1].separated = false;
+  QCOMPARE(layoutMonitorRect(grouped.at(1), grouped.at(1).monitors.at(0)), QRect(0, 0, 800, 600));
+  QCOMPARE(layoutMonitorRect(grouped.at(1), grouped.at(1).monitors.at(1)), QRect(800, 0, 800, 600));
+  QVERIFY(grouped.at(1).monitors.at(0).hasPlace);
+  grouped[1].separated = true;
+  QCOMPARE(layoutMonitorRect(grouped.at(1), grouped.at(1).monitors.at(0)), QRect(-800, 100, 800, 600));
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout(parsed);
+  deskflow::saveInternalMonitorLayout(config);
+  ServerConfig loaded;
+  QCOMPARE(loaded.useMonitorLayout(), true);
+  QCOMPARE(loaded.monitorLayout(), parsed);
+  QVERIFY(loaded.monitorLayout().at(1).separated);
+  QCOMPARE(loaded.monitorLayout().at(1).monitors.at(1).placeY, 200);
+}
+
+void LayoutClientsTests::separateToggleAndSnapControl()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::proxy().setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+
+  LayoutComputer work;
+  work.name = QStringLiteral("work");
+  work.monitors.append({QStringLiteral("work"), 0, 0, 200, 100});
+  LayoutComputer client;
+  client.name = QStringLiteral("client");
+  client.originX = 200;
+  client.monitors.append({QStringLiteral("a"), 0, 0, 80, 60});
+  client.monitors.append({QStringLiteral("b"), 80, 0, 80, 60});
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout({work, client});
+  MonitorLayoutWidget widget(config);
+  widget.resize(900, 700);
+  widget.show();
+  QApplication::processEvents();
+
+  QVERIFY(widget.findChild<QCheckBox *>(QStringLiteral("place-separately")) == nullptr);
+  QVERIFY(!widget.lockIconRect(QStringLiteral("work"), 0).isValid());
+  QVERIFY(widget.lockIconToolTip(QStringLiteral("work")).isEmpty());
+
+  const QRect lockedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(lockedIcon.isValid());
+  QVERIFY(widget.rect().contains(lockedIcon.center()));
+  QCOMPARE(
+      widget.lockIconToolTip(QStringLiteral("client")),
+      QStringLiteral("Screens are locked together. Click to unlock and drag each screen on its own.")
+  );
+
+  // A point on the screen but outside the icon selects the client and does not unlock it.
+  const QPoint clientPoint = widget.placedComputerCenter(QStringLiteral("client"));
+  QVERIFY(widget.rect().contains(clientPoint));
+  QVERIFY(!lockedIcon.contains(clientPoint));
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, clientPoint);
+  QApplication::processEvents();
+  QVERIFY(!widget.layout().at(1).separated);
+
+  const int originBefore = widget.layout().at(1).originX;
+  // Selecting the client rewrites the origin row, which can change the controls
+  // height and move the painted lock. Click the icon where it is now.
+  const QRect iconAfterSelect = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(iconAfterSelect.isValid());
+  QVERIFY(widget.rect().contains(iconAfterSelect.center()));
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, iconAfterSelect.center());
+  QApplication::processEvents();
+
+  const auto separated = widget.layout();
+  QCOMPARE(separated.size(), 2);
+  QVERIFY(separated.at(1).separated);
+  QCOMPARE(separated.at(1).originX, originBefore);
+  QVERIFY(separated.at(1).monitors.at(0).hasPlace);
+  QCOMPARE(separated.at(1).monitors.at(0).placeX, 200);
+  QCOMPARE(separated.at(1).monitors.at(0).placeY, 0);
+  QCOMPARE(separated.at(1).monitors.at(1).placeX, 280);
+  QCOMPARE(separated.at(1).monitors.at(1).placeY, 0);
+  QCOMPARE(
+      widget.lockIconToolTip(QStringLiteral("client")),
+      QStringLiteral("Screens are unlocked. Click to lock them back into this client's own arrangement.")
+  );
+
+  QSpinBox *originX = nullptr;
+  for (auto *box : widget.findChildren<QSpinBox *>()) {
+    if (box->prefix() == QStringLiteral("X ")) {
+      originX = box;
+    }
+  }
+  QVERIFY(originX != nullptr);
+  QVERIFY(originX->isEnabled());
+  originX->setValue(-40);
+  QApplication::processEvents();
+  QCOMPARE(widget.layout().at(1).monitors.at(0).placeX, -40);
+  QCOMPARE(widget.layout().at(1).originX, 200);
+
+  const QRect unlockedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(unlockedIcon.isValid());
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, unlockedIcon.center());
+  QApplication::processEvents();
+  QVERIFY(!widget.layout().at(1).separated);
+  QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(0)), QRect(200, 0, 80, 60));
+  QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(1)), QRect(280, 0, 80, 60));
+  QVERIFY(widget.layout().at(1).monitors.at(0).hasPlace);
+  QCOMPARE(widget.layout().at(1).monitors.at(0).placeX, -40);
+  QCOMPARE(
+      widget.lockIconToolTip(QStringLiteral("client")),
+      QStringLiteral("Screens are locked together. Click to unlock and drag each screen on its own.")
+  );
+
+  const QRect relockedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, relockedIcon.center());
+  QApplication::processEvents();
+  QVERIFY(widget.layout().at(1).separated);
+  QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(0)), QRect(-40, 0, 80, 60));
+  // The second press of a double-click must not lock the screens again.
+  const QRect separatedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(separatedIcon.isValid());
+  QTest::mouseDClick(&widget, Qt::LeftButton, Qt::NoModifier, separatedIcon.center());
+  QApplication::processEvents();
+  QVERIFY(widget.layout().at(1).separated);
+  QCOMPARE(widget.layout().at(1).monitors.at(1).placeX, 280);
+
+  auto *snap = widget.findChild<QSpinBox *>(QStringLiteral("snap-screen-pixels"));
+  QVERIFY(snap != nullptr);
+  QCOMPARE(snap->value(), deskflow::kDefaultSnapScreenPixels);
+  snap->setValue(4);
+  QCOMPARE(Settings::value(Settings::InternalConfig::SnapScreenPixels).toInt(), 4);
+  QCOMPARE(deskflow::snapThresholdForScale(4, 1.0), 4);
+  snap->setValue(deskflow::kDefaultSnapScreenPixels);
+
+  auto *font = widget.findChild<QSpinBox *>(QStringLiteral("layout-font-size"));
+  QVERIFY(font != nullptr);
+  QCOMPARE(font->value(), 14);
+  QCOMPARE(widget.layoutFontPointSize(), 14);
+  font->setValue(18);
+  QCOMPARE(widget.layoutFontPointSize(), 18);
+  QCOMPARE(Settings::value(Settings::InternalConfig::LayoutFontSize).toInt(), 18);
+  MonitorLayoutWidget restored(config);
+  QCOMPARE(restored.layoutFontPointSize(), 18);
+  font->setValue(14);
+  QCOMPARE(Settings::value(Settings::InternalConfig::LayoutFontSize).toInt(), 14);
+}
+
+void LayoutClientsTests::reportedGeometryKeepsPlaces()
+{
+  const LayoutMonitor saved{QStringLiteral("panelA"), 0, 0, 800, 600, true, -800, 100};
+  const LayoutMonitor reported{QStringLiteral("panelA"), 10, 20, 801, 601};
+  const auto merged = deskflow::mergeReportedMonitors({saved}, {reported});
+  QCOMPARE(merged.size(), 1);
+  QCOMPARE(merged.at(0).x, 10);
+  QCOMPARE(merged.at(0).y, 20);
+  QCOMPARE(merged.at(0).width, 801);
+  QCOMPARE(merged.at(0).height, 601);
+  QVERIFY(merged.at(0).hasPlace);
+  QCOMPARE(merged.at(0).placeX, -800);
+  QCOMPARE(merged.at(0).placeY, 100);
+
+  const auto fresh = deskflow::mergeReportedMonitors({}, {reported});
+  QVERIFY(!fresh.at(0).hasPlace);
 }
 
 QTEST_MAIN(LayoutClientsTests)

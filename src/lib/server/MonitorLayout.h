@@ -60,30 +60,51 @@ bool stackPointOnPlacement(
     int32_t &localX, int32_t &localY
 );
 
+//! Shared-desktop point for an operating-system point on one placement.
+/*!
+False when the placement has no monitors. A point inside a monitor uses that
+monitor's offset. A point outside uses the nearest monitor, so a grouped
+computer still maps as \c origin + local.
+*/
+bool mapPlacementPoint(
+    bool separated, int32_t originX, int32_t originY, const std::vector<MonitorRect> &monitors,
+    const std::vector<MonitorPlace> &places, int32_t x, int32_t y, int32_t &globalX, int32_t &globalY
+);
+
 //! Add \p name when its saved monitors cover the point and it is not already listed.
+/*!
+\p separated and \p places select per-monitor virtual positions. Omitted
+values keep the grouped placement (\p origin added to every monitor).
+*/
 bool appendStackCandidate(
     std::vector<StackCandidate> &candidates, const std::string &name, int32_t z, int order,
     StackAvailability availability, int32_t originX, int32_t originY, const std::vector<MonitorRect> &monitors,
-    int32_t globalX, int32_t globalY
+    int32_t globalX, int32_t globalY, bool separated = false, const std::vector<MonitorPlace> &places = {}
 );
 
 } // namespace deskflow
 
 //! Places each computer's monitors on one shared virtual desktop.
 /*!
-A computer's monitors stay in the arrangement the operating system
-reports (local coordinates). \c originX/Y is added to those coordinates
-to place the whole group. \c z is the stack order: a higher value is in
-front. Missing or equal values keep file order, with a later computer
-in front. Where monitors overlap, the highest computer that is connected
-and available receives the pointer. A computer underneath is used only
-when every computer above it is missing, disconnected, or unreachable,
-and a higher computer takes the pointer back when it becomes available
-again. Leaving across a shared edge prefers that edge over a stack peek,
-so the crossing stays directional and the primary ReleaseAt inset still
-runs. Switching also happens where a monitor edge is not continued by
-another monitor of the same computer and does overlap a monitor of a
-different computer.
+In the default grouped mode, a computer's monitors stay in the arrangement
+the operating system reports (local coordinates). \c originX/Y is added to
+those coordinates to place the whole group. In separate mode each monitor
+has its own virtual top-left (\c places). The coordinates sent to that
+client are still the operating-system coordinates of the monitor that was
+entered. Two monitors of one computer are neighbours only when their
+virtual rectangles touch, so a separated pair that the operating system
+still has side by side is not treated as adjacent.
+
+\c z is the stack order: a higher value is in front. Missing or equal
+values keep file order, with a later computer in front. Where monitors
+overlap, the highest computer that is connected and available receives
+the pointer. A computer underneath is used only when every computer above
+it is missing, disconnected, or unreachable, and a higher computer takes
+the pointer back when it becomes available again. Leaving across a shared
+edge prefers that edge over a stack peek, so the crossing stays directional
+and the primary ReleaseAt inset still runs. Switching also happens where a
+monitor edge is not continued by another monitor of the same computer and
+does overlap a monitor of a different computer.
 
 An empty layout leaves the legacy neighbour links in charge.
 */
@@ -100,12 +121,17 @@ public:
     bool enabled = true;
     //! Higher values are in front. Equal values keep insertion order, later in front.
     int32_t z = 0;
+    //! False keeps every monitor at \c origin + its operating-system position.
+    bool separated = false;
+    //! Virtual top-left of each monitor. Ignored unless \c separated is set, but kept so a mode switch can restore
+    //! them.
+    std::vector<deskflow::MonitorPlace> places;
   };
 
   void clear();
   void setComputer(
       const std::string &name, int32_t originX, int32_t originY, std::vector<deskflow::MonitorRect> monitors,
-      bool enabled = true, int32_t z = 0
+      bool enabled = true, int32_t z = 0, bool separated = false, std::vector<deskflow::MonitorPlace> places = {}
   );
   bool enabled() const;
   bool contains(const std::string &name) const;
@@ -162,6 +188,9 @@ public:
   //! Pull \p x,\p y inside \p computer. Returns false if the computer has no monitors.
   bool clampToComputer(const std::string &computer, int32_t &x, int32_t &y) const;
 
+  //! Map an operating-system point on \p computer into the shared desktop.
+  bool mapToGlobal(const std::string &computer, int32_t x, int32_t y, int32_t &globalX, int32_t &globalY) const;
+
 private:
   struct GlobalMonitor
   {
@@ -213,6 +242,10 @@ private:
   neighborAcross(const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along) const;
   std::optional<deskflow::MonitorCrossing> crossAt(
       const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along, int32_t overshoot
+  ) const;
+  std::optional<deskflow::MonitorCrossing> travelSeparated(
+      const std::string &computer, int32_t fromX, int32_t fromY, int32_t toX, int32_t toY, int32_t &clampX,
+      int32_t &clampY
   ) const;
 
   std::vector<Placement> m_computers;

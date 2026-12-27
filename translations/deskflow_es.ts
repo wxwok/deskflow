@@ -855,11 +855,51 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Drag a computer so its monitors touch or overlap another computer. Edges within about 12 px snap together and line up; hold Alt or Shift to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
+        <source>Offline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Offline</source>
+        <source>Snap </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> screen px</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How close an edge must come before it snaps, measured in screen pixels of this window. The view scales the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale and grows when the layout is zoomed out. Zero does not pull. The default is 12.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top-left of the selected screen on the shared desktop, in desktop pixels.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exact layout origin of the selected computer, in desktop pixels.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font size for this Monitor layout page only, in points. The choice is saved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag a computer so its monitors touch or overlap another computer. A client with more than one screen shows a lock on each screen: a closed lock keeps those screens in the client&apos;s own arrangement and moves them together; an open lock lets each screen be dragged on its own. The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens are unlocked. Click to lock them back into this client&apos;s own arrangement.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens are locked together. Click to unlock and drag each screen on its own.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
