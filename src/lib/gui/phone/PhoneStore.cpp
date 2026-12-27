@@ -85,6 +85,7 @@ void PhoneStore::mirrorToProxy()
     proxy.beginGroup(groupFor(record.id));
     proxy.setValue(QStringLiteral("label"), record.label);
     proxy.setValue(QStringLiteral("model"), record.model);
+    proxy.setValue(QStringLiteral("customLabel"), record.customLabel);
     proxy.setValue(QStringLiteral("wirelessEndpoint"), record.wirelessEndpoint);
     proxy.setValue(QStringLiteral("placed"), record.placed);
     proxy.setValue(QStringLiteral("originX"), record.originX);
@@ -145,6 +146,7 @@ PhoneRecord PhoneStore::readGroup(const QString &id)
   m_settings.beginGroup(groupFor(id));
   record.label = m_settings.value(QStringLiteral("label"), id).toString();
   record.model = m_settings.value(QStringLiteral("model")).toString();
+  record.customLabel = m_settings.value(QStringLiteral("customLabel"), false).toBool();
   record.wirelessEndpoint = m_settings.value(QStringLiteral("wirelessEndpoint")).toString();
   record.placed = m_settings.value(QStringLiteral("placed"), false).toBool();
   record.originX = m_settings.value(QStringLiteral("originX"), 0).toInt();
@@ -204,6 +206,7 @@ void PhoneStore::save(const PhoneRecord &record)
   m_settings.beginGroup(groupFor(record.id));
   m_settings.setValue(QStringLiteral("label"), record.label);
   m_settings.setValue(QStringLiteral("model"), record.model);
+  m_settings.setValue(QStringLiteral("customLabel"), record.customLabel);
   m_settings.setValue(QStringLiteral("wirelessEndpoint"), record.wirelessEndpoint);
   m_settings.setValue(QStringLiteral("placed"), record.placed);
   m_settings.setValue(QStringLiteral("originX"), record.originX);

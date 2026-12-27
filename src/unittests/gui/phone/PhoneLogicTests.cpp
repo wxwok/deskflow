@@ -119,6 +119,9 @@ private Q_SLOTS:
   void partialClientEdgeStillLeavesThePhoneCornerHot();
   void waylandPhoneShowDoesNotAutoOpenTheBezel();
   void hidingThePhoneSessionHidesTheBezel();
+  void scrcpyQueryCommandsAreNotAdoptedAsSessions();
+  void deadScrcpySessionRespawnsOnTheNextEdge();
+  void phoneRenamePersistsAndKeepsAStableWindowMatch();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -948,6 +951,85 @@ void PhoneLogicTests::hidingThePhoneSessionHidesTheBezel()
     bezel.hide();
   }
   QVERIFY(!bezel.isVisible());
+}
+
+void PhoneLogicTests::scrcpyQueryCommandsAreNotAdoptedAsSessions()
+{
+  QVERIFY(
+      scrcpyCommandOwnsSerial(QStringLiteral("scrcpy -s R3CM4006YGJ --keyboard=uhid"), QStringLiteral("R3CM4006YGJ"))
+  );
+  QVERIFY(
+      !scrcpyCommandOwnsSerial(QStringLiteral("scrcpy -s R3CM4006YGJ --list-displays"), QStringLiteral("R3CM4006YGJ"))
+  );
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy -s R3CM4006YGJ --list-cameras")));
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy --list-encoders")));
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy --list-apps")));
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy --version")));
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy -v")));
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy --help")));
+  QVERIFY(!scrcpyCommandIsSession(QStringLiteral("scrcpy -h")));
+}
+
+void PhoneLogicTests::deadScrcpySessionRespawnsOnTheNextEdge()
+{
+  SessionState adopted;
+  adopted.phase = SessionPhase::HiddenReady;
+  const auto reset = resetDeadScrcpySession(adopted, false);
+  QCOMPARE(reset.phase, SessionPhase::Idle);
+  const auto step = reduceSession(reset, SessionConfig{}, SessionEvent::EdgeEntered);
+  QCOMPARE(step.action, SessionAction::SpawnVisible);
+
+  SessionState owned;
+  owned.phase = SessionPhase::Visible;
+  const auto ownedReset = resetDeadScrcpySession(owned, false);
+  QCOMPARE(ownedReset.phase, SessionPhase::Idle);
+  QCOMPARE(reduceSession(ownedReset, SessionConfig{}, SessionEvent::EdgeEntered).action, SessionAction::SpawnVisible);
+
+  SessionState alive;
+  alive.phase = SessionPhase::Visible;
+  QCOMPARE(resetDeadScrcpySession(alive, true).phase, SessionPhase::Visible);
+  QVERIFY(!scrcpyProcessAlive(0));
+  QVERIFY(!scrcpyProcessAlive(1 << 30));
+}
+
+void PhoneLogicTests::phoneRenamePersistsAndKeepsAStableWindowMatch()
+{
+  PhoneRecord record;
+  record.id = QStringLiteral("R3CM4006YGJ");
+  record.model = QStringLiteral("SM G977N");
+  record = followPhoneModel(record, record.model);
+  QCOMPARE(phoneDisplayName(record), QStringLiteral("SM G977N"));
+
+  record = applyPhoneRename(record, QStringLiteral("Desk phone"));
+  QVERIFY(record.customLabel);
+  QCOMPARE(phoneDisplayName(record), QStringLiteral("Desk phone"));
+
+  QTemporaryFile file;
+  QVERIFY(file.open());
+  QSettings settings(file.fileName(), QSettings::IniFormat);
+  PhoneStore store(settings);
+  record.placed = true;
+  store.save(record);
+  QSettings again(file.fileName(), QSettings::IniFormat);
+  PhoneStore loaded(again);
+  const auto saved = loaded.phone(record.id);
+  QVERIFY(saved.has_value());
+  QVERIFY(saved->customLabel);
+  QCOMPARE(phoneDisplayName(*saved), QStringLiteral("Desk phone"));
+
+  auto reconnected = followPhoneModel(*saved, QStringLiteral("SM G977N"));
+  QCOMPARE(phoneDisplayName(reconnected), QStringLiteral("Desk phone"));
+
+  reconnected = applyPhoneRename(reconnected, QString());
+  QVERIFY(!reconnected.customLabel);
+  QCOMPARE(phoneDisplayName(reconnected), QStringLiteral("SM G977N"));
+
+  const auto title = scrcpyWindowTitle(record.id, QStringLiteral("Desk phone"));
+  QCOMPARE(scrcpyWindowMatch(record.id), QStringLiteral("deskflow-phone-R3CM4006YGJ"));
+  QVERIFY(title.contains(scrcpyWindowMatch(record.id)));
+  QVERIFY(title.contains(QStringLiteral("Desk phone")));
+  const auto renamedTitle = scrcpyWindowTitle(record.id, QStringLiteral("SM G977N"));
+  QVERIFY(renamedTitle.contains(scrcpyWindowMatch(record.id)));
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

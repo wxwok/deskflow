@@ -1287,8 +1287,12 @@ void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
       syncOriginFields();
       update();
       QMenu menu(this);
+      auto *rename = menu.addAction(tr("Rename phone"));
       auto *unregister = menu.addAction(tr("Unregister phone"));
-      if (menu.exec(event->globalPosition().toPoint()) == unregister) {
+      auto *chosen = menu.exec(event->globalPosition().toPoint());
+      if (chosen == rename) {
+        Q_EMIT renamePhoneRequested(m_selectedPhone);
+      } else if (chosen == unregister) {
         Q_EMIT unregisterPhoneRequested(m_selectedPhone);
       }
       return;

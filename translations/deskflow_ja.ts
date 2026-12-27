@@ -925,6 +925,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>Show or hide the Monitor layout instructions.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Rename phone</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>NewComputerWidget</name>
@@ -2007,6 +2011,18 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Drag the phone onto a free edge of this computer before opening its controls.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name, or leave empty to use the model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Rename</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

@@ -135,6 +135,8 @@ struct PhoneRecord
   QString id;
   QString label;
   QString model;
+  //! True after the user renamed the phone. Polling must not replace that name.
+  bool customLabel = false;
   //! Last wireless adb endpoint, used when `getprop ro.serialno` cannot be read.
   QString wirelessEndpoint;
   bool placed = false;
@@ -289,6 +291,7 @@ struct ScrcpyRequest
 {
   QString serial;
   QString phoneId;
+  QString windowTitle;
   int displayId = -1;
   bool placeWindow = false;
   int x = 0;
@@ -475,7 +478,15 @@ bool scrcpyPrefersXwayland(const QString &platformName, const QString &display);
 QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScreen, const QRect &xwaylandScreen);
 bool phoneBezelAutoShows(const QString &platformName);
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
+QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
+QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);
+QString phoneDisplayName(const PhoneRecord &record);
+PhoneRecord applyPhoneRename(PhoneRecord record, const QString &requested);
+PhoneRecord followPhoneModel(PhoneRecord record, const QString &model);
+bool scrcpyCommandIsSession(const QString &args);
+bool scrcpyProcessAlive(qint64 pid);
+SessionState resetDeadScrcpySession(const SessionState &state, bool processAlive);
 KeyPlan planKey(PhoneKey key, bool canInject, const QString &serial);
 
 ExecutableChoice chooseExecutable(

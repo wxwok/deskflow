@@ -35,6 +35,7 @@ public:
   void setPinned(bool pinned);
   void setBattery(int percent);
   void setMuted(bool muted);
+  void setDisplayName(const QString &name);
   void setApps(const QList<PhoneApp> &apps);
   bool dragActive() const
   {

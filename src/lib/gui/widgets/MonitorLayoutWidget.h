@@ -89,6 +89,7 @@ Q_SIGNALS:
   void authoritativeLayoutChanged();
   void phoneMoved(const QString &id, int originX, int originY);
   void unregisterPhoneRequested(const QString &id);
+  void renamePhoneRequested(const QString &id);
 
 protected:
   void paintEvent(QPaintEvent *event) override;

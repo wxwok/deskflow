@@ -9,7 +9,9 @@
 #include "platform/InputCaptureRecovery.h"
 
 using deskflow::InputCaptureRecovery;
+using deskflow::nudgeReleaseAwayFromBarrierSegments;
 using deskflow::nudgeReleaseAwayFromSwitchEdges;
+using deskflow::ReleaseBarrierSegment;
 using deskflow::releasePositionInsideZone;
 using deskflow::ReleaseSwitchEdge;
 
@@ -365,6 +367,43 @@ void InputCaptureRecoveryTests::staleHoldWithoutEmulation_releasesDeferredBarrie
   QVERIFY(!live.finishStaleHold());
   QVERIFY(live.captured());
   QVERIFY(live.barriersDirty());
+}
+
+void InputCaptureRecoveryTests::phoneEdgeRelease_staysNearTheEdgeBesideAComputerSwitch()
+{
+  // output-3 is 1080,192 3072x1728. Its top edge has an a15 switch on the left
+  // and a phone edge on the right. A phone release must not use the 960px inset.
+  ReleaseBarrierSegment computer;
+  computer.side = ReleaseSwitchEdge::Side::Top;
+  computer.zoneLeft = 1080;
+  computer.zoneTop = 192;
+  computer.zoneRight = 4151;
+  computer.zoneBottom = 1919;
+  computer.segBegin = 1744;
+  computer.segEnd = 3663;
+  computer.margin = 960;
+
+  ReleaseBarrierSegment phone = computer;
+  phone.segBegin = 3664;
+  phone.segEnd = 4151;
+  phone.margin = 24;
+
+  const ReleaseBarrierSegment barriers[] = {computer, phone};
+  double x = 3944.0;
+  double y = 216.0;
+  nudgeReleaseAwayFromBarrierSegments(x, y, barriers, 2);
+  QCOMPARE(x, 3944.0);
+  QCOMPARE(y, 216.0);
+
+  // The same point with only the full-monitor computer barrier would be pulled
+  // to the vertical center. The segment check is what prevents that.
+  double trappedX = 3944.0;
+  double trappedY = 216.0;
+  ReleaseBarrierSegment wholeEdge = computer;
+  wholeEdge.segBegin = 1080;
+  wholeEdge.segEnd = 4151;
+  nudgeReleaseAwayFromBarrierSegments(trappedX, trappedY, &wholeEdge, 1);
+  QVERIFY(trappedY > 1000.0);
 }
 
 QTEST_MAIN(InputCaptureRecoveryTests)

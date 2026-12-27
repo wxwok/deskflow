@@ -853,47 +853,64 @@ void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y
 
   const double beforeX = x;
   const double beforeY = y;
+  std::vector<deskflow::ReleaseBarrierSegment> segments;
+  segments.reserve(m_barrierInfo.size());
   for (const auto &info : m_barrierInfo) {
-    deskflow::ReleaseSwitchEdge edge;
-    edge.zoneLeft = info.x;
-    edge.zoneTop = info.y;
-    edge.zoneRight = info.x + static_cast<gint>(info.width) - 1;
-    edge.zoneBottom = info.y + static_cast<gint>(info.height) - 1;
+    deskflow::ReleaseBarrierSegment segment;
+    segment.zoneLeft = info.x;
+    segment.zoneTop = info.y;
+    segment.zoneRight = info.x + static_cast<gint>(info.width) - 1;
+    segment.zoneBottom = info.y + static_cast<gint>(info.height) - 1;
     Direction spanSide = Direction::NoDirection;
     using enum BarrierSide;
     switch (info.side) {
     case Left:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Left;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Left;
       spanSide = Direction::Left;
+      segment.segBegin = info.y1;
+      segment.segEnd = info.y2;
       break;
     case Right:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Right;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Right;
       spanSide = Direction::Right;
+      segment.segBegin = info.y1;
+      segment.segEnd = info.y2;
       break;
     case Top:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Top;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Top;
       spanSide = Direction::Top;
+      segment.segBegin = info.x1;
+      segment.segEnd = info.x2;
       break;
     case Bottom:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Bottom;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Bottom;
       spanSide = Direction::Bottom;
+      segment.segBegin = info.x1;
+      segment.segEnd = info.x2;
       break;
     }
-    int32_t position = 0;
-    int32_t alongBegin = 0;
-    int32_t alongEnd = 0;
-    if (spanSide == Direction::Left || spanSide == Direction::Right) {
-      position = toComputerX(spanSide == Direction::Left ? edge.zoneLeft : edge.zoneRight);
-      alongBegin = toComputerY(edge.zoneTop);
-      alongEnd = toComputerY(edge.zoneBottom);
+    const bool phoneBarrier =
+        std::find(m_phoneBarrierIds.begin(), m_phoneBarrierIds.end(), info.id) != m_phoneBarrierIds.end();
+    if (phoneBarrier) {
+      segment.margin = 24;
     } else {
-      position = toComputerY(spanSide == Direction::Top ? edge.zoneTop : edge.zoneBottom);
-      alongBegin = toComputerX(edge.zoneLeft);
-      alongEnd = toComputerX(edge.zoneRight);
+      int32_t position = 0;
+      int32_t alongBegin = segment.segBegin;
+      int32_t alongEnd = segment.segEnd;
+      if (spanSide == Direction::Left || spanSide == Direction::Right) {
+        position = toComputerX(spanSide == Direction::Left ? segment.zoneLeft : segment.zoneRight);
+        alongBegin = toComputerY(segment.segBegin);
+        alongEnd = toComputerY(segment.segEnd);
+      } else {
+        position = toComputerY(spanSide == Direction::Top ? segment.zoneTop : segment.zoneBottom);
+        alongBegin = toComputerX(segment.segBegin);
+        alongEnd = toComputerX(segment.segEnd);
+      }
+      segment.margin = marginFor(spanSide, position, alongBegin, alongEnd);
     }
-    // One barrier at a time so each edge uses its own margin.
-    deskflow::nudgeReleaseAwayFromSwitchEdges(x, y, &edge, 1, marginFor(spanSide, position, alongBegin, alongEnd));
+    segments.push_back(segment);
   }
+  deskflow::nudgeReleaseAwayFromBarrierSegments(x, y, segments.data(), segments.size());
   if (x != beforeX || y != beforeY) {
     LOG_DEBUG("nudged portal release from %.1f,%.1f to %.1f,%.1f (away from switch barriers)", beforeX, beforeY, x, y);
   }

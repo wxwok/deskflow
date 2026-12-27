@@ -6,9 +6,15 @@
 
 #include "gui/phone/PhoneTypes.h"
 
+#include <QFile>
 #include <QHostAddress>
 #include <QRegularExpression>
 #include <QStringList>
+
+#if defined(Q_OS_UNIX)
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -986,7 +992,7 @@ AdbCommand pushFileCommand(const QString &serial, const QString &localPath)
   };
 }
 
-QString scrcpyWindowTitle(const QString &phoneId)
+QString scrcpyWindowMatch(const QString &phoneId)
 {
   QString safe;
   safe.reserve(phoneId.size());
@@ -997,6 +1003,21 @@ QString scrcpyWindowTitle(const QString &phoneId)
     safe = QStringLiteral("phone");
   }
   return QStringLiteral("deskflow-phone-%1").arg(safe);
+}
+
+QString scrcpyWindowTitle(const QString &phoneId)
+{
+  return scrcpyWindowMatch(phoneId);
+}
+
+QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName)
+{
+  const auto match = scrcpyWindowMatch(phoneId);
+  const auto name = displayName.trimmed();
+  if (name.isEmpty() || name == match) {
+    return match;
+  }
+  return QStringLiteral("%1 [%2]").arg(name, match);
 }
 
 bool scrcpyPrefersXwayland(const QString &platformName, const QString &display)
@@ -1043,7 +1064,8 @@ QStringList scrcpyArguments(const ScrcpyRequest &request)
     args << QStringLiteral("-s") << request.serial;
   }
   args << QStringLiteral("--keyboard=uhid");
-  args << QStringLiteral("--window-title=%1").arg(scrcpyWindowTitle(request.phoneId));
+  args << QStringLiteral("--window-title=%1")
+              .arg(request.windowTitle.isEmpty() ? scrcpyWindowTitle(request.phoneId) : request.windowTitle);
   args << QStringLiteral("--window-borderless");
   if (request.displayId >= 0) {
     args << QStringLiteral("--display-id=%1").arg(request.displayId);
@@ -1237,9 +1259,101 @@ QList<RunningScrcpy> parseScrcpyProcessList(const QString &text)
   return found;
 }
 
+bool scrcpyCommandIsSession(const QString &args)
+{
+  const auto parts = args.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+  const QStringList queries = {QStringLiteral("--list-displays"), QStringLiteral("--list-cameras"),
+                               QStringLiteral("--list-encoders"), QStringLiteral("--list-apps"),
+                               QStringLiteral("--version"),       QStringLiteral("-v"),
+                               QStringLiteral("--help"),          QStringLiteral("-h")};
+  for (const auto &part : parts) {
+    if (queries.contains(part)) {
+      return false;
+    }
+  }
+  return args.contains(QLatin1String("scrcpy"));
+}
+
+bool scrcpyProcessAlive(qint64 pid)
+{
+  if (pid <= 0) {
+    return false;
+  }
+#if defined(Q_OS_UNIX)
+  if (::kill(static_cast<pid_t>(pid), 0) != 0) {
+    return false;
+  }
+#endif
+#ifdef Q_OS_LINUX
+  QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+  if (!stat.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  const auto text = QString::fromUtf8(stat.readAll());
+  const auto close = text.lastIndexOf(QLatin1Char(')'));
+  if (close < 0 || close + 2 >= text.size()) {
+    return false;
+  }
+  return text.at(close + 2) != QLatin1Char('Z');
+#else
+  return true;
+#endif
+}
+
+SessionState resetDeadScrcpySession(const SessionState &state, bool processAlive)
+{
+  if (processAlive) {
+    return state;
+  }
+  if (state.phase == SessionPhase::Idle || state.phase == SessionPhase::Failed) {
+    return state;
+  }
+  SessionState reset = state;
+  reset.phase = SessionPhase::Idle;
+  return reset;
+}
+
+QString phoneDisplayName(const PhoneRecord &record)
+{
+  if (record.customLabel && !record.label.trimmed().isEmpty()) {
+    return record.label.trimmed();
+  }
+  if (!record.model.trimmed().isEmpty()) {
+    return record.model.trimmed();
+  }
+  if (!record.label.trimmed().isEmpty()) {
+    return record.label.trimmed();
+  }
+  return record.id;
+}
+
+PhoneRecord applyPhoneRename(PhoneRecord record, const QString &requested)
+{
+  const auto name = requested.trimmed();
+  if (name.isEmpty()) {
+    record.customLabel = false;
+    record.label = record.model.trimmed().isEmpty() ? record.id : record.model.trimmed();
+    return record;
+  }
+  record.customLabel = true;
+  record.label = name;
+  return record;
+}
+
+PhoneRecord followPhoneModel(PhoneRecord record, const QString &model)
+{
+  if (!model.trimmed().isEmpty()) {
+    record.model = model.trimmed();
+  }
+  if (!record.customLabel) {
+    record.label = record.model.trimmed().isEmpty() ? record.id : record.model.trimmed();
+  }
+  return record;
+}
+
 bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial)
 {
-  if (serial.isEmpty()) {
+  if (serial.isEmpty() || !scrcpyCommandIsSession(args)) {
     return false;
   }
   const auto parts = args.split(QLatin1Char(' '), Qt::SkipEmptyParts);

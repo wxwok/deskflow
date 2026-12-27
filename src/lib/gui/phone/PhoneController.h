@@ -112,6 +112,9 @@ private:
   void toggleMute(const QString &id, bool muted);
   void registerPhone(const QString &id);
   void unregisterPhone(const QString &id);
+  void renamePhone(const QString &id);
+  bool scrcpyRuntimeAlive(const Runtime &runtime) const;
+  void resetDeadSession(const QString &id);
   void showKeyboardHint(const QString &id);
   QString noticeText(const QString &code) const;
   QString limitationText() const;

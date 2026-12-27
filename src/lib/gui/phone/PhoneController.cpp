@@ -28,6 +28,7 @@
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -241,6 +242,7 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
     );
   });
   connect(widget, &MonitorLayoutWidget::layoutChanged, this, &PhoneController::refreshEdges);
+  connect(widget, &MonitorLayoutWidget::renamePhoneRequested, this, &PhoneController::renamePhone);
   connect(widget, &MonitorLayoutWidget::phoneMoved, this, [this](const QString &id, int originX, int originY) {
     PhoneStore store(Settings::store());
     auto record = store.phone(id);
@@ -836,6 +838,7 @@ void PhoneController::syncRuntimes()
     const auto serial = device == nullptr ? QString() : device->scrcpySerial;
     auto &runtime = runtimeFor(record.id);
     runtime.state.pinned = record.pinned;
+    resetDeadSession(record.id);
     if (online && shouldRestartOwnedScrcpy(runtime.scrcpySerial, serial, runtime.spawnedByUs)) {
       runtime.scrcpySerial = serial;
       restartOwned(record.id, runtime.state.phase == SessionPhase::Visible);
@@ -895,15 +898,48 @@ void PhoneController::applyStep(const QString &id, const SessionStep &step, bool
 qint64 PhoneController::findRunningScrcpy(const QString &serial) const
 {
   for (const auto &running : parseScrcpyProcessList(readProcessTable())) {
-    if (scrcpyCommandOwnsSerial(running.args, serial)) {
+    if (scrcpyCommandOwnsSerial(running.args, serial) && scrcpyProcessAlive(running.pid)) {
       return running.pid;
     }
   }
   return 0;
 }
 
+bool PhoneController::scrcpyRuntimeAlive(const Runtime &runtime) const
+{
+  if (runtime.process != nullptr) {
+    return runtime.process->state() != QProcess::NotRunning;
+  }
+  if (runtime.adoptedPid > 0) {
+    return scrcpyProcessAlive(runtime.adoptedPid);
+  }
+  return false;
+}
+
+void PhoneController::resetDeadSession(const QString &id)
+{
+  auto &runtime = runtimeFor(id);
+  if (runtime.stopping) {
+    return;
+  }
+  const bool tracked = runtime.process != nullptr || runtime.adoptedPid > 0 || runtime.spawnedByUs;
+  if (!tracked) {
+    return;
+  }
+  if (scrcpyRuntimeAlive(runtime)) {
+    return;
+  }
+  qInfo("phone %s scrcpy is gone; resetting the session to idle", qPrintable(id));
+  runtime.process = nullptr;
+  runtime.adoptedPid = 0;
+  runtime.spawnedByUs = false;
+  runtime.state = resetDeadScrcpySession(runtime.state, false);
+  conceal(id);
+}
+
 void PhoneController::spawn(const QString &id, bool show, const DockGeometry *dock)
 {
+  resetDeadSession(id);
   auto &runtime = runtimeFor(id);
   const bool alive = runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning;
   if (ownedProcessBlocksSpawn(alive, runtime.stopping)) {
@@ -922,6 +958,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     runtime.adoptedPid = existing;
     runtime.spawnedByUs = false;
     runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::Adopted).state;
+    qInfo("phone %s adopted running scrcpy pid %lld", qPrintable(id), static_cast<long long>(existing));
     if (show) {
       present(id);
     }
@@ -939,6 +976,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   ScrcpyRequest request;
   request.serial = serial;
   request.phoneId = id;
+  request.windowTitle = scrcpyWindowTitle(id, record.has_value() ? phoneDisplayName(*record) : id);
   request.displayId = record.has_value() ? record->displayId : -1;
   request.audio = !(record.has_value() && record->audioMuted);
   request.placeWindow = true;
@@ -1000,6 +1038,20 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     }
     process->deleteLater();
   });
+  connect(process, &QProcess::errorOccurred, this, [this, id, process](QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart) {
+      return;
+    }
+    auto &runtime = runtimeFor(id);
+    if (runtime.process == process) {
+      qWarning("phone %s scrcpy failed to start", qPrintable(id));
+      runtime.process = nullptr;
+      runtime.spawnedByUs = false;
+      runtime.state.phase = SessionPhase::Idle;
+      conceal(id);
+    }
+  });
+  qInfo("phone %s starting scrcpy", qPrintable(id));
   process->start();
   if (show) {
     present(id);
@@ -1009,7 +1061,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
       if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
         return;
       }
-      moveForeignWindow(scrcpyWindowTitle(id), QRect(-32000, -32000, 200, 400), false, [this, id](bool hidden) {
+      moveForeignWindow(scrcpyWindowMatch(id), QRect(-32000, -32000, 200, 400), false, [this, id](bool hidden) {
         auto &runtime = runtimeFor(id);
         if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
           return;
@@ -1096,7 +1148,7 @@ void PhoneController::injectKeys(const QString &title, const QString &combo, con
 void PhoneController::positionForeign(const QString &id)
 {
   const auto &runtime = runtimeFor(id);
-  moveForeignWindow(scrcpyWindowTitle(id), runtime.dock.video, true);
+  moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, true);
   if (m_control.warpPointer) {
     runToolAsync(
         QStringLiteral("xdotool"),
@@ -1109,8 +1161,14 @@ void PhoneController::positionForeign(const QString &id)
 
 void PhoneController::present(const QString &id)
 {
+  resetDeadSession(id);
   auto &runtime = runtimeFor(id);
   if (!runtime.dock.video.isValid()) {
+    return;
+  }
+  if (!scrcpyRuntimeAlive(runtime) && runtime.state.phase != SessionPhase::Failed) {
+    qInfo("phone %s present found no scrcpy process; spawning again", qPrintable(id));
+    spawn(id, true, &runtime.dock);
     return;
   }
   if (runtime.bezel == nullptr) {
@@ -1199,6 +1257,7 @@ void PhoneController::present(const QString &id)
   }
   PhoneStore store(Settings::store());
   const auto record = store.phone(id);
+  runtime.bezel->setDisplayName(record.has_value() ? phoneDisplayName(*record) : id);
   runtime.bezel->setPinned(runtime.state.pinned);
   runtime.bezel->setMuted(record.has_value() && record->audioMuted);
   runtime.bezel->setBattery(runtime.battery);
@@ -1235,7 +1294,7 @@ void PhoneController::conceal(const QString &id)
     runtime.sensor->hide();
   }
   if (m_control.hideWindow) {
-    moveForeignWindow(scrcpyWindowTitle(id), runtime.dock.video, false);
+    moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
   }
 }
 
@@ -1290,6 +1349,7 @@ void PhoneController::enterPhone(const QString &id, double fraction, const QRect
   if (!record.has_value() || !record->placed) {
     return;
   }
+  resetDeadSession(id);
   auto &runtime = runtimeFor(id);
   if (!runtime.wasOnline || runtime.scrcpySerial.isEmpty()) {
     noteStatus(tr("That phone is offline, so the edge does nothing. It is not marked Disabled."));
@@ -1368,7 +1428,7 @@ void PhoneController::sendKey(const QString &id, PhoneKey key)
   const auto serial = runtimeFor(id).scrcpySerial;
   const auto plan = planKey(key, m_control.injectKeys, serial);
   if (plan.inject) {
-    injectKeys(scrcpyWindowTitle(id), plan.xdotoolKey, [this](bool ok) {
+    injectKeys(scrcpyWindowMatch(id), plan.xdotoolKey, [this](bool ok) {
       if (!ok) {
         noteStatus(tr("Could not send the shortcut to scrcpy."));
       }
@@ -1412,10 +1472,10 @@ void PhoneController::executeClipboard(const QString &id, ClipboardIntent intent
       break;
     }
     case ClipOp::FocusWindow:
-      moveForeignWindow(scrcpyWindowTitle(id), runtimeFor(id).dock.video, true);
+      moveForeignWindow(scrcpyWindowMatch(id), runtimeFor(id).dock.video, true);
       break;
     case ClipOp::InjectPaste:
-      injectKeys(scrcpyWindowTitle(id), QStringLiteral("alt+v"));
+      injectKeys(scrcpyWindowMatch(id), QStringLiteral("alt+v"));
       break;
     case ClipOp::Error:
       noteStatus(noticeText(step.detail));
@@ -1549,10 +1609,7 @@ void PhoneController::registerPhone(const QString &id)
   auto record = store.phone(id).value_or(PhoneRecord{});
   record.id = id;
   if (device != nullptr) {
-    if (record.label.isEmpty() || record.label == record.id) {
-      record.label = device->label;
-    }
-    record.model = device->model;
+    record = followPhoneModel(record, device->model.isEmpty() ? device->label : device->model);
     if (!device->usb && !device->scrcpySerial.isEmpty()) {
       record.wirelessEndpoint = device->scrcpySerial;
       m_serialByEndpoint.insert(device->scrcpySerial, id);
@@ -1577,6 +1634,34 @@ void PhoneController::registerPhone(const QString &id)
   refreshPanels();
   refreshEdges();
   syncRuntimes();
+}
+
+void PhoneController::renamePhone(const QString &id)
+{
+  PhoneStore store(Settings::store());
+  auto record = store.phone(id);
+  if (!record.has_value()) {
+    return;
+  }
+  bool ok = false;
+  const auto requested = QInputDialog::getText(
+      nullptr, tr("Rename phone"), tr("Name, or leave empty to use the model"), QLineEdit::Normal,
+      record->customLabel ? record->label : QString(), &ok
+  );
+  if (!ok) {
+    return;
+  }
+  *record = applyPhoneRename(*record, requested);
+  store.save(*record);
+  if (auto *bezel = runtimeFor(id).bezel) {
+    bezel->setDisplayName(phoneDisplayName(*record));
+  }
+  auto &runtime = runtimeFor(id);
+  if (runtime.spawnedByUs && runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning) {
+    restartOwned(id, runtime.state.phase == SessionPhase::Visible);
+  }
+  refreshPanels();
+  refreshEdges();
 }
 
 void PhoneController::unregisterPhone(const QString &id)
@@ -1639,7 +1724,7 @@ void PhoneController::refreshPanels()
     }
     PhoneLayoutItem item;
     item.id = record.id;
-    item.label = record.label.isEmpty() ? record.id : record.label;
+    item.label = phoneDisplayName(record);
     item.placed = true;
     item.online = online;
     item.originX = record.originX;
@@ -1705,7 +1790,7 @@ void PhoneController::refreshPanels()
       }
       PhoneRosterEntry row;
       row.id = record.id;
-      row.label = record.label.isEmpty() ? record.id : record.label;
+      row.label = phoneDisplayName(record);
       row.registered = true;
       row.online = false;
       row.detail = tr("Offline");
@@ -1723,7 +1808,9 @@ void PhoneController::refreshPanels()
       auto *line = new QWidget(panel.widget->phonePanel());
       auto *lineLayout = new QHBoxLayout(line);
       lineLayout->setContentsMargins(0, 0, 0, 0);
-      lineLayout->addWidget(new QLabel(QStringLiteral("%1 — %2").arg(row.label, row.detail), line));
+      auto *name = new QLabel(QStringLiteral("%1 — %2").arg(row.label, row.detail), line);
+      name->setToolTip(row.id);
+      lineLayout->addWidget(name);
       if (!row.registered) {
         auto *button = new QPushButton(tr("Register"), line);
         const auto id = row.id;
@@ -1754,6 +1841,9 @@ void PhoneController::refreshPanels()
           });
           lineLayout->addWidget(controls);
         }
+        auto *rename = new QPushButton(tr("Rename"), line);
+        connect(rename, &QPushButton::clicked, this, [this, id]() { renamePhone(id); });
+        lineLayout->addWidget(rename);
         auto *button = new QPushButton(tr("Unregister"), line);
         connect(button, &QPushButton::clicked, this, [this, id]() { unregisterPhone(id); });
         lineLayout->addWidget(button);
@@ -1843,7 +1933,7 @@ void PhoneController::refreshEdges()
     }
     PhoneLayoutItem item;
     item.id = record.id;
-    item.label = record.label;
+    item.label = phoneDisplayName(record);
     item.placed = true;
     item.online = true;
     item.originX = record.originX;

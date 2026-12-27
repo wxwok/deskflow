@@ -32,4 +32,5 @@ private Q_SLOTS:
   void enabledSessionRejectsBarriers_recreatesInsteadOfRetrying();
   void emulatingDevices_holdTheGrabUntilTheLastOneStops();
   void staleHoldWithoutEmulation_releasesDeferredBarriers();
+  void phoneEdgeRelease_staysNearTheEdgeBesideAComputerSwitch();
 };

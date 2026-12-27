@@ -945,6 +945,10 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>Show or hide the Monitor layout instructions.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Rename phone</source>
+        <translation>重命名手机</translation>
+    </message>
 </context>
 <context>
     <name>NewComputerWidget</name>
@@ -2052,6 +2056,18 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Drag the phone onto a free edge of this computer before opening its controls.</source>
         <translation>先把手机拖到这台电脑的空闲边缘，再打开控件。</translation>
+    </message>
+    <message>
+        <source>Rename phone</source>
+        <translation>重命名手机</translation>
+    </message>
+    <message>
+        <source>Name, or leave empty to use the model</source>
+        <translation>名称，留空则使用型号</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
     </message>
 </context>
 <context>

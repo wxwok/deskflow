@@ -139,6 +139,13 @@ void PhoneBezel::setBattery(int percent)
   m_battery->setText(tr("Battery %1%").arg(percent));
 }
 
+void PhoneBezel::setDisplayName(const QString &name)
+{
+  if (m_userPlaced) {
+    setWindowTitle(name.trimmed().isEmpty() ? tr("Phone controls") : name.trimmed());
+  }
+}
+
 void PhoneBezel::setMuted(bool muted)
 {
   m_muted = muted;
