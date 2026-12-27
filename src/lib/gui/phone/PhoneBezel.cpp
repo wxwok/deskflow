@@ -6,78 +6,117 @@
 
 #include "gui/phone/PhoneBezel.h"
 
+#include <QCloseEvent>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QLabel>
 #include <QMimeData>
 #include <QPushButton>
+#include <QSizePolicy>
 #include <QVBoxLayout>
 
 namespace deskflow::phone {
 
-PhoneBezel::PhoneBezel(const QString &phoneId, QWidget *parent) : QWidget(parent), m_phoneId(phoneId)
+PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
+    : QWidget(parent),
+      m_phoneId(phoneId),
+      m_userPlaced(userPlaced)
 {
-  setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
+  if (m_userPlaced) {
+    setWindowFlags(Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint | Qt::WindowStaysOnTopHint);
+    setWindowTitle(tr("Phone controls"));
+    resize(240, 560);
+  } else {
+    setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
+  }
   setAcceptDrops(true);
   setFocusPolicy(Qt::ClickFocus);
   auto *layout = new QVBoxLayout(this);
-  layout->setContentsMargins(4, 4, 4, 4);
+  layout->setContentsMargins(6, 6, 6, 6);
   layout->setSpacing(4);
   m_battery = new QLabel(tr("Battery --"), this);
+  m_battery->setObjectName(QStringLiteral("phone-battery"));
   layout->addWidget(m_battery);
   m_pin = new QPushButton(tr("Pin"), this);
+  m_pin->setObjectName(QStringLiteral("phone-pin"));
   m_pin->setCheckable(true);
+  m_pin->setToolTip(tr("Keep the phone window open after the pointer leaves."));
   layout->addWidget(m_pin);
   connect(m_pin, &QPushButton::toggled, this, [this](bool pinned) {
     m_pinned = pinned;
     m_pin->setText(pinned ? tr("Unpin") : tr("Pin"));
     Q_EMIT pinToggled(m_phoneId, pinned);
   });
-  layout->addWidget(addButton(tr("Back"), PhoneKey::Back));
-  layout->addWidget(addButton(tr("Home"), PhoneKey::Home));
-  layout->addWidget(addButton(tr("Recents"), PhoneKey::Recents));
-  layout->addWidget(addButton(tr("Power"), PhoneKey::Power));
-  layout->addWidget(addButton(tr("Screen off"), PhoneKey::ScreenOff));
-  layout->addWidget(addButton(tr("Screen on"), PhoneKey::ScreenOn));
-  layout->addWidget(addButton(tr("Volume +"), PhoneKey::VolumeUp));
-  layout->addWidget(addButton(tr("Volume -"), PhoneKey::VolumeDown));
-  m_mute = new QPushButton(tr("Mute audio"), this);
+  layout->addWidget(addButton(tr("Back"), tr("Back"), PhoneKey::Back));
+  layout->addWidget(addButton(tr("Home"), tr("Home"), PhoneKey::Home));
+  layout->addWidget(addButton(tr("Recents"), tr("Recents"), PhoneKey::Recents));
+  layout->addWidget(addButton(tr("Power"), tr("Power"), PhoneKey::Power));
+  layout->addWidget(addButton(tr("Off"), tr("Screen off"), PhoneKey::ScreenOff));
+  layout->addWidget(addButton(tr("On"), tr("Screen on"), PhoneKey::ScreenOn));
+  layout->addWidget(addButton(tr("Vol+"), tr("Volume +"), PhoneKey::VolumeUp));
+  layout->addWidget(addButton(tr("Vol-"), tr("Volume -"), PhoneKey::VolumeDown));
+  m_mute = new QPushButton(tr("Mute"), this);
+  m_mute->setObjectName(QStringLiteral("phone-mute"));
   m_mute->setCheckable(true);
+  m_mute->setToolTip(tr("Mute audio"));
   layout->addWidget(m_mute);
   connect(m_mute, &QPushButton::toggled, this, [this](bool muted) {
     m_muted = muted;
-    m_mute->setText(muted ? tr("Unmute audio") : tr("Mute audio"));
+    m_mute->setText(muted ? tr("Unmute") : tr("Mute"));
+    m_mute->setToolTip(muted ? tr("Unmute audio") : tr("Mute audio"));
     Q_EMIT muteToggled(m_phoneId, muted);
   });
-  layout->addWidget(addButton(tr("Notifications"), PhoneKey::Notifications));
-  layout->addWidget(addButton(tr("Keyboard"), PhoneKey::KeyboardLayout));
-  auto *paste = new QPushButton(tr("Paste clipboard"), this);
+  layout->addWidget(addButton(tr("Notify"), tr("Notifications"), PhoneKey::Notifications));
+  layout->addWidget(addButton(tr("Keys"), tr("Keyboard layout"), PhoneKey::KeyboardLayout));
+  auto *paste = new QPushButton(tr("Paste"), this);
+  paste->setObjectName(QStringLiteral("phone-paste"));
+  paste->setToolTip(tr("Paste clipboard"));
   layout->addWidget(paste);
   connect(paste, &QPushButton::clicked, this, [this]() { Q_EMIT pasteRequested(m_phoneId); });
-  auto *editor = new QPushButton(tr("Clipboard editor"), this);
+  auto *editor = new QPushButton(tr("Clip"), this);
+  editor->setObjectName(QStringLiteral("phone-clip"));
+  editor->setToolTip(tr("Clipboard editor"));
   layout->addWidget(editor);
   connect(editor, &QPushButton::clicked, this, [this]() { Q_EMIT clipboardRequested(m_phoneId); });
-  auto *apps = new QPushButton(tr("Pin apps"), this);
+  auto *apps = new QPushButton(tr("Apps"), this);
+  apps->setObjectName(QStringLiteral("phone-apps"));
+  apps->setToolTip(tr("Pin apps"));
   layout->addWidget(apps);
   connect(apps, &QPushButton::clicked, this, [this]() { Q_EMIT appsRequested(m_phoneId); });
   m_appsLayout = new QVBoxLayout();
   layout->addLayout(m_appsLayout);
   auto *hide = new QPushButton(tr("Hide"), this);
+  hide->setObjectName(QStringLiteral("phone-hide"));
+  hide->setToolTip(tr("Hide the phone window"));
   layout->addWidget(hide);
   connect(hide, &QPushButton::clicked, this, [this]() { Q_EMIT hideRequested(m_phoneId); });
   layout->addStretch(1);
   auto *dropHint = new QLabel(tr("Drop files here or on the phone picture"), this);
   dropHint->setWordWrap(true);
   layout->addWidget(dropHint);
-  setStyleSheet(
-      QStringLiteral("PhoneBezel { background: rgba(20, 40, 48, 230); } QLabel, QPushButton { color: white; }")
-  );
+  applyChrome();
 }
 
-QPushButton *PhoneBezel::addButton(const QString &text, PhoneKey key)
+void PhoneBezel::applyChrome()
+{
+  // Button text uses the palette button colors. A white-only rule disappears on a light button.
+  setStyleSheet(QStringLiteral(
+      "PhoneBezel { background: palette(window); color: palette(window-text); }"
+      "QLabel { color: palette(window-text); background: transparent; }"
+      "QPushButton { color: palette(button-text); background: palette(button);"
+      " border: 1px solid palette(mid); padding: 4px 8px; min-height: 26px; }"
+  ));
+  for (auto *button : findChildren<QPushButton *>()) {
+    button->setMinimumHeight(28);
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  }
+}
+
+QPushButton *PhoneBezel::addButton(const QString &text, const QString &tip, PhoneKey key)
 {
   auto *button = new QPushButton(text, this);
+  button->setToolTip(tip);
   connect(button, &QPushButton::clicked, this, [this, key]() { Q_EMIT keyRequested(m_phoneId, key); });
   return button;
 }
@@ -105,7 +144,8 @@ void PhoneBezel::setMuted(bool muted)
   m_muted = muted;
   m_mute->blockSignals(true);
   m_mute->setChecked(muted);
-  m_mute->setText(muted ? tr("Unmute audio") : tr("Mute audio"));
+  m_mute->setText(muted ? tr("Unmute") : tr("Mute"));
+  m_mute->setToolTip(muted ? tr("Unmute audio") : tr("Mute audio"));
   m_mute->blockSignals(false);
 }
 
@@ -125,10 +165,19 @@ void PhoneBezel::rebuildApps()
   }
   for (const auto &app : m_apps) {
     auto *button = new QPushButton(app.label.isEmpty() ? app.packageName : app.label, this);
+    button->setMinimumHeight(28);
+    button->setToolTip(app.packageName);
     const auto package = app.packageName;
     connect(button, &QPushButton::clicked, this, [this, package]() { Q_EMIT appLaunchRequested(m_phoneId, package); });
     m_appsLayout->addWidget(button);
   }
+  applyChrome();
+}
+
+void PhoneBezel::closeEvent(QCloseEvent *event)
+{
+  QWidget::closeEvent(event);
+  Q_EMIT hideRequested(m_phoneId);
 }
 
 void PhoneBezel::dragEnterEvent(QDragEnterEvent *event)

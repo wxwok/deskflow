@@ -1728,7 +1728,7 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Keyboard</source>
-        <translation>键盘</translation>
+        <translation type="vanished">键盘</translation>
     </message>
     <message>
         <source>Paste clipboard</source>
@@ -1753,6 +1753,66 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Battery %1%</source>
         <translation>电量 %1%</translation>
+    </message>
+    <message>
+        <source>Phone controls</source>
+        <translation>手机控件</translation>
+    </message>
+    <message>
+        <source>Keep the phone window open after the pointer leaves.</source>
+        <translation>指针离开后仍保持手机窗口打开。</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>关屏</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>开屏</translation>
+    </message>
+    <message>
+        <source>Vol+</source>
+        <translation>音量+</translation>
+    </message>
+    <message>
+        <source>Vol-</source>
+        <translation>音量-</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>静音</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>取消静音</translation>
+    </message>
+    <message>
+        <source>Notify</source>
+        <translation>通知</translation>
+    </message>
+    <message>
+        <source>Keys</source>
+        <translation>键盘</translation>
+    </message>
+    <message>
+        <source>Keyboard layout</source>
+        <translation>键盘布局</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>粘贴</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation>剪贴板</translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation>应用</translation>
+    </message>
+    <message>
+        <source>Hide the phone window</source>
+        <translation>隐藏手机窗口</translation>
     </message>
 </context>
 <context>
@@ -1819,7 +1879,7 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. The phone window is started when the pointer enters the edge and closed when it leaves. Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in that window.</source>
-        <translation>Wayland 无法显示、隐藏、置前或把指针移进 scrcpy，也不能向它发送按键。指针进入边缘时才启动手机窗口，离开时关闭。关屏、键盘布局和粘贴需要在该窗口按 Alt+O、Alt+K 和 Alt+V。</translation>
+        <translation type="vanished">Wayland 无法显示、隐藏、置前或把指针移进 scrcpy，也不能向它发送按键。指针进入边缘时才启动手机窗口，离开时关闭。关屏、键盘布局和粘贴需要在该窗口按 Alt+O、Alt+K 和 Alt+V。</translation>
     </message>
     <message>
         <source>xdotool is not installed, so Deskflow cannot hide, raise, or control the scrcpy window. Install xdotool on X11, or use the scrcpy shortcuts inside the phone window.</source>
@@ -1980,6 +2040,18 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Settings / Devices</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. The phone window is started when the pointer reaches the edge. Phone controls open as a titled window you can drag, because this desktop cannot place a frameless bar. Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in the scrcpy window.</source>
+        <translation>Wayland 不能显示、隐藏、置顶或移动 scrcpy，也不能向它发送按键。指针到达边缘时启动手机窗口。这个桌面不能放置无边框工具条，所以手机控件会以可拖动的标题窗口打开。关屏、键盘布局和粘贴需要在 scrcpy 窗口里按 Alt+O、Alt+K 和 Alt+V。</translation>
+    </message>
+    <message>
+        <source>Controls</source>
+        <translation>控件</translation>
+    </message>
+    <message>
+        <source>Drag the phone onto a free edge of this computer before opening its controls.</source>
+        <translation>先把手机拖到这台电脑的空闲边缘，再打开控件。</translation>
     </message>
 </context>
 <context>

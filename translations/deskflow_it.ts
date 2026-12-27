@@ -1706,10 +1706,6 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Keyboard</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Paste clipboard</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1731,6 +1727,66 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
     </message>
     <message>
         <source>Battery %1%</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phone controls</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep the phone window open after the pointer leaves.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vol+</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vol-</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Notify</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keys</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keyboard layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide the phone window</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1782,10 +1838,6 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
     </message>
     <message>
         <source>Only plain text can be sent to the phone.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. The phone window is started when the pointer enters the edge and closed when it leaves. Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in that window.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1942,6 +1994,18 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
     </message>
     <message>
         <source>Settings / Devices</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. The phone window is started when the pointer reaches the edge. Phone controls open as a titled window you can drag, because this desktop cannot place a frameless bar. Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in the scrcpy window.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Controls</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag the phone onto a free edge of this computer before opening its controls.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

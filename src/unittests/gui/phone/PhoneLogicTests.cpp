@@ -8,6 +8,7 @@
 #include "common/Settings.h"
 #include "gui/config/ServerConfig.h"
 #include "gui/phone/HotEdgeBar.h"
+#include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
 
@@ -15,6 +16,8 @@
 #include <QDir>
 #include <QEnterEvent>
 #include <QEvent>
+#include <QFontMetrics>
+#include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -110,6 +113,8 @@ private Q_SLOTS:
   void phoneTouchingTwoMonitorEdgesKeepsThoseHitsSeparate();
   void phoneEdgePayloadRoundTripAndClientEdgesWin();
   void registeredPhonesSurviveServerConfigCommit();
+  void phoneBezelButtonsKeepVisibleLabels();
+  void waylandScrcpyUsesXwaylandWhenDisplayIsSet();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -845,6 +850,44 @@ void PhoneLogicTests::registeredPhonesSurviveServerConfigCommit()
   QVERIFY(kept->placed);
   QCOMPARE(kept->originY, 50);
   QVERIFY(!Settings::store().contains(QStringLiteral("internalConfig/phones/ids")));
+}
+
+void PhoneLogicTests::phoneBezelButtonsKeepVisibleLabels()
+{
+  PhoneBezel docked(QStringLiteral("ABC123"));
+  docked.resize(148, 640);
+  docked.show();
+  QApplication::processEvents();
+
+  PhoneBezel floating(QStringLiteral("ABC123"), true);
+  floating.show();
+  QApplication::processEvents();
+  QVERIFY(floating.userPlaced());
+  QVERIFY(floating.windowFlags().testFlag(Qt::WindowTitleHint));
+  QVERIFY(!floating.windowFlags().testFlag(Qt::FramelessWindowHint));
+  QVERIFY(docked.windowFlags().testFlag(Qt::FramelessWindowHint));
+
+  const auto check = [](PhoneBezel &bezel) {
+    const auto buttons = bezel.findChildren<QPushButton *>();
+    QVERIFY(buttons.size() >= 16);
+    for (auto *button : buttons) {
+      QVERIFY2(!button->text().trimmed().isEmpty(), qPrintable(button->objectName()));
+      QVERIFY2(!button->toolTip().trimmed().isEmpty(), qPrintable(button->text()));
+      const int needed = button->fontMetrics().horizontalAdvance(button->text()) + 12;
+      QVERIFY2(button->width() >= needed, qPrintable(button->text()));
+      QVERIFY(button->height() >= button->fontMetrics().height());
+      QVERIFY(button->isVisible());
+    }
+  };
+  check(docked);
+  check(floating);
+}
+
+void PhoneLogicTests::waylandScrcpyUsesXwaylandWhenDisplayIsSet()
+{
+  QVERIFY(scrcpyPrefersXwayland(QStringLiteral("wayland"), QStringLiteral(":0")));
+  QVERIFY(!scrcpyPrefersXwayland(QStringLiteral("wayland"), QString()));
+  QVERIFY(!scrcpyPrefersXwayland(QStringLiteral("xcb"), QStringLiteral(":0")));
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

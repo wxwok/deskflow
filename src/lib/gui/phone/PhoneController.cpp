@@ -58,6 +58,9 @@ QProcessEnvironment toolEnvironment()
   for (const auto &name : proxyVariablesToDrop()) {
     environment.remove(name);
   }
+  if (scrcpyPrefersXwayland(QGuiApplication::platformName(), environment.value(QStringLiteral("DISPLAY")))) {
+    environment.insert(QStringLiteral("SDL_VIDEODRIVER"), QStringLiteral("x11"));
+  }
   return environment;
 }
 
@@ -478,8 +481,9 @@ QString PhoneController::limitationText() const
   case WindowLimit::Wayland:
     return tr(
         "Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. "
-        "The phone window is started when the pointer enters the edge and closed when it leaves. "
-        "Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in that window."
+        "The phone window is started when the pointer reaches the edge. "
+        "Phone controls open as a titled window you can drag, because this desktop cannot place a frameless bar. "
+        "Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in the scrcpy window."
     );
   case WindowLimit::NoXdotool:
     return tr(
@@ -1092,8 +1096,11 @@ void PhoneController::present(const QString &id)
     return;
   }
   if (runtime.bezel == nullptr) {
-    runtime.bezel = new PhoneBezel(id);
-    runtime.sensor = new PhoneExitSensor();
+    const bool userPlaced = deskflow::usesPortalPhoneEdges(QGuiApplication::platformName());
+    runtime.bezel = new PhoneBezel(id, userPlaced);
+    if (!userPlaced) {
+      runtime.sensor = new PhoneExitSensor();
+    }
     connect(runtime.bezel, &PhoneBezel::pinToggled, this, [this](const QString &phoneId, bool pinned) {
       PhoneStore store(Settings::store());
       auto record = store.phone(phoneId);
@@ -1180,10 +1187,17 @@ void PhoneController::present(const QString &id)
   if (record.has_value()) {
     runtime.bezel->setApps(record->apps);
   }
-  runtime.bezel->setGeometry(runtime.dock.bezel);
-  runtime.sensor->setGeometry(sensorRect(runtime.dock));
-  runtime.bezel->show();
-  runtime.sensor->show();
+  if (runtime.bezel->userPlaced()) {
+    runtime.bezel->show();
+    runtime.bezel->raise();
+  } else {
+    runtime.bezel->setGeometry(runtime.dock.bezel);
+    runtime.bezel->show();
+    if (runtime.sensor != nullptr) {
+      runtime.sensor->setGeometry(sensorRect(runtime.dock));
+      runtime.sensor->show();
+    }
+  }
   positionForeign(id);
   showKeyboardHint(id);
 }
@@ -1279,6 +1293,9 @@ void PhoneController::watchLeave()
   for (const auto &id : ids) {
     auto &runtime = m_runtimes[id];
     if (runtime.state.phase != SessionPhase::Visible || runtime.bezel == nullptr) {
+      continue;
+    }
+    if (runtime.bezel->userPlaced()) {
       continue;
     }
     bool inside = false;
@@ -1690,8 +1707,30 @@ void PhoneController::refreshPanels()
         connect(button, &QPushButton::clicked, this, [this, id]() { registerPhone(id); });
         lineLayout->addWidget(button);
       } else {
-        auto *button = new QPushButton(tr("Unregister"), line);
         const auto id = row.id;
+        if (row.online) {
+          auto *controls = new QPushButton(tr("Controls"), line);
+          connect(controls, &QPushButton::clicked, this, [this, id]() {
+            auto &runtime = runtimeFor(id);
+            if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
+              runtime.bezel->show();
+              runtime.bezel->raise();
+              runtime.bezel->activateWindow();
+              return;
+            }
+            for (const auto &edge : m_armedEdges) {
+              if (edge.phoneId != id) {
+                continue;
+              }
+              const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
+              enterPhone(id, 0.5, monitor, edge.side);
+              return;
+            }
+            noteStatus(tr("Drag the phone onto a free edge of this computer before opening its controls."));
+          });
+          lineLayout->addWidget(controls);
+        }
+        auto *button = new QPushButton(tr("Unregister"), line);
         connect(button, &QPushButton::clicked, this, [this, id]() { unregisterPhone(id); });
         lineLayout->addWidget(button);
       }

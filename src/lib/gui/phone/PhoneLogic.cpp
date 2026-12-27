@@ -999,6 +999,11 @@ QString scrcpyWindowTitle(const QString &phoneId)
   return QStringLiteral("deskflow-phone-%1").arg(safe);
 }
 
+bool scrcpyPrefersXwayland(const QString &platformName, const QString &display)
+{
+  return platformName.trimmed().toLower().startsWith(QLatin1String("wayland")) && !display.trimmed().isEmpty();
+}
+
 QStringList scrcpyArguments(const ScrcpyRequest &request)
 {
   QStringList args;

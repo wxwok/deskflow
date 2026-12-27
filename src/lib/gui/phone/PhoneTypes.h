@@ -469,6 +469,8 @@ AdbCommand writeClipboardCommand(const QString &serial, const QString &text);
 LaunchPlan planAppLaunch(const QString &serial, const QString &packageName, bool windowHidden);
 AdbCommand pushFileCommand(const QString &serial, const QString &localPath);
 QStringList scrcpyArguments(const ScrcpyRequest &request);
+//! On Wayland, ask SDL to use XWayland so scrcpy can honor --window-x/--window-y.
+bool scrcpyPrefersXwayland(const QString &platformName, const QString &display);
 QString scrcpyWindowTitle(const QString &phoneId);
 KeyPlan planKey(PhoneKey key, bool canInject, const QString &serial);
 

@@ -21,11 +21,16 @@ class PhoneBezel : public QWidget
   Q_OBJECT
 
 public:
-  explicit PhoneBezel(const QString &phoneId, QWidget *parent = nullptr);
+  //! \p userPlaced keeps a title bar so the compositor cannot strand a frameless bar.
+  explicit PhoneBezel(const QString &phoneId, bool userPlaced = false, QWidget *parent = nullptr);
 
   QString phoneId() const
   {
     return m_phoneId;
+  }
+  bool userPlaced() const
+  {
+    return m_userPlaced;
   }
   void setPinned(bool pinned);
   void setBattery(int percent);
@@ -48,15 +53,18 @@ Q_SIGNALS:
   void filesDropped(const QString &phoneId, const QStringList &paths);
 
 protected:
+  void closeEvent(QCloseEvent *event) override;
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dragLeaveEvent(QDragLeaveEvent *event) override;
   void dropEvent(QDropEvent *event) override;
 
 private:
-  QPushButton *addButton(const QString &text, PhoneKey key);
+  QPushButton *addButton(const QString &text, const QString &tip, PhoneKey key);
   void rebuildApps();
+  void applyChrome();
 
   QString m_phoneId;
+  bool m_userPlaced = false;
   bool m_pinned = false;
   bool m_muted = false;
   bool m_dragActive = false;
