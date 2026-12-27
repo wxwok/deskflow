@@ -72,6 +72,8 @@ X11, Windows, and macOS report pointer motion. The server treats the edge pixel 
 
 ## Arrangement view
 
+The tray menu and the View menu both have **Monitor layout**. That item opens a window that contains only this layout page, so the full Configure Server dialog is not required. The page is the same one as the Monitor layout tab, including grouped and separate clients, the lock icon, snap distance, and font size. Saving uses the same internal layout write, or the same external `section: layout` write, as Configure Server. Closing the window restarts a running server when the layout was saved.
+
 The server configuration dialog opens maximized. Its title-bar button restores a normal window for that visit; the next open is maximized again. In group mode the Monitor layout tab drags each client as one group. A client with more than one screen shows a lock-and-chain icon on each of its screens. A closed lock means the screens are locked together in the arrangement the client reports. An open lock means the screens are unlocked and each one can be dragged, nudged, and given an exact top-left of its own. Clicking the icon switches that client; the click does not start a drag. The server has no icon and cannot be separated here. A client with a single screen has no icon unless it is already unlocked, so it can be locked again. The X and Y boxes edit the group origin while the screens are locked, and the selected screen's top-left while they are unlocked.
 
 The Font box sets the point size of this page only, including the screen names and the controls. The default is 14. The choice is saved as `internalConfig/layoutFontSize`.
