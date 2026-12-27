@@ -478,8 +478,8 @@ inline bool releasePointNearBarrierSegment(double x, double y, const ReleaseBarr
   if (x < barrier.zoneLeft || x > barrier.zoneRight || y < barrier.zoneTop || y > barrier.zoneBottom) {
     return false;
   }
-  const int begin = std::min(barrier.segBegin, barrier.segEnd) - tolerance;
-  const int end = std::max(barrier.segBegin, barrier.segEnd) + tolerance;
+  const int begin = (std::min)(barrier.segBegin, barrier.segEnd) - tolerance;
+  const int end = (std::max)(barrier.segBegin, barrier.segEnd) + tolerance;
   switch (barrier.side) {
   case ReleaseSwitchEdge::Side::Left:
   case ReleaseSwitchEdge::Side::Right:
