@@ -15,6 +15,15 @@
 #include <signal.h>
 #include <unistd.h>
 #endif
+#if defined(Q_OS_WIN)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -1279,11 +1288,19 @@ bool scrcpyProcessAlive(qint64 pid)
   if (pid <= 0) {
     return false;
   }
-#if defined(Q_OS_UNIX)
+#if defined(Q_OS_WIN)
+  const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+  if (process == nullptr) {
+    return GetLastError() == ERROR_ACCESS_DENIED;
+  }
+  DWORD code = 0;
+  const BOOL queried = GetExitCodeProcess(process, &code);
+  CloseHandle(process);
+  return queried && code == STILL_ACTIVE;
+#elif defined(Q_OS_UNIX)
   if (::kill(static_cast<pid_t>(pid), 0) != 0) {
     return false;
   }
-#endif
 #ifdef Q_OS_LINUX
   QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
   if (!stat.open(QIODevice::ReadOnly)) {
@@ -1295,6 +1312,9 @@ bool scrcpyProcessAlive(qint64 pid)
     return false;
   }
   return text.at(close + 2) != QLatin1Char('Z');
+#else
+  return true;
+#endif
 #else
   return true;
 #endif

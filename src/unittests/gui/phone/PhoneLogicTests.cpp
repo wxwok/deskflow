@@ -990,6 +990,7 @@ void PhoneLogicTests::deadScrcpySessionRespawnsOnTheNextEdge()
   QCOMPARE(resetDeadScrcpySession(alive, true).phase, SessionPhase::Visible);
   QVERIFY(!scrcpyProcessAlive(0));
   QVERIFY(!scrcpyProcessAlive(1 << 30));
+  QVERIFY(scrcpyProcessAlive(QCoreApplication::applicationPid()));
 }
 
 void PhoneLogicTests::phoneRenamePersistsAndKeepsAStableWindowMatch()
