@@ -859,14 +859,6 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Place screens separately</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>On: each screen of the selected client can be dragged on its own, and the pointer enters the screen that touches the edge you leave. Off: those screens sit in the arrangement the client computer reports and move as one group. Switching off does not forget the separated positions.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Snap </source>
         <translation type="unfinished"></translation>
     </message>
@@ -879,15 +871,35 @@ Además, verifique que puede %1 el archivo de configuración del servidor: %2</t
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Drag a computer so its monitors touch or overlap another computer. Place screens separately to drag each screen of the selected client on its own; switch it off to put that client back in its own arrangement. The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Top-left of the selected screen on the shared desktop, in desktop pixels.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Exact layout origin of the selected computer, in desktop pixels.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font size for this Monitor layout page only, in points. The choice is saved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag a computer so its monitors touch or overlap another computer. A client with more than one screen shows a lock on each screen: a closed lock keeps those screens in the client&apos;s own arrangement and moves them together; an open lock lets each screen be dragged on its own. The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens are unlocked. Click to lock them back into this client&apos;s own arrangement.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens are locked together. Click to unlock and drag each screen on its own.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

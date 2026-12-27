@@ -15,6 +15,7 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
@@ -23,6 +24,7 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -35,6 +37,9 @@ namespace {
 constexpr int kPlaceholderWidth = 1920;
 constexpr int kPlaceholderHeight = 1080;
 constexpr int kOriginLimit = 20000000;
+constexpr int kDefaultLayoutFontSize = 14;
+constexpr int kMinLayoutFontSize = 10;
+constexpr int kMaxLayoutFontSize = 28;
 
 QRect monitorGlobal(const LayoutComputer &computer, const LayoutMonitor &monitor)
 {
@@ -88,13 +93,6 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   auto *controls = new QVBoxLayout(m_controls);
   controls->setContentsMargins(0, 0, 0, 0);
   m_enabled = new QCheckBox(tr("Use monitor layout for pointer switching"), m_controls);
-  m_separate = new QCheckBox(tr("Place screens separately"), m_controls);
-  m_separate->setObjectName(QStringLiteral("place-separately"));
-  m_separate->setToolTip(
-      tr("On: each screen of the selected client can be dragged on its own, and the pointer enters the screen that "
-         "touches the edge you leave. Off: those screens sit in the arrangement the client computer reports and move "
-         "as one group. Switching off does not forget the separated positions.")
-  );
   m_snap = new QSpinBox(m_controls);
   m_snap->setObjectName(QStringLiteral("snap-screen-pixels"));
   m_snap->setRange(0, 256);
@@ -105,6 +103,12 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
          "the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale "
          "and grows when the layout is zoomed out. Zero does not pull. The default is 12.")
   );
+  m_fontSizeBox = new QSpinBox(m_controls);
+  m_fontSizeBox->setObjectName(QStringLiteral("layout-font-size"));
+  m_fontSizeBox->setRange(kMinLayoutFontSize, kMaxLayoutFontSize);
+  m_fontSizeBox->setPrefix(tr("Font "));
+  m_fontSizeBox->setSuffix(tr(" pt"));
+  m_fontSizeBox->setToolTip(tr("Font size for this Monitor layout page only, in points. The choice is saved."));
   m_hint = new QLabel(m_controls);
   m_hint->setWordWrap(true);
   m_discoveryLabel = new QLabel(tr("Clients not in the layout"), m_controls);
@@ -155,8 +159,8 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   originRow->addWidget(m_stackBack);
   originRow->addStretch(1);
   auto *modeRow = new QHBoxLayout();
-  modeRow->addWidget(m_separate);
   modeRow->addWidget(m_snap);
+  modeRow->addWidget(m_fontSizeBox);
   modeRow->addStretch(1);
   controls->addWidget(m_enabled);
   controls->addLayout(modeRow);
@@ -178,41 +182,11 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
     m_config.setUseMonitorLayout(checked);
     store();
   });
-  connect(m_separate, &QCheckBox::toggled, this, [this](bool checked) {
-    if (m_updatingSeparate || m_reloading || m_selected < 0 || m_selected >= m_layout.size()) {
-      return;
-    }
-    auto &computer = m_layout[m_selected];
-    if (computer.name == m_serverName) {
-      return;
-    }
-    if (checked) {
-      for (auto &monitor : computer.monitors) {
-        if (monitor.hasPlace) {
-          continue;
-        }
-        monitor.hasPlace = true;
-        monitor.placeX = computer.originX + monitor.x;
-        monitor.placeY = computer.originY + monitor.y;
-      }
-      computer.separated = true;
-      if (m_selectedMonitor < 0) {
-        m_selectedMonitor = 0;
-      }
-    } else {
-      computer.separated = false;
-    }
-    store();
-    syncOriginFields();
-    update();
-  });
   const auto storedSnap = Settings::value(Settings::InternalConfig::SnapScreenPixels);
   const int storedSnapPixels = storedSnap.isValid() ? storedSnap.toInt() : deskflow::kDefaultSnapScreenPixels;
   m_snapPixels =
       storedSnapPixels >= 0 && storedSnapPixels <= 256 ? storedSnapPixels : deskflow::kDefaultSnapScreenPixels;
-  m_updatingSeparate = true;
   m_snap->setValue(m_snapPixels);
-  m_updatingSeparate = false;
   connect(m_snap, &QSpinBox::valueChanged, this, [this](int value) {
     if (m_reloading) {
       return;
@@ -222,6 +196,22 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
     Settings::proxy().setValue(Settings::InternalConfig::SnapScreenPixels, value);
     update();
   });
+  const auto storedFont = Settings::value(Settings::InternalConfig::LayoutFontSize);
+  const int storedFontSize = storedFont.isValid() ? storedFont.toInt() : kDefaultLayoutFontSize;
+  m_fontSize = storedFontSize >= kMinLayoutFontSize && storedFontSize <= kMaxLayoutFontSize ? storedFontSize
+                                                                                            : kDefaultLayoutFontSize;
+  m_fontSizeBox->setValue(m_fontSize);
+  connect(m_fontSizeBox, &QSpinBox::valueChanged, this, [this](int value) {
+    if (m_reloading) {
+      return;
+    }
+    m_fontSize = value;
+    Settings::setValue(Settings::InternalConfig::LayoutFontSize, value);
+    Settings::proxy().setValue(Settings::InternalConfig::LayoutFontSize, value);
+    applyLayoutFont();
+    update();
+  });
+  applyLayoutFont();
   connect(m_participation, &QPushButton::clicked, this, &MonitorLayoutWidget::toggleParticipation);
   connect(m_stackFront, &QPushButton::clicked, this, [this]() { restack(StackMove::Front); });
   connect(m_stackUp, &QPushButton::clicked, this, [this]() { restack(StackMove::Up); });
@@ -259,15 +249,15 @@ bool MonitorLayoutWidget::isExternal() const
 void MonitorLayoutWidget::updateHint()
 {
   const auto drag =
-      tr("Drag a computer so its monitors touch or overlap another computer. Place screens separately to drag each "
-         "screen of the selected client on its own; switch it off to put that client back in its own arrangement. "
-         "The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view "
-         "scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold "
-         "Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the "
-         "front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server "
-         "stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one "
-         "receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep "
-         "the grid links.");
+      tr("Drag a computer so its monitors touch or overlap another computer. A client with more than one screen "
+         "shows a lock on each screen: a closed lock keeps those screens in the client's own arrangement and moves "
+         "them together; an open lock lets each screen be dragged on its own. The Snap box is the magnet distance "
+         "in screen pixels of this window, not desktop coordinates. The view scales every screen to fit, so the "
+         "desktop distance is about that value divided by the view scale. Hold Alt or Shift while dragging to turn "
+         "snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by "
+         "10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges "
+         "that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath "
+         "are paused there and stay in the layout. Leave this off to keep the grid links.");
   if (!isExternal()) {
     m_hint->setText(drag);
     m_enabled->setEnabled(true);
@@ -769,6 +759,127 @@ int MonitorLayoutWidget::monitorIndexAt(int computerIndex, const QPointF &widget
   return -1;
 }
 
+bool MonitorLayoutWidget::showsLockIcon(int computerIndex) const
+{
+  if (computerIndex < 0 || computerIndex >= m_layout.size()) {
+    return false;
+  }
+  const auto &computer = m_layout.at(computerIndex);
+  if (computer.name == m_serverName) {
+    return false;
+  }
+  // A single grouped screen has nothing to separate. A client that is already
+  // separated keeps the icon so it can be locked again even if only one screen remains.
+  return computer.monitors.size() > 1 || computer.separated;
+}
+
+QRect MonitorLayoutWidget::paintedMonitorRect(int computerIndex, int monitorIndex) const
+{
+  if (computerIndex < 0 || computerIndex >= m_layout.size()) {
+    return {};
+  }
+  const auto &computer = m_layout.at(computerIndex);
+  if (monitorIndex < 0 || monitorIndex >= computer.monitors.size()) {
+    return {};
+  }
+  const auto transform = viewTransform();
+  const auto global = layoutMonitorRect(computer, computer.monitors.at(monitorIndex));
+  return {
+      static_cast<int>(std::lround(transform.originX + global.x() * transform.scale)),
+      static_cast<int>(std::lround(transform.originY + global.y() * transform.scale)),
+      std::max(1, static_cast<int>(std::lround(global.width() * transform.scale))),
+      std::max(1, static_cast<int>(std::lround(global.height() * transform.scale)))
+  };
+}
+
+QRect MonitorLayoutWidget::lockIconRect(const QString &computerName, int monitorIndex) const
+{
+  for (int index = 0; index < m_layout.size(); ++index) {
+    if (m_layout.at(index).name != computerName || !showsLockIcon(index)) {
+      continue;
+    }
+    const QRect painted = paintedMonitorRect(index, monitorIndex);
+    if (!painted.isValid() || painted.width() < 18 || painted.height() < 18) {
+      return {};
+    }
+    const int size = (std::min)(36, (std::max)(18, (std::min)(painted.width(), painted.height()) / 4));
+    return {painted.right() - size - 3, painted.top() + 3, size, size};
+  }
+  return {};
+}
+
+QString MonitorLayoutWidget::lockIconToolTip(const QString &computerName) const
+{
+  for (int index = 0; index < m_layout.size(); ++index) {
+    if (m_layout.at(index).name != computerName || !showsLockIcon(index)) {
+      continue;
+    }
+    if (m_layout.at(index).separated) {
+      return tr("Screens are unlocked. Click to lock them back into this client's own arrangement.");
+    }
+    return tr("Screens are locked together. Click to unlock and drag each screen on its own.");
+  }
+  return {};
+}
+
+int MonitorLayoutWidget::lockIconComputerAt(const QPointF &widgetPoint) const
+{
+  const auto order = paintOrder();
+  for (int place = order.size() - 1; place >= 0; --place) {
+    const int index = order.at(place);
+    if (!showsLockIcon(index)) {
+      continue;
+    }
+    const auto &computer = m_layout.at(index);
+    for (int monitor = 0; monitor < computer.monitors.size(); ++monitor) {
+      if (lockIconRect(computer.name, monitor).contains(widgetPoint.toPoint())) {
+        return index;
+      }
+    }
+  }
+  return -1;
+}
+
+void MonitorLayoutWidget::toggleSeparate(int computerIndex)
+{
+  if (!showsLockIcon(computerIndex)) {
+    return;
+  }
+  auto &computer = m_layout[computerIndex];
+  if (!computer.separated) {
+    for (auto &monitor : computer.monitors) {
+      if (monitor.hasPlace) {
+        continue;
+      }
+      monitor.hasPlace = true;
+      monitor.placeX = computer.originX + monitor.x;
+      monitor.placeY = computer.originY + monitor.y;
+    }
+    computer.separated = true;
+    m_selectedMonitor = 0;
+  } else {
+    computer.separated = false;
+  }
+  m_selected = computerIndex;
+  store();
+  syncOriginFields();
+  update();
+}
+
+void MonitorLayoutWidget::applyLayoutFont()
+{
+  QFont pageFont = font();
+  pageFont.setPointSize(m_fontSize);
+  setFont(pageFont);
+  if (m_controls != nullptr) {
+    m_controls->setFont(pageFont);
+    const auto children = m_controls->findChildren<QWidget *>();
+    for (auto *child : children) {
+      child->setFont(pageFont);
+    }
+  }
+}
+
 void MonitorLayoutWidget::moveMonitor(int computerIndex, int monitorIndex, int placeX, int placeY, bool enableSnap)
 {
   if (computerIndex < 0 || computerIndex >= m_layout.size() || m_layout.at(computerIndex).name == m_serverName) {
@@ -833,18 +944,12 @@ void MonitorLayoutWidget::syncOriginFields()
   const bool editable = selected && m_layout.at(m_selected).name != m_serverName;
   m_originX->setEnabled(editable);
   m_originY->setEnabled(editable);
-  m_updatingSeparate = true;
-  m_separate->setEnabled(editable);
   if (!selected) {
     m_originLabel->setText(tr("No computer selected"));
-    m_separate->setChecked(false);
-    m_updatingSeparate = false;
     refreshParticipation();
     return;
   }
   const auto &computer = m_layout.at(m_selected);
-  m_separate->setChecked(editable && computer.separated);
-  m_updatingSeparate = false;
   const bool editScreen = editable && computer.separated && !computer.monitors.isEmpty();
   if (editScreen) {
     if (m_selectedMonitor < 0 || m_selectedMonitor >= computer.monitors.size()) {
@@ -971,6 +1076,9 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
       }
       painter.setPen(pen);
       painter.drawRect(painted.adjusted(0, 0, -1, -1));
+      const QRect icon = showsLockIcon(index) ? lockIconRect(computer.name, monitorIndex - 1) : QRect();
+      const int textRight = icon.isValid() ? icon.width() + 8 : 4;
+      const QRect textRect = painted.adjusted(4, 4, -textRight, -4);
       painter.setPen(Qt::white);
       if (hostsRoster && !disabled && !offline) {
         painter.save();
@@ -979,18 +1087,46 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
         mark.setPixelSize(std::min(64, std::max(22, painted.height() / 6)));
         painter.setFont(mark);
         painter.setPen(QColor(255, 255, 255, 235));
-        painter.drawText(painted.adjusted(16, 12, -16, -(painted.height() / 3)), Qt::AlignCenter, computer.name);
+        painter.drawText(textRect.adjusted(12, 8, -12, -(painted.height() / 3)), Qt::AlignCenter, computer.name);
         painter.restore();
       } else if (showOwnName) {
-        painter.drawText(painted.adjusted(4, 4, -4, -4), Qt::AlignLeft | Qt::AlignTop, computer.name);
+        painter.drawText(textRect, Qt::AlignLeft | Qt::AlignTop, computer.name);
       }
       if (!hostsRoster) {
-        painter.drawText(painted.adjusted(4, 4, -4, -4), Qt::AlignLeft | Qt::AlignBottom, monitor.name);
+        painter.drawText(textRect, Qt::AlignLeft | Qt::AlignBottom, monitor.name);
       }
       if (disabled) {
-        painter.drawText(painted.adjusted(4, 4, -4, -4), Qt::AlignCenter, tr("Disabled"));
+        painter.drawText(textRect, Qt::AlignCenter, tr("Disabled"));
       } else if (offline) {
-        painter.drawText(painted.adjusted(4, 4, -4, -4), Qt::AlignCenter, tr("Offline"));
+        painter.drawText(textRect, Qt::AlignCenter, tr("Offline"));
+      }
+      if (icon.isValid()) {
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0, 0, 0, 150));
+        painter.drawRoundedRect(icon, 3, 3);
+        const int pad = (std::max)(2, icon.width() / 10);
+        const QRect inner = icon.adjusted(pad, pad, -pad, -pad);
+        QPen iconPen(QColor(255, 230, 120));
+        iconPen.setWidth((std::max)(1, icon.width() / 12));
+        painter.setPen(iconPen);
+        painter.setBrush(Qt::NoBrush);
+        const int link = (std::max)(4, inner.height() / 3);
+        painter.drawEllipse(QRect(inner.left(), inner.center().y() - link / 2, link, link));
+        painter.drawEllipse(QRect(inner.left() + link / 2, inner.center().y() - link / 2, link, link));
+        const int bodyW = (std::max)(6, inner.width() / 2);
+        const int bodyH = (std::max)(5, inner.height() / 2);
+        const QRect body(inner.right() - bodyW + 1, inner.bottom() - bodyH + 1, bodyW, bodyH);
+        painter.setBrush(QColor(255, 230, 120));
+        painter.drawRoundedRect(body, 2, 2);
+        painter.setBrush(Qt::NoBrush);
+        QRect shackle(body.left() + bodyW / 5, body.top() - bodyH / 2, (std::max)(4, bodyW * 3 / 5), bodyH);
+        if (computer.separated) {
+          shackle.translate(bodyW / 3, -(bodyH / 5));
+        }
+        painter.drawArc(shackle, 0, 180 * 16);
+        painter.restore();
       }
     }
   }
@@ -1075,6 +1211,14 @@ void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
     return;
   }
   setFocus(Qt::MouseFocusReason);
+  const int lockComputer = lockIconComputerAt(event->position());
+  if (lockComputer >= 0) {
+    // The icon toggles the lock. It does not start a drag.
+    m_dragIndex = -1;
+    m_dragMonitor = -1;
+    toggleSeparate(lockComputer);
+    return;
+  }
   selectAt(event->position(), true);
   m_dragLast = event->position();
   m_guides.clear();
@@ -1155,6 +1299,20 @@ void MonitorLayoutWidget::keyPressEvent(QKeyEvent *event)
   const int step = (event->modifiers() & Qt::ShiftModifier) != 0 ? 10 : 1;
   const bool enableSnap = (event->modifiers() & Qt::AltModifier) == 0;
   nudge(dx * step, dy * step, enableSnap);
+}
+
+bool MonitorLayoutWidget::event(QEvent *event)
+{
+  if (event->type() == QEvent::ToolTip) {
+    auto *help = static_cast<QHelpEvent *>(event);
+    const int computer = lockIconComputerAt(help->pos());
+    if (computer >= 0) {
+      QToolTip::showText(help->globalPos(), lockIconToolTip(m_layout.at(computer).name), this);
+      return true;
+    }
+    QToolTip::hideText();
+  }
+  return QWidget::event(event);
 }
 
 bool MonitorLayoutWidget::eventFilter(QObject *watched, QEvent *event)

@@ -722,27 +722,43 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   widget.show();
   QApplication::processEvents();
 
+  QVERIFY(widget.findChild<QCheckBox *>(QStringLiteral("place-separately")) == nullptr);
+  QVERIFY(!widget.lockIconRect(QStringLiteral("work"), 0).isValid());
+  QVERIFY(widget.lockIconToolTip(QStringLiteral("work")).isEmpty());
+
+  const QRect lockedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(lockedIcon.isValid());
+  QVERIFY(widget.rect().contains(lockedIcon.center()));
+  QCOMPARE(
+      widget.lockIconToolTip(QStringLiteral("client")),
+      QStringLiteral("Screens are locked together. Click to unlock and drag each screen on its own.")
+  );
+
+  // A point on the screen but outside the icon selects the client and does not unlock it.
   const QPoint clientPoint = widget.placedComputerCenter(QStringLiteral("client"));
   QVERIFY(widget.rect().contains(clientPoint));
+  QVERIFY(!lockedIcon.contains(clientPoint));
   QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, clientPoint);
   QApplication::processEvents();
+  QVERIFY(!widget.layout().at(1).separated);
 
-  auto *separate = widget.findChild<QCheckBox *>(QStringLiteral("place-separately"));
-  QVERIFY(separate != nullptr);
-  QVERIFY(separate->isEnabled());
-  QVERIFY(!separate->isChecked());
-  QTest::mouseClick(separate, Qt::LeftButton);
+  const int originBefore = widget.layout().at(1).originX;
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, lockedIcon.center());
   QApplication::processEvents();
 
   const auto separated = widget.layout();
   QCOMPARE(separated.size(), 2);
   QVERIFY(separated.at(1).separated);
-  QCOMPARE(separated.at(1).originX, 200);
+  QCOMPARE(separated.at(1).originX, originBefore);
   QVERIFY(separated.at(1).monitors.at(0).hasPlace);
   QCOMPARE(separated.at(1).monitors.at(0).placeX, 200);
   QCOMPARE(separated.at(1).monitors.at(0).placeY, 0);
   QCOMPARE(separated.at(1).monitors.at(1).placeX, 280);
   QCOMPARE(separated.at(1).monitors.at(1).placeY, 0);
+  QCOMPARE(
+      widget.lockIconToolTip(QStringLiteral("client")),
+      QStringLiteral("Screens are unlocked. Click to lock them back into this client's own arrangement.")
+  );
 
   QSpinBox *originX = nullptr;
   for (auto *box : widget.findChildren<QSpinBox *>()) {
@@ -757,15 +773,22 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   QCOMPARE(widget.layout().at(1).monitors.at(0).placeX, -40);
   QCOMPARE(widget.layout().at(1).originX, 200);
 
-  QTest::mouseClick(separate, Qt::LeftButton);
+  const QRect unlockedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(unlockedIcon.isValid());
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, unlockedIcon.center());
   QApplication::processEvents();
   QVERIFY(!widget.layout().at(1).separated);
   QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(0)), QRect(200, 0, 80, 60));
   QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(1)), QRect(280, 0, 80, 60));
   QVERIFY(widget.layout().at(1).monitors.at(0).hasPlace);
   QCOMPARE(widget.layout().at(1).monitors.at(0).placeX, -40);
+  QCOMPARE(
+      widget.lockIconToolTip(QStringLiteral("client")),
+      QStringLiteral("Screens are locked together. Click to unlock and drag each screen on its own.")
+  );
 
-  QTest::mouseClick(separate, Qt::LeftButton);
+  const QRect relockedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, relockedIcon.center());
   QApplication::processEvents();
   QVERIFY(widget.layout().at(1).separated);
   QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(0)), QRect(-40, 0, 80, 60));
@@ -778,6 +801,18 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   QCOMPARE(Settings::value(Settings::InternalConfig::SnapScreenPixels).toInt(), 4);
   QCOMPARE(deskflow::snapThresholdForScale(4, 1.0), 4);
   snap->setValue(deskflow::kDefaultSnapScreenPixels);
+
+  auto *font = widget.findChild<QSpinBox *>(QStringLiteral("layout-font-size"));
+  QVERIFY(font != nullptr);
+  QCOMPARE(font->value(), 14);
+  QCOMPARE(widget.layoutFontPointSize(), 14);
+  font->setValue(18);
+  QCOMPARE(widget.layoutFontPointSize(), 18);
+  QCOMPARE(Settings::value(Settings::InternalConfig::LayoutFontSize).toInt(), 18);
+  MonitorLayoutWidget restored(config);
+  QCOMPARE(restored.layoutFontPointSize(), 18);
+  font->setValue(14);
+  QCOMPARE(Settings::value(Settings::InternalConfig::LayoutFontSize).toInt(), 14);
 }
 
 void LayoutClientsTests::reportedGeometryKeepsPlaces()
