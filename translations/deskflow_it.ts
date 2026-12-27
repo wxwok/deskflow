@@ -545,6 +545,10 @@ Vuoi connetterti al server?
         <translation type="unfinished">Visualizza la &amp;guida</translation>
     </message>
     <message>
+        <source>Monitor layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Ctrl+S</source>
         <extracomment>start / restart core shortcut</extracomment>
         <translation>Ctrl+A</translation>
@@ -741,6 +745,13 @@ Inoltre, verifica di poter %1 il file di configurazione del server: %2</translat
     </message>
     <message>
         <source>&lt;p&gt;Keyboard layout support requires matching layouts on all computers. The following layouts from the other computer are not installed on this computer:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Please install them to enable support for these layouts.&lt;/p&gt;</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>MonitorLayoutDialog</name>
+    <message>
+        <source>Monitor layout</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

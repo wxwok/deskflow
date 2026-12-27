@@ -31,6 +31,7 @@ class QLocalServer;
 
 class DeskflowApplication;
 class LogDock;
+class MonitorLayoutDialog;
 class StatusBar;
 
 namespace Ui {
@@ -129,6 +130,7 @@ private:
   void updateComputerName();
   void saveSettings() const;
   void showConfigureServer(const QString &message);
+  void showMonitorLayout();
   void showConfigureClient();
   void restoreWindow();
   void setupControls();
@@ -202,6 +204,9 @@ private:
   QAction *m_actionRestartCore = nullptr;
   QAction *m_actionStopCore = nullptr;
   QAction *m_actionShowHelp = nullptr;
+  QAction *m_actionMonitorLayout = nullptr;
+  MonitorLayoutDialog *m_monitorLayoutDialog = nullptr;
+  bool m_monitorLayoutSaved = false;
 
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;
