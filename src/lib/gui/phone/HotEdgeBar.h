@@ -10,7 +10,7 @@
 
 namespace deskflow::phone {
 
-//! Thin online-only hint on the registered edge. Entering it shows that phone.
+//! Thin edge hint. The bar stays invisible until the pointer enters it.
 class HotEdgeBar : public QWidget
 {
   Q_OBJECT
@@ -23,16 +23,22 @@ public:
   {
     return m_phoneId;
   }
+  bool revealed() const
+  {
+    return m_revealed;
+  }
 
 Q_SIGNALS:
   void entered(const QString &phoneId, double alongFraction);
 
 protected:
   void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
   void paintEvent(QPaintEvent *event) override;
 
 private:
   QString m_phoneId;
+  bool m_revealed = false;
 };
 
 } // namespace deskflow::phone

@@ -6,9 +6,11 @@
 
 #include "gui/phone/PhoneController.h"
 
+#include "common/PhoneEdgeLink.h"
 #include "common/Settings.h"
 #include "dialogs/MonitorLayoutDialog.h"
 #include "gui/config/ServerConfig.h"
+#include "gui/core/CoreProcess.h"
 #include "gui/phone/ClipboardEditor.h"
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PairingDialog.h"
@@ -1698,12 +1700,64 @@ void PhoneController::refreshPanels()
   }
 }
 
+void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
+{
+  m_core = core;
+  if (m_core == nullptr) {
+    return;
+  }
+  connect(m_core, &deskflow::gui::CoreProcess::phoneEdgeActivated, this, &PhoneController::onPortalEdge);
+  connect(m_core, &deskflow::gui::CoreProcess::coreIpcConnected, this, [this] {
+    if (m_core != nullptr) {
+      m_core->sendPhoneEdges(m_portalPayload);
+    }
+  });
+  refreshEdges();
+}
+
+void PhoneController::publishPortalEdges(const QList<HotEdge> &edges)
+{
+  std::vector<deskflow::PhonePortalEdge> portal;
+  portal.reserve(static_cast<size_t>(edges.size()));
+  for (const auto &edge : edges) {
+    deskflow::PhonePortalEdge item;
+    item.phoneId = edge.phoneId;
+    item.side = static_cast<int>(edge.side);
+    item.position = edge.edgePosition;
+    item.begin = edge.alongBegin;
+    item.end = edge.alongEnd;
+    portal.push_back(item);
+  }
+  m_portalPayload = deskflow::encodePhoneEdges(portal);
+  if (m_core != nullptr) {
+    m_core->sendPhoneEdges(m_portalPayload);
+  }
+}
+
+void PhoneController::onPortalEdge(const QString &phoneId, int x, int y, int side)
+{
+  if (!featureEnabled()) {
+    return;
+  }
+  for (const auto &edge : m_armedEdges) {
+    if (edge.phoneId != phoneId || static_cast<int>(edge.side) != side) {
+      continue;
+    }
+    const QPoint local(x, y);
+    const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
+    enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side);
+    return;
+  }
+}
+
 void PhoneController::refreshEdges()
 {
   if (!featureEnabled()) {
     qDeleteAll(m_edges);
     m_edges.clear();
     m_edgeSignature.clear();
+    m_armedEdges.clear();
+    publishPortalEdges({});
     return;
   }
   PhoneStore store(Settings::store());
@@ -1736,12 +1790,21 @@ void PhoneController::refreshEdges()
     phones.append(item);
   }
   const auto edges = hotEdges(currentScreens(), phones);
+  m_armedEdges = edges;
+  const bool portalEdges = deskflow::usesPortalPhoneEdges(QGuiApplication::platformName());
+  if (portalEdges) {
+    qDeleteAll(m_edges);
+    m_edges.clear();
+    publishPortalEdges(edges);
+  } else {
+    publishPortalEdges({});
+  }
   const auto signature = hotEdgeSignature(edges);
   QSet<QString> armed;
   for (const auto &edge : edges) {
     armed.insert(edge.phoneId);
   }
-  if (signature == m_edgeSignature && m_edges.size() == edges.size()) {
+  if (portalEdges || (signature == m_edgeSignature && m_edges.size() == edges.size())) {
     for (const auto &phone : phones) {
       if (!armed.contains(phone.id)) {
         placedWithoutEdge = true;
@@ -1755,6 +1818,9 @@ void PhoneController::refreshEdges()
       } else if (placedOffline) {
         noteStatus(tr("A phone is offline. Reconnect USB or wireless debugging. It is not marked Disabled."));
       }
+    }
+    if (portalEdges) {
+      m_edgeSignature = signature;
     }
     return;
   }

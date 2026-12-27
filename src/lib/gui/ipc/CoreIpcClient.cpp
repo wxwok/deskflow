@@ -22,6 +22,15 @@ void CoreIpcClient::sendStop()
   sendMessage(QStringLiteral("stop"));
 }
 
+void CoreIpcClient::sendPhoneEdges(const QString &payload)
+{
+  if (payload.isEmpty()) {
+    sendMessage(QStringLiteral("phoneEdges"));
+    return;
+  }
+  sendMessage(QStringLiteral("phoneEdges=%1").arg(payload));
+}
+
 void CoreIpcClient::processCommand(const QString &command, const QStringList &parts)
 {
   const auto args = parts.size() >= 2 ? parts.at(1) : QString();

@@ -4,10 +4,19 @@
  * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
  */
 
+#include "common/PhoneEdgeLink.h"
+#include "common/Settings.h"
+#include "gui/config/ServerConfig.h"
+#include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
 
+#include <QApplication>
+#include <QDir>
+#include <QEnterEvent>
+#include <QEvent>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTest>
 
@@ -97,6 +106,13 @@ private Q_SLOTS:
   void ipv6PairingUsesBracketedHostPort();
   void hotEdgeSignatureIgnoresUnchangedGeometry();
   void xwaylandIsNotTreatedAsNativeWayland();
+  void nativeWaylandUsesPortalEdgesAndKeepsBarsHiddenUntilEnter();
+  void phoneTouchingTwoMonitorEdgesKeepsThoseHitsSeparate();
+  void phoneEdgePayloadRoundTripAndClientEdgesWin();
+  void registeredPhonesSurviveServerConfigCommit();
+
+private:
+  QTemporaryDir m_settingsDir;
 };
 
 void PhoneLogicTests::usbAndWirelessAreOnePhoneAndUsbWins()
@@ -673,6 +689,162 @@ void PhoneLogicTests::hotEdgeSignatureIgnoresUnchangedGeometry()
   auto moved = phone;
   moved.originY = 40;
   QVERIFY(hotEdgeSignature(first) != hotEdgeSignature(hotEdges(screens, {moved})));
+}
+
+void PhoneLogicTests::nativeWaylandUsesPortalEdgesAndKeepsBarsHiddenUntilEnter()
+{
+  QVERIFY(deskflow::usesPortalPhoneEdges(QStringLiteral("wayland")));
+  QVERIFY(!deskflow::usesPortalPhoneEdges(QStringLiteral("xcb")));
+  QVERIFY(!deskflow::usesPortalPhoneEdges(QStringLiteral("windows")));
+
+  HotEdgeBar bar(QStringLiteral("ABC123"));
+  bar.place(QRect(1916, 100, 4, 400));
+  QVERIFY(!bar.revealed());
+  const QPointF local(1, 20);
+  QEnterEvent enter(local, local, local);
+  QApplication::sendEvent(&bar, &enter);
+  QVERIFY(bar.revealed());
+  QEvent leave(QEvent::Leave);
+  QApplication::sendEvent(&bar, &leave);
+  QVERIFY(!bar.revealed());
+}
+
+void PhoneLogicTests::phoneTouchingTwoMonitorEdgesKeepsThoseHitsSeparate()
+{
+  const auto lower = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("output-1"), QRect(1920, 1080, 1920, 1080),
+      QRect(1920, 1080, 1920, 1080)
+  );
+  const auto left = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("output-3"), QRect(0, 0, 1920, 2160), QRect(0, 0, 1920, 2160)
+  );
+  // Phone sits on output-1's top edge and output-3's right edge.
+  const auto phone = phoneAt(QStringLiteral("G977N"), 1920, 0, 1080, 1080);
+  const auto edges = hotEdges({lower, left}, {phone});
+  QCOMPARE(edges.size(), 2);
+  const HotEdge *topEdge = nullptr;
+  const HotEdge *rightEdge = nullptr;
+  for (const auto &edge : edges) {
+    if (edge.side == ScreenEdge::Top) {
+      topEdge = &edge;
+    } else if (edge.side == ScreenEdge::Right) {
+      rightEdge = &edge;
+    }
+  }
+  QVERIFY(topEdge != nullptr);
+  QVERIFY(rightEdge != nullptr);
+  QCOMPARE(topEdge->monitorName, QStringLiteral("output-1"));
+  QCOMPARE(rightEdge->monitorName, QStringLiteral("output-3"));
+
+  const QPoint topHit(topEdge->alongBegin + 10, topEdge->edgePosition);
+  const QPoint rightHit(rightEdge->edgePosition, rightEdge->alongBegin + 10);
+  QVERIFY(hitTestEdge(*topEdge, topHit, 4).has_value());
+  QVERIFY(!hitTestEdge(*rightEdge, topHit, 4).has_value());
+  QVERIFY(hitTestEdge(*rightEdge, rightHit, 4).has_value());
+  QVERIFY(!hitTestEdge(*topEdge, rightHit, 4).has_value());
+}
+
+void PhoneLogicTests::phoneEdgePayloadRoundTripAndClientEdgesWin()
+{
+  deskflow::PhonePortalEdge edge;
+  edge.phoneId = QStringLiteral("R3CM4006YGJ");
+  edge.side = 1;
+  edge.position = 1919;
+  edge.begin = 100;
+  edge.end = 800;
+  const auto encoded = deskflow::encodePhoneEdges({edge});
+  const auto decoded = deskflow::decodePhoneEdges(encoded);
+  QCOMPARE(decoded.size(), 1);
+  QCOMPARE(decoded.front().phoneId, edge.phoneId);
+  QCOMPARE(decoded.front().side, 1);
+  QVERIFY(deskflow::phoneEdgeContains(decoded.front(), 1919, 400, 2));
+  QVERIFY(!deskflow::phoneEdgeContains(decoded.front(), 1800, 400, 2));
+
+  deskflow::PhonePortalHit hit;
+  hit.phoneId = edge.phoneId;
+  hit.x = 1919;
+  hit.y = 400;
+  hit.side = 1;
+  const auto decodedHit = deskflow::decodePhoneHit(deskflow::encodePhoneHit(hit));
+  QVERIFY(decodedHit.has_value());
+  QCOMPARE(decodedHit->y, 400);
+}
+
+void PhoneLogicTests::registeredPhonesSurviveServerConfigCommit()
+{
+  QVERIFY(m_settingsDir.isValid());
+  const auto settingsFile = m_settingsDir.filePath(QStringLiteral("Deskflow.conf"));
+  const auto stateFile = m_settingsDir.filePath(QStringLiteral("Deskflow.state"));
+  QFile::remove(settingsFile);
+  Settings::setSettingsFile(settingsFile);
+  Settings::setStateFile(stateFile);
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
+
+  PhoneRecord record;
+  record.id = QStringLiteral("R3CM4006YGJ");
+  record.label = QStringLiteral("SM G977N");
+  record.placed = true;
+  record.originX = 1920;
+  record.originY = -1920;
+  record.width = 1080;
+  record.height = 1920;
+  PhoneStore store(Settings::store());
+  store.save(record);
+
+  ServerConfig config;
+  config.commit();
+  Settings::proxy().sync();
+  Settings::store().sync();
+
+  QSettings disk(settingsFile, QSettings::IniFormat);
+  QVERIFY(disk.contains(QStringLiteral("androidPhones/ids")));
+  PhoneStore loaded(disk);
+  const auto restored = loaded.phone(QStringLiteral("R3CM4006YGJ"));
+  QVERIFY(restored.has_value());
+  QVERIFY(restored->placed);
+  QCOMPARE(restored->originX, 1920);
+  QCOMPARE(restored->originY, -1920);
+  QCOMPARE(restored->label, QStringLiteral("SM G977N"));
+
+  const auto legacyGroup = QStringLiteral("internalConfig/phones/%1").arg(storageKeyForId(QStringLiteral("LEGACY")));
+  Settings::store().remove(QStringLiteral("androidPhones"));
+  Settings::proxy().remove(QStringLiteral("androidPhones"));
+  Settings::store().setValue(QStringLiteral("internalConfig/phones/ids"), QStringList{QStringLiteral("LEGACY")});
+  Settings::store().setValue(legacyGroup + QStringLiteral("/placed"), true);
+  Settings::store().setValue(legacyGroup + QStringLiteral("/originX"), 40);
+  Settings::store().setValue(legacyGroup + QStringLiteral("/originY"), 50);
+  Settings::proxy().setValue(QStringLiteral("internalConfig/phones/ids"), QStringList{QStringLiteral("LEGACY")});
+  Settings::proxy().setValue(legacyGroup + QStringLiteral("/placed"), true);
+  Settings::proxy().setValue(legacyGroup + QStringLiteral("/originX"), 40);
+  Settings::proxy().setValue(legacyGroup + QStringLiteral("/originY"), 50);
+  Settings::store().sync();
+  Settings::proxy().sync();
+
+  ServerConfig legacyConfig;
+  legacyConfig.commit();
+  Settings::proxy().sync();
+  QCOMPARE(
+      Settings::proxy().value(QStringLiteral("internalConfig/phones/ids")).toStringList(),
+      QStringList{QStringLiteral("LEGACY")}
+  );
+
+  Settings::setSettingsFile(settingsFile);
+  PhoneStore migrated(Settings::store());
+  const auto legacy = migrated.phone(QStringLiteral("LEGACY"));
+  QVERIFY(legacy.has_value());
+  QCOMPARE(legacy->originX, 40);
+  migrated.save(*legacy);
+  ServerConfig migratedConfig;
+  migratedConfig.commit();
+  Settings::proxy().sync();
+  Settings::setSettingsFile(settingsFile);
+  PhoneStore again(Settings::store());
+  const auto kept = again.phone(QStringLiteral("LEGACY"));
+  QVERIFY(kept.has_value());
+  QVERIFY(kept->placed);
+  QCOMPARE(kept->originY, 50);
+  QVERIFY(!Settings::store().contains(QStringLiteral("internalConfig/phones/ids")));
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

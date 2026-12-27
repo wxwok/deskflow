@@ -12,7 +12,7 @@
 
 namespace deskflow::phone {
 
-//! Persists registered phones under internalConfig/phones. Never writes a Disabled computer.
+//! Persists registered phones under androidPhones. Never writes a Disabled computer.
 class PhoneStore
 {
 public:
@@ -26,7 +26,11 @@ public:
 
 private:
   QString groupFor(const QString &id) const;
+  QString legacyGroupFor(const QString &id) const;
   PhoneRecord readGroup(const QString &id);
+  void migrateLegacy();
+  void mirrorToProxy();
+  bool mirrorsAppSettings() const;
 
   QSettings &m_settings;
 };

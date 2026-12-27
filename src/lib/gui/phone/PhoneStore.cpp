@@ -6,19 +6,134 @@
 
 #include "gui/phone/PhoneStore.h"
 
+#include "common/Settings.h"
+
 namespace deskflow::phone {
 
 namespace {
 
-constexpr auto kIdsKey = "internalConfig/phones/ids";
+constexpr auto kIdsKey = "androidPhones/ids";
+constexpr auto kLegacyIdsKey = "internalConfig/phones/ids";
+
+void copyGroup(QSettings &from, const QString &fromGroup, QSettings &to, const QString &toGroup)
+{
+  QVariantMap values;
+  QList<PhoneApp> apps;
+  from.beginGroup(fromGroup);
+  for (const auto &key : from.childKeys()) {
+    values.insert(key, from.value(key));
+  }
+  const int count = from.beginReadArray(QStringLiteral("apps"));
+  for (int index = 0; index < count; ++index) {
+    from.setArrayIndex(index);
+    PhoneApp app;
+    app.packageName = from.value(QStringLiteral("package")).toString();
+    app.label = from.value(QStringLiteral("label"), app.packageName).toString();
+    apps.append(app);
+  }
+  from.endArray();
+  from.endGroup();
+
+  to.beginGroup(toGroup);
+  for (auto it = values.cbegin(); it != values.cend(); ++it) {
+    to.setValue(it.key(), it.value());
+  }
+  to.beginWriteArray(QStringLiteral("apps"), apps.size());
+  for (int index = 0; index < apps.size(); ++index) {
+    to.setArrayIndex(index);
+    to.setValue(QStringLiteral("package"), apps.at(index).packageName);
+    to.setValue(QStringLiteral("label"), apps.at(index).label);
+  }
+  to.endArray();
+  to.endGroup();
+}
 
 } // namespace
 
 PhoneStore::PhoneStore(QSettings &settings) : m_settings(settings)
 {
+  migrateLegacy();
+}
+
+bool PhoneStore::mirrorsAppSettings() const
+{
+  return &m_settings == &Settings::store();
+}
+
+void PhoneStore::mirrorToProxy()
+{
+  if (!mirrorsAppSettings()) {
+    return;
+  }
+  // QSettings objects for the same INI file share one cache. Snapshot first,
+  // because removing the group on the proxy also clears the store.
+  const auto ids = m_settings.value(QLatin1String(kIdsKey)).toStringList();
+  QList<PhoneRecord> records;
+  for (const auto &id : ids) {
+    if (!id.isEmpty()) {
+      records.append(readGroup(id));
+    }
+  }
+
+  auto &proxy = Settings::proxy().get();
+  proxy.remove(QStringLiteral("androidPhones"));
+  proxy.remove(QStringLiteral("internalConfig/phones"));
+  if (!ids.isEmpty()) {
+    proxy.setValue(QLatin1String(kIdsKey), ids);
+  }
+  for (const auto &record : records) {
+    proxy.beginGroup(groupFor(record.id));
+    proxy.setValue(QStringLiteral("label"), record.label);
+    proxy.setValue(QStringLiteral("model"), record.model);
+    proxy.setValue(QStringLiteral("wirelessEndpoint"), record.wirelessEndpoint);
+    proxy.setValue(QStringLiteral("placed"), record.placed);
+    proxy.setValue(QStringLiteral("originX"), record.originX);
+    proxy.setValue(QStringLiteral("originY"), record.originY);
+    proxy.setValue(QStringLiteral("width"), record.width);
+    proxy.setValue(QStringLiteral("height"), record.height);
+    proxy.setValue(QStringLiteral("displayId"), record.displayId);
+    proxy.setValue(QStringLiteral("pinned"), record.pinned);
+    proxy.setValue(QStringLiteral("keyboardHintSeen"), record.keyboardHintSeen);
+    proxy.setValue(QStringLiteral("audioMuted"), record.audioMuted);
+    proxy.beginWriteArray(QStringLiteral("apps"), record.apps.size());
+    for (int index = 0; index < record.apps.size(); ++index) {
+      proxy.setArrayIndex(index);
+      proxy.setValue(QStringLiteral("package"), record.apps.at(index).packageName);
+      proxy.setValue(QStringLiteral("label"), record.apps.at(index).label);
+    }
+    proxy.endArray();
+    proxy.endGroup();
+  }
+  proxy.sync();
+  m_settings.sync();
+}
+
+void PhoneStore::migrateLegacy()
+{
+  if (m_settings.contains(QLatin1String(kIdsKey))) {
+    return;
+  }
+  const auto ids = m_settings.value(QLatin1String(kLegacyIdsKey)).toStringList();
+  if (ids.isEmpty() && !m_settings.contains(QStringLiteral("internalConfig/phones"))) {
+    return;
+  }
+  m_settings.setValue(QLatin1String(kIdsKey), ids);
+  for (const auto &id : ids) {
+    if (!id.isEmpty()) {
+      copyGroup(m_settings, legacyGroupFor(id), m_settings, groupFor(id));
+    }
+  }
+  m_settings.remove(QStringLiteral("internalConfig/phones"));
+  m_settings.sync();
+  mirrorToProxy();
 }
 
 QString PhoneStore::groupFor(const QString &id) const
+{
+  return QStringLiteral("androidPhones/%1").arg(storageKeyForId(id));
+}
+
+QString PhoneStore::legacyGroupFor(const QString &id) const
 {
   return QStringLiteral("internalConfig/phones/%1").arg(storageKeyForId(id));
 }
@@ -107,7 +222,9 @@ void PhoneStore::save(const PhoneRecord &record)
   }
   m_settings.endArray();
   m_settings.endGroup();
+  m_settings.remove(QStringLiteral("internalConfig/phones"));
   m_settings.sync();
+  mirrorToProxy();
 }
 
 void PhoneStore::remove(const QString &id)
@@ -120,7 +237,9 @@ void PhoneStore::remove(const QString &id)
     m_settings.setValue(QLatin1String(kIdsKey), ids);
   }
   m_settings.remove(groupFor(id));
+  m_settings.remove(legacyGroupFor(id));
   m_settings.sync();
+  mirrorToProxy();
 }
 
 void PhoneStore::setApps(const QString &id, const QList<PhoneApp> &apps)

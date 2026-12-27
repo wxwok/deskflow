@@ -91,6 +91,38 @@ void ServerConfig::commit()
   const auto hadConnectedClients = settings().contains(QStringLiteral("connectedClients"));
   const auto connectedClients = settings().value(QStringLiteral("connectedClients")).toStringList();
 
+  // phones used to live in this group. A rewrite must not drop a registration
+  // that has not been migrated to androidPhones yet.
+  QVariantMap legacyPhones;
+  settings().beginGroup(QStringLiteral("phones"));
+  const auto phoneGroups = settings().get().childGroups();
+  const auto phoneKeys = settings().get().childKeys();
+  for (const auto &key : phoneKeys) {
+    legacyPhones.insert(key, settings().value(key));
+  }
+  for (const auto &group : phoneGroups) {
+    settings().beginGroup(group);
+    for (const auto &key : settings().get().childKeys()) {
+      legacyPhones.insert(group + QLatin1Char('/') + key, settings().value(key));
+    }
+    const int appCount = settings().beginReadArray(QStringLiteral("apps"));
+    for (int index = 0; index < appCount; ++index) {
+      settings().setArrayIndex(index);
+      legacyPhones.insert(
+          QStringLiteral("%1/apps/%2/package").arg(group).arg(index + 1), settings().value(QStringLiteral("package"))
+      );
+      legacyPhones.insert(
+          QStringLiteral("%1/apps/%2/label").arg(group).arg(index + 1), settings().value(QStringLiteral("label"))
+      );
+    }
+    settings().endArray();
+    if (appCount > 0) {
+      legacyPhones.insert(QStringLiteral("%1/apps/size").arg(group), appCount);
+    }
+    settings().endGroup();
+  }
+  settings().endGroup();
+
   settings().remove("");
 
   settings().beginWriteArray("screens");
@@ -147,6 +179,14 @@ void ServerConfig::commit()
 
   if (hadConnectedClients) {
     settings().setValue(QStringLiteral("connectedClients"), connectedClients);
+  }
+
+  if (!legacyPhones.isEmpty()) {
+    settings().beginGroup(QStringLiteral("phones"));
+    for (auto it = legacyPhones.cbegin(); it != legacyPhones.cend(); ++it) {
+      settings().setValue(it.key(), it.value());
+    }
+    settings().endGroup();
   }
 
   settings().endGroup();

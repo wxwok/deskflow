@@ -22,6 +22,10 @@ class QTimer;
 class QWidget;
 class ServerConfig;
 
+namespace deskflow::gui {
+class CoreProcess;
+}
+
 namespace deskflow::phone {
 
 class ClipboardEditor;
@@ -39,6 +43,7 @@ public:
   ~PhoneController() override;
 
   void bind(MonitorLayoutWidget *widget);
+  void bindCore(deskflow::gui::CoreProcess *core);
   void openMonitorLayout(QWidget *parent);
   void openClipboardEditor(const QString &phoneId = {});
 
@@ -83,6 +88,8 @@ private:
   void ensurePanel(MonitorLayoutWidget *widget);
   void refreshPanels();
   void refreshEdges();
+  void publishPortalEdges(const QList<HotEdge> &edges);
+  void onPortalEdge(const QString &phoneId, int x, int y, int side);
   void noteStatus(const QString &text);
   void poll();
   void finishPoll(QProcess *process, bool timedOut);
@@ -121,7 +128,10 @@ private:
   void saveEndpoint(const QString &endpoint, const QString &id);
 
   ServerConfig &m_config;
+  deskflow::gui::CoreProcess *m_core = nullptr;
   WindowControl m_control;
+  QList<HotEdge> m_armedEdges;
+  QString m_portalPayload;
   QList<ResolvedDevice> m_devices;
   QHash<QString, QString> m_serialByEndpoint;
   QHash<QString, Runtime> m_runtimes;

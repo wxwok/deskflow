@@ -470,8 +470,12 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
               m_coreIpcClient, &ipc::CoreIpcClient::commandReceived, this, &CoreProcess::onCoreIpcMessageReceived,
               Qt::QueuedConnection
           );
-          connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [] {
+          connect(m_coreIpcClient, &ipc::CoreIpcClient::connected, this, [this] {
             qDebug("connected to core ipc server");
+            if (m_coreIpcClient != nullptr) {
+              m_coreIpcClient->sendPhoneEdges(m_phoneEdges);
+            }
+            Q_EMIT coreIpcConnected();
           });
           connect(m_coreIpcClient, &ipc::CoreIpcClient::connectionFailed, this, [] {
             qWarning("failed to establish core ipc connection");
@@ -674,6 +678,31 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
     Q_EMIT peerFingerprint(args);
   } else if (command == "missingKeyboardLayouts") {
     Q_EMIT missingKeyboardLayouts(args);
+  } else if (command == "phoneEdge") {
+    const auto fields = args.split(QLatin1Char(','));
+    if (fields.size() != 4) {
+      qWarning("core ipc phone edge is incomplete");
+      return;
+    }
+    bool xOk = false;
+    bool yOk = false;
+    bool sideOk = false;
+    const int x = fields.at(1).toInt(&xOk);
+    const int y = fields.at(2).toInt(&yOk);
+    const int side = fields.at(3).toInt(&sideOk);
+    if (fields.at(0).isEmpty() || !xOk || !yOk || !sideOk) {
+      qWarning("core ipc phone edge is invalid");
+      return;
+    }
+    Q_EMIT phoneEdgeActivated(fields.at(0), x, y, side);
+  }
+}
+
+void CoreProcess::sendPhoneEdges(const QString &payload)
+{
+  m_phoneEdges = payload;
+  if (m_coreIpcClient != nullptr && m_coreIpcClient->isConnected()) {
+    m_coreIpcClient->sendPhoneEdges(payload);
   }
 }
 

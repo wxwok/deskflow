@@ -40,7 +40,9 @@ A foldable is one screen. Open uses the inner display and closed uses the cover.
 
 On X11 with `xdotool`, Deskflow can unmap the prewarmed scrcpy window, move it, raise it, warp the pointer, and send scrcpy shortcuts.
 
-On Wayland those actions are not available to a normal client. There is no prewarmed hidden window, because it could not be hidden. The window is started when the pointer enters the edge and the process is stopped when the pointer leaves. Screen off, screen on, keyboard layout, and paste then have to be done with Alt+O, Alt+Shift+O, Alt+K, and Alt+V inside the scrcpy window. A compositor may also ignore the requested window position. The hot edge is still our own window, so entering it does not depend on reading the global pointer.
+On Wayland those actions are not available to a normal client. There is no prewarmed hidden window, because it could not be hidden. The window is started when the pointer reaches the edge and the process is stopped when the pointer leaves. Screen off, screen on, keyboard layout, and paste then have to be done with Alt+O, Alt+Shift+O, Alt+K, and Alt+V inside the scrcpy window. A compositor may also ignore the requested window position.
+
+Native Wayland, including GNOME, cannot place a normal top-level window on a screen edge. Deskflow does not create a HotEdgeBar there. The server's existing input-capture barriers include each free phone edge. Hitting that edge releases the pointer and opens the phone. A phone that touches two monitors arms both edges, and each edge opens only its own span. On X11, Windows, and macOS the edge bar stays invisible until the pointer enters it, then hides again when the pointer leaves.
 
 Prewarm or show failures are reported as status text. They do not grab the desktop pointer.
 
@@ -56,7 +58,7 @@ Prewarm or show failures are reported as status text. They do not grab the deskt
 
 ## Turn it off
 
-Uncheck "Use Android phone screens", or set `gui/androidPhones` to false. Unregister removes one phone. Registered phones are stored under `internalConfig/phones` and are not `computer_<name>/disabled` entries. Removing that group forgets the phones. Reverting this change removes the feature.
+Uncheck "Use Android phone screens", or set `gui/androidPhones` to false. Unregister removes one phone. Registered phones are stored under `androidPhones` and are not `computer_<name>/disabled` entries. An older `internalConfig/phones` registration is moved there on the next load. Removing `androidPhones` forgets the phones. Reverting this change removes the feature.
 
 ## 安卓手机屏幕
 
@@ -100,7 +102,9 @@ Deskflow 没有安卓客户端。这个版本可以把打开了 USB 调试的手
 
 X11 上装了 `xdotool` 时，可以预热并藏起 scrcpy，再移动、置前、移动指针、发送 scrcpy 快捷键。
 
-Wayland 做不到这些。不能预热一个藏起来的窗口，否则它会一直露在外面。指针进入边缘才启动，离开就结束进程。关屏、开屏、键盘布局和粘贴需要在 scrcpy 窗口里按 Alt+O、Alt+Shift+O、Alt+K 和 Alt+V。合成器也可能不理会窗口位置。热边是 Deskflow 自己的窗口，所以不依赖读取全局指针。
+Wayland 做不到这些。不能预热一个藏起来的窗口，否则它会一直露在外面。指针到达边缘才启动，离开就结束进程。关屏、开屏、键盘布局和粘贴需要在 scrcpy 窗口里按 Alt+O、Alt+Shift+O、Alt+K 和 Alt+V。合成器也可能不理会窗口位置。
+
+原生 Wayland（包括 GNOME）不能把普通顶层窗口放到屏幕边缘，所以这里不创建 HotEdgeBar。服务器已有的输入捕获屏障会包含每条空闲的手机边缘。碰到这条边会释放指针并打开手机。手机同时贴着两块屏幕时，两条边各自生效。在 X11、Windows 和 macOS 上，边缘条平时不可见，指针进入后才显示，离开后再次隐藏。
 
 预热或显示失败只会提示，不会抓住桌面指针。
 
@@ -116,4 +120,4 @@ Wayland 做不到这些。不能预热一个藏起来的窗口，否则它会一
 
 ### 关掉
 
-取消“使用安卓手机屏幕”，或把 `gui/androidPhones` 设为 false。取消注册会去掉一台手机。登记内容在 `internalConfig/phones`，不是 `computer_<name>/disabled`。删掉这一组就会忘掉手机。回退这次改动会去掉整个功能。
+取消“使用安卓手机屏幕”，或把 `gui/androidPhones` 设为 false。取消注册会去掉一台手机。登记内容在 `androidPhones`，不是 `computer_<name>/disabled`。旧的 `internalConfig/phones` 会在下次读取时迁过去。删掉 `androidPhones` 就会忘掉手机。回退这次改动会去掉整个功能。

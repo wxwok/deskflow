@@ -7,6 +7,7 @@
 #include "gui/phone/HotEdgeBar.h"
 
 #include <QEnterEvent>
+#include <QEvent>
 #include <QPainter>
 
 #include <algorithm>
@@ -30,6 +31,8 @@ void HotEdgeBar::place(const QRect &screenRect)
 void HotEdgeBar::enterEvent(QEnterEvent *event)
 {
   QWidget::enterEvent(event);
+  m_revealed = true;
+  update();
   const bool vertical = height() >= width();
   const double span = vertical ? std::max(1, height()) : std::max(1, width());
   const double pos = vertical ? event->position().y() : event->position().x();
@@ -37,8 +40,18 @@ void HotEdgeBar::enterEvent(QEnterEvent *event)
   Q_EMIT entered(m_phoneId, fraction);
 }
 
+void HotEdgeBar::leaveEvent(QEvent *event)
+{
+  QWidget::leaveEvent(event);
+  m_revealed = false;
+  update();
+}
+
 void HotEdgeBar::paintEvent(QPaintEvent *)
 {
+  if (!m_revealed) {
+    return;
+  }
   QPainter painter(this);
   // Steel cyan, not the disabled gray used for a switched-off computer.
   painter.fillRect(rect(), QColor(90, 190, 210, 180));

@@ -86,6 +86,7 @@ MainWindow::MainWindow()
       m_networkMonitor{new NetworkMonitor(this)}
 {
   m_phoneController = new deskflow::phone::PhoneController(m_serverConfig, this);
+  m_phoneController->bindCore(&m_coreProcess);
   ui->setupUi(this);
 
   setWindowIcon(QIcon::fromTheme(kRevFqdnName));
