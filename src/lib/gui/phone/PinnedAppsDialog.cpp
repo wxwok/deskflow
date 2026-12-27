@@ -13,12 +13,16 @@
 
 namespace deskflow::phone {
 
-PinnedAppsDialog::PinnedAppsDialog(const QList<PhoneApp> &available, const QList<PhoneApp> &pinned, QWidget *parent)
+PinnedAppsDialog::PinnedAppsDialog(
+    const QList<PhoneApp> &available, const QList<PhoneApp> &pinned, QWidget *parent, const QString &error
+)
     : QDialog(parent)
 {
   setWindowTitle(tr("Pin phone apps"));
   auto *layout = new QVBoxLayout(this);
-  auto *hint = new QLabel(tr("Pinned apps are saved for this phone only. A click launches that app."), this);
+  auto *hint = new QLabel(
+      error.isEmpty() ? tr("Pinned apps are saved for this phone only. A click launches that app.") : error, this
+  );
   hint->setWordWrap(true);
   layout->addWidget(hint);
   m_list = new QListWidget(this);

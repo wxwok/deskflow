@@ -175,6 +175,10 @@ public:
     inline static const auto Protocol = QStringLiteral("internalConfig/protocol");
     inline static const auto ClipboardSharingSize = QStringLiteral("internalConfig/clipboardSharingSize");
     inline static const auto ConnectedClients = QStringLiteral("internalConfig/connectedClients");
+    //! Magnet size for the monitor layout view, in screen pixels. Absent means 12.
+    inline static const auto SnapScreenPixels = QStringLiteral("internalConfig/snapScreenPixels");
+    //! Font size for the monitor layout page only, in points. Absent means 14.
+    inline static const auto LayoutFontSize = QStringLiteral("internalConfig/layoutFontSize");
   };
 
   // Enums types used in settings
@@ -381,6 +385,7 @@ private:
     , Server::ExternalConfig
     , Server::RelativeMouseMoves
     , Server::XdpClipboardRetried
+    , Gui::AndroidPhones
   };
 
   // When checking the default values this list contains the ones that default to true.
@@ -390,7 +395,6 @@ private:
     , Gui::CloseReminder
     , Gui::LogExpanded
     , Gui::SymbolicTrayIcon
-    , Gui::AndroidPhones
     , Security::TlsEnabled
     , Security::CheckPeers
     , Server::EnableClipboard

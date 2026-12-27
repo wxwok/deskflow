@@ -27,7 +27,7 @@ PairingDialog::PairingDialog(QWidget *parent) : QDialog(parent)
   hint->setWordWrap(true);
   layout->addRow(hint);
   m_host = new QLineEdit(this);
-  m_host->setPlaceholderText(QStringLiteral("192.168.0.10"));
+  m_host->setPlaceholderText(QStringLiteral("192.168.0.10 or fd00::10"));
   m_pairPort = new QSpinBox(this);
   m_pairPort->setRange(1, 65535);
   m_pairPort->setValue(37123);
@@ -35,7 +35,8 @@ PairingDialog::PairingDialog(QWidget *parent) : QDialog(parent)
   m_code->setEchoMode(QLineEdit::Password);
   m_connectPort = new QSpinBox(this);
   m_connectPort->setRange(1, 65535);
-  m_connectPort->setValue(5555);
+  m_connectPort->setValue(37099);
+  m_connectPort->setToolTip(tr("Use the connect port shown on the phone. Wireless debugging does not stay on 5555."));
   layout->addRow(tr("Phone IP"), m_host);
   layout->addRow(tr("Pairing port"), m_pairPort);
   layout->addRow(tr("Pairing code"), m_code);

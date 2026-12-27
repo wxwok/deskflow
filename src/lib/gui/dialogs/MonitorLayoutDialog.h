@@ -11,8 +11,9 @@
 #include <QDialog>
 
 class MonitorLayoutWidget;
+class QCloseEvent;
 
-//! Monitor layout by itself, opened from the tray without the rest of the server dialog.
+//! Monitor layout by itself, opened from the tray or the View menu.
 class MonitorLayoutDialog : public QDialog
 {
   Q_OBJECT
@@ -25,6 +26,20 @@ public:
     return m_layout;
   }
 
+  void applyReportedGeometry(const QString &computer, const QString &monitors);
+  void refreshMonitorDiscovery();
+
+Q_SIGNALS:
+  //! The layout was written with the same save the Configure Server layout page uses.
+  void layoutSaved();
+
+protected:
+  void closeEvent(QCloseEvent *event) override;
+  void changeEvent(QEvent *event) override;
+
 private:
+  void persistLayout();
+
+  ServerConfig &m_config;
   MonitorLayoutWidget *m_layout = nullptr;
 };

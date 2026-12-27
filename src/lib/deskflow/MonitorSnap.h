@@ -7,10 +7,32 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
 namespace deskflow {
+
+//! Default magnet size, in screen pixels of the arrangement view (not desktop pixels).
+inline constexpr int kDefaultSnapScreenPixels = 12;
+
+//! Desktop-pixel snap distance for a view scale.
+/*!
+\p screenPixels is the configured magnet size in screen pixels: the pixels
+of the layout window, not the shared desktop. The arrangement view scales
+every monitor to fit the window, so the same on-screen distance covers
+\c screenPixels/scale desktop pixels and grows when the view is zoomed out.
+A positive setting snaps at least 1 desktop pixel. Zero does not pull.
+*/
+inline int snapThresholdForScale(int screenPixels, double scale)
+{
+  if (screenPixels <= 0) {
+    return 0;
+  }
+  const double safeScale = scale > 0.0001 ? scale : 0.0001;
+  const auto desktop = static_cast<int>(std::lround(static_cast<double>(screenPixels) / safeScale));
+  return (std::max)(1, desktop);
+}
 
 //! One monitor rectangle in shared-desktop pixels. The rectangle is half-open.
 struct SnapRect

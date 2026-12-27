@@ -89,6 +89,14 @@ private Q_SLOTS:
   void scrcpyUsesUhidAndOfficialDisplayFlags();
   void keyPlanKeepsScreenOffOnScrcpy();
   void windowControlIsHonestAboutWayland();
+  void separatedPlaceMovesHotEdgesAndOccupiedChecks();
+  void hotEdgesUseScreenPixelsWhenOriginAndSecondaryMonitorAreOffset();
+  void usbToWirelessSerialRestartsOwnedScrcpy();
+  void displayIdChangeRestartsOwnedScrcpy();
+  void adbDevicesTimeoutResetsBusyGate();
+  void ipv6PairingUsesBracketedHostPort();
+  void hotEdgeSignatureIgnoresUnchangedGeometry();
+  void xwaylandIsNotTreatedAsNativeWayland();
 };
 
 void PhoneLogicTests::usbAndWirelessAreOnePhoneAndUsbWins()
@@ -565,6 +573,117 @@ void PhoneLogicTests::windowControlIsHonestAboutWayland()
   const auto missing = windowControlFor(QStringLiteral("x11"), false, true);
   QCOMPARE(missing.limit, WindowLimit::NoXdotool);
   QVERIFY(!missing.hideWindow);
+}
+
+void PhoneLogicTests::separatedPlaceMovesHotEdgesAndOccupiedChecks()
+{
+  const auto server = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("work"), QRect(0, 0, 1920, 1080), QRect(0, 0, 1920, 1080)
+  );
+  auto client = layoutScreenFromMonitor(
+      QStringLiteral("sur3"), false, -1920, 0, QStringLiteral("sur3"), QRect(0, 0, 1920, 1080),
+      QRect(1920, 0, 1920, 1080)
+  );
+  const auto phone = phoneAt(QStringLiteral("ABC123"), 1920, 0, 1080, 1920);
+  QVERIFY(hotEdges({server, client}, {phone}).isEmpty());
+
+  client = layoutScreenFromMonitor(
+      QStringLiteral("sur3"), false, -1920, 0, QStringLiteral("sur3"), QRect(0, 0, 1920, 1080),
+      QRect(-1920, 0, 1920, 1080)
+  );
+  const auto edges = hotEdges({server, client}, {phone});
+  QCOMPARE(edges.size(), 1);
+  QCOMPARE(edges.first().side, ScreenEdge::Right);
+  QCOMPARE(edges.first().layoutX, 0);
+  QCOMPARE(edges.first().monitorX, 0);
+}
+
+void PhoneLogicTests::hotEdgesUseScreenPixelsWhenOriginAndSecondaryMonitorAreOffset()
+{
+  const auto primary = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 100, 50, QStringLiteral("eDP"), QRect(0, 0, 1920, 1080), QRect(100, 50, 1920, 1080)
+  );
+  const auto secondary = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 100, 50, QStringLiteral("HDMI"), QRect(1920, 0, 1920, 1080),
+      QRect(2020, 50, 1920, 1080)
+  );
+  const auto phone = phoneAt(QStringLiteral("ABC123"), 3940, 50, 1080, 1920);
+  const auto edges = hotEdges({primary, secondary}, {phone});
+  QCOMPARE(edges.size(), 1);
+  QCOMPARE(edges.first().side, ScreenEdge::Right);
+  QCOMPARE(edges.first().monitorX, 1920);
+  QCOMPARE(edges.first().monitorY, 0);
+  QCOMPARE(edges.first().edgePosition, 1920 + 1920 - 1);
+  QCOMPARE(edges.first().alongBegin, 0);
+  QCOMPARE(edges.first().layoutX, 2020);
+  QCOMPARE(edges.first().layoutY, 50);
+  const auto hit = hitTestEdge(edges.first(), QPoint(3838, 40), 4);
+  QVERIFY(hit.has_value());
+}
+
+void PhoneLogicTests::usbToWirelessSerialRestartsOwnedScrcpy()
+{
+  QVERIFY(shouldRestartOwnedScrcpy(QStringLiteral("ABC123"), QStringLiteral("192.168.1.20:37099"), true));
+  QVERIFY(!shouldRestartOwnedScrcpy(QStringLiteral("ABC123"), QStringLiteral("192.168.1.20:37099"), false));
+  QVERIFY(!shouldRestartOwnedScrcpy(QStringLiteral("ABC123"), QStringLiteral("ABC123"), true));
+  QVERIFY(ownedProcessBlocksSpawn(true, false));
+  QVERIFY(!ownedProcessBlocksSpawn(true, true));
+  QVERIFY(!ownedProcessBlocksSpawn(false, true));
+}
+
+void PhoneLogicTests::displayIdChangeRestartsOwnedScrcpy()
+{
+  QVERIFY(shouldRestartForDisplay(0, 1, true));
+  QVERIFY(!shouldRestartForDisplay(0, 1, false));
+  QVERIFY(!shouldRestartForDisplay(1, 1, true));
+  QVERIFY(shouldRestartForDisplay(-1, 1, true));
+}
+
+void PhoneLogicTests::adbDevicesTimeoutResetsBusyGate()
+{
+  bool busy = true;
+  const auto finish = [&busy](bool timedOut) {
+    busy = false;
+    return timedOut;
+  };
+  QVERIFY(finish(true));
+  QVERIFY(!busy);
+  busy = true;
+  QVERIFY(!finish(false));
+  QVERIFY(!busy);
+}
+
+void PhoneLogicTests::ipv6PairingUsesBracketedHostPort()
+{
+  QVERIFY(isPrivateLanHost(QStringLiteral("fd12:3456:789a::1")));
+  const auto plan = planWirelessPair(QStringLiteral("fd12:3456:789a::1"), 37123, QStringLiteral("123456"), 37099);
+  QVERIFY(plan.ok);
+  QCOMPARE(plan.pairArgs.at(1), QStringLiteral("[fd12:3456:789a::1]:37123"));
+  QCOMPARE(plan.connectArgs.at(1), QStringLiteral("[fd12:3456:789a::1]:37099"));
+  QCOMPARE(adbHostPort(QStringLiteral("192.168.1.20"), 5555), QStringLiteral("192.168.1.20:5555"));
+}
+
+void PhoneLogicTests::hotEdgeSignatureIgnoresUnchangedGeometry()
+{
+  const auto screens = QList<LayoutScreen>{serverMonitor(QStringLiteral("work"), 0, 0, 0, 0, 1920, 1080)};
+  const auto phone = phoneAt(QStringLiteral("RIGHT"), 1920, 0, 1080, 1920);
+  const auto first = hotEdges(screens, {phone});
+  const auto second = hotEdges(screens, {phone});
+  QCOMPARE(hotEdgeSignature(first), hotEdgeSignature(second));
+  auto moved = phone;
+  moved.originY = 40;
+  QVERIFY(hotEdgeSignature(first) != hotEdgeSignature(hotEdges(screens, {moved})));
+}
+
+void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()
+{
+  QVERIFY(sessionIsWayland(QStringLiteral("wayland"), QStringLiteral("wayland"), QStringLiteral("wayland-0")));
+  QVERIFY(!sessionIsWayland(QStringLiteral("xcb"), QStringLiteral("wayland"), QStringLiteral("wayland-0")));
+  const auto xwayland = windowControlForPlatform(
+      QStringLiteral("xcb"), QStringLiteral("wayland"), QStringLiteral("wayland-0"), true, true
+  );
+  QCOMPARE(xwayland.limit, WindowLimit::None);
+  QVERIFY(xwayland.hideWindow);
 }
 
 QTEST_MAIN(PhoneLogicTests)

@@ -17,6 +17,7 @@
 #include "dialogs/ClientConfigDialog.h"
 #include "dialogs/FingerprintDialog.h"
 #include "dialogs/HelpDialog.h"
+#include "dialogs/MonitorLayoutDialog.h"
 #include "dialogs/ServerConfigDialog.h"
 #include "dialogs/SettingsDialog.h"
 #include "gui/phone/PhoneController.h"
@@ -82,9 +83,9 @@ MainWindow::MainWindow()
       m_actionStopCore{new QAction(this)},
       m_actionShowHelp{new QAction(this)},
       m_actionMonitorLayout{new QAction(this)},
-      m_phoneController{new deskflow::phone::PhoneController(m_serverConfig, this)},
       m_networkMonitor{new NetworkMonitor(this)}
 {
+  m_phoneController = new deskflow::phone::PhoneController(m_serverConfig, this);
   ui->setupUi(this);
 
   setWindowIcon(QIcon::fromTheme(kRevFqdnName));
@@ -274,7 +275,7 @@ void MainWindow::connectSlots()
   connect(m_actionRestartCore, &QAction::triggered, this, &MainWindow::resetCore);
   connect(m_actionStopCore, &QAction::triggered, this, &MainWindow::stopCore);
   connect(m_actionShowHelp, &QAction::triggered, this, &MainWindow::showHelpViewer);
-  connect(m_actionMonitorLayout, &QAction::triggered, this, [this]() { m_phoneController->openMonitorLayout(this); });
+  connect(m_actionMonitorLayout, &QAction::triggered, this, &MainWindow::showMonitorLayout);
 
   // Mac os tray will only show a menu
   if (!deskflow::platform::isMac())
@@ -1080,7 +1081,7 @@ void MainWindow::updateText()
   m_actionAbout->setText(tr("About %1...").arg(kAppName));
 
   m_actionShowHelp->setText(tr("View &Help"));
-  m_actionMonitorLayout->setText(tr("Monitor &layout"));
+  m_actionMonitorLayout->setText(tr("Monitor layout"));
 
   //: start / restart core shortcut
   m_actionStartCore->setShortcut(QKeySequence(tr("Ctrl+S")));
@@ -1108,6 +1109,37 @@ void MainWindow::showConfigureServer(const QString &message)
   if ((dialog.exec() == QDialog::Accepted) && m_coreProcess.isStarted()) {
     m_coreProcess.restart();
   }
+}
+
+void MainWindow::showMonitorLayout()
+{
+  if (m_monitorLayoutDialog == nullptr) {
+    m_monitorLayoutDialog = new MonitorLayoutDialog(m_serverConfig, this);
+    m_monitorLayoutDialog->setAttribute(Qt::WA_DeleteOnClose);
+    m_phoneController->bind(m_monitorLayoutDialog->layoutWidget());
+    connect(m_monitorLayoutDialog, &QObject::destroyed, this, [this]() { m_monitorLayoutDialog = nullptr; });
+    connect(
+        &m_coreProcess, &CoreProcess::monitorGeometryChanged, m_monitorLayoutDialog,
+        &MonitorLayoutDialog::applyReportedGeometry
+    );
+    connect(
+        &m_coreProcess, &CoreProcess::connectedClientsChanged, m_monitorLayoutDialog,
+        &MonitorLayoutDialog::refreshMonitorDiscovery
+    );
+    connect(m_monitorLayoutDialog, &MonitorLayoutDialog::layoutSaved, this, [this]() { m_monitorLayoutSaved = true; });
+    connect(m_monitorLayoutDialog, &QDialog::finished, this, [this]() {
+      if (m_monitorLayoutSaved) {
+        Settings::save();
+        if (m_coreProcess.isStarted()) {
+          m_coreProcess.restart();
+        }
+      }
+      m_monitorLayoutSaved = false;
+    });
+  }
+  m_monitorLayoutDialog->show();
+  m_monitorLayoutDialog->raise();
+  m_monitorLayoutDialog->activateWindow();
 }
 
 void MainWindow::showConfigureClient()

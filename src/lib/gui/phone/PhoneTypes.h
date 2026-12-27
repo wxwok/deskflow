@@ -135,6 +135,8 @@ struct PhoneRecord
   QString id;
   QString label;
   QString model;
+  //! Last wireless adb endpoint, used when `getprop ro.serialno` cannot be read.
+  QString wirelessEndpoint;
   bool placed = false;
   int originX = 0;
   int originY = 0;
@@ -177,7 +179,12 @@ struct LayoutScreen
   bool server = false;
   int originX = 0;
   int originY = 0;
+  //! Operating-system monitor rectangle, used to dock the scrcpy window.
   QRect local;
+  //! Shared-desktop rectangle from layoutMonitorRect(), including separated places.
+  int layoutX = 0;
+  int layoutY = 0;
+  bool hasLayout = false;
 };
 
 struct HotEdge
@@ -185,7 +192,7 @@ struct HotEdge
   QString phoneId;
   QString monitorName;
   ScreenEdge side = ScreenEdge::Left;
-  //! Overlap of the phone and this monitor edge, in the monitor's local pixels.
+  //! Overlap of the phone and this monitor edge, in this computer's screen pixels.
   int alongBegin = 0;
   int alongEnd = 0;
   int edgePosition = 0;
@@ -195,6 +202,8 @@ struct HotEdge
   int monitorHeight = 0;
   int serverOriginX = 0;
   int serverOriginY = 0;
+  int layoutX = 0;
+  int layoutY = 0;
   int phoneOriginX = 0;
   int phoneOriginY = 0;
   int phoneWidth = 0;
@@ -344,6 +353,8 @@ struct WaylandPointer
   bool onSensor = false;
   bool drag = false;
   bool bezelHot = false;
+  //! True after the pointer has been seen on our chrome and then on none of it.
+  bool lostChrome = false;
 };
 
 struct WaylandInside
@@ -415,6 +426,7 @@ QList<ResolvedDevice>
 resolveDevices(const QString &adbDevicesText, const QHash<QString, QString> &serialByEndpoint = {});
 LinkDecision decideLink(bool usbReady, bool wirelessReady);
 bool isPrivateLanHost(const QString &host);
+QString adbHostPort(const QString &host, int port);
 PairPlan planWirelessPair(const QString &host, int pairPort, const QString &code, int connectPort);
 
 QList<PhoneDisplay> parseListDisplays(const QString &text);
@@ -425,7 +437,13 @@ int parseBatteryPercent(const QString &dumpsys);
 QList<PhoneApp> parseLauncherPackages(const QString &text);
 
 PlacedOrigin placeBelowExisting(const QList<QRect> &existing, int width, int height, int gap = 240);
+QRect layoutScreenRect(const LayoutScreen &screen);
+LayoutScreen layoutScreenFromMonitor(
+    const QString &computer, bool server, int originX, int originY, const QString &monitorName, const QRect &osLocal,
+    const QRect &layoutRect
+);
 QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLayoutItem> &phones);
+QString hotEdgeSignature(const QList<HotEdge> &edges);
 std::optional<EdgeHit> hitTestEdge(const HotEdge &edge, const QPoint &localPointer, int zone);
 double alongFraction(const HotEdge &edge, const QPoint &localPointer);
 
@@ -445,6 +463,8 @@ WaylandInside waylandPointerInside(const WaylandPointer &pointer);
 bool isPlainText(const QString &text);
 ClipPlan planClipboard(ClipboardIntent intent, const QString &text, bool canFocusAndPaste);
 AdbCommand readClipboardCommand(const QString &serial);
+constexpr int kMaxClipboardChars = 32768;
+bool clipboardTextFits(const QString &text);
 AdbCommand writeClipboardCommand(const QString &serial, const QString &text);
 LaunchPlan planAppLaunch(const QString &serial, const QString &packageName, bool windowHidden);
 AdbCommand pushFileCommand(const QString &serial, const QString &localPath);
@@ -455,7 +475,15 @@ KeyPlan planKey(PhoneKey key, bool canInject, const QString &serial);
 ExecutableChoice chooseExecutable(
     const QString &configured, bool configuredUsable, const QString &pathHit, const QStringList &wellKnown
 );
+bool sessionIsWayland(const QString &platformName, const QString &sessionType, const QString &waylandDisplay);
 WindowControl windowControlFor(const QString &sessionType, bool xdotoolFound, bool unixLike);
+WindowControl windowControlForPlatform(
+    const QString &platformName, const QString &sessionType, const QString &waylandDisplay, bool xdotoolFound,
+    bool unixLike
+);
+bool shouldRestartOwnedScrcpy(const QString &runningSerial, const QString &nextSerial, bool spawnedByUs);
+bool shouldRestartForDisplay(int runningDisplayId, int nextDisplayId, bool spawnedByUs);
+bool ownedProcessBlocksSpawn(bool processAlive, bool stopping);
 QList<RunningScrcpy> parseScrcpyProcessList(const QString &text);
 bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial);
 QList<SinkInput> parsePactlSinkInputs(const QString &text);

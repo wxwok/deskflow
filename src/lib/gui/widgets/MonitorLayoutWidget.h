@@ -70,6 +70,18 @@ public:
   //! Hover card for a stacked computer. Invalid unless that stack is fanned open.
   QRect stackFanCard(const QString &name) const;
 
+  //! Lock icon on one monitor of a client that can be grouped or separated. Invalid when that client has no icon.
+  QRect lockIconRect(const QString &computer, int monitorIndex) const;
+
+  //! Hover text for that client's lock icon. Empty when the client has no icon.
+  QString lockIconToolTip(const QString &computer) const;
+
+  //! Point size used by the Monitor layout page. Other pages are unchanged.
+  int layoutFontPointSize() const
+  {
+    return m_fontSize;
+  }
+
 Q_SIGNALS:
   void layoutChanged();
   //! The internal monitor layout was committed to the general config and the caller's ServerConfig.
@@ -80,11 +92,13 @@ Q_SIGNALS:
 protected:
   void paintEvent(QPaintEvent *event) override;
   void mousePressEvent(QMouseEvent *event) override;
+  void mouseDoubleClickEvent(QMouseEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
   void leaveEvent(QEvent *event) override;
   bool eventFilter(QObject *watched, QEvent *event) override;
+  bool event(QEvent *event) override;
 
 private:
   struct Transform
@@ -99,6 +113,13 @@ private:
   int computerAt(const QPointF &widgetPoint, bool includeServer) const;
   int snapThreshold(const Transform &transform) const;
   void moveComputer(int index, int originX, int originY, bool enableSnap);
+  void moveMonitor(int computerIndex, int monitorIndex, int placeX, int placeY, bool enableSnap);
+  int monitorIndexAt(int computerIndex, const QPointF &widgetPoint) const;
+  bool showsLockIcon(int computerIndex) const;
+  QRect paintedMonitorRect(int computerIndex, int monitorIndex) const;
+  int lockIconComputerAt(const QPointF &widgetPoint) const;
+  void toggleSeparate(int computerIndex);
+  void applyLayoutFont();
   void syncOriginFields();
   void nudge(int dx, int dy, bool enableSnap);
   void store();
@@ -135,7 +156,7 @@ private:
   QPointF mapLayout(const Transform &transform, int32_t x, int32_t y) const;
   QRect paintRect(const Transform &transform, const QRect &layoutRect) const;
   int phoneAt(const QPointF &widgetPoint) const;
-  void moveSelectedPhone(int originX, int originY);
+  void moveSelectedPhone(int originX, int originY, bool enableSnap);
   void paintPhones(QPainter *painter, const Transform &transform) const;
 
   ServerConfig &m_config;
@@ -146,6 +167,10 @@ private:
   QString m_serverName;
   QWidget *m_controls = nullptr;
   QCheckBox *m_enabled = nullptr;
+  QSpinBox *m_snap = nullptr;
+  QSpinBox *m_fontSizeBox = nullptr;
+  int m_snapPixels = deskflow::kDefaultSnapScreenPixels;
+  int m_fontSize = 14;
   QLabel *m_hint = nullptr;
   QLabel *m_discoveryLabel = nullptr;
   QLabel *m_status = nullptr;
@@ -171,7 +196,9 @@ private:
   QSpinBox *m_originX = nullptr;
   QSpinBox *m_originY = nullptr;
   int m_dragIndex = -1;
+  int m_dragMonitor = -1;
   int m_selected = -1;
+  int m_selectedMonitor = -1;
   QList<deskflow::phone::PhoneLayoutItem> m_phones;
   QString m_selectedPhone;
   int m_phoneDrag = -1;

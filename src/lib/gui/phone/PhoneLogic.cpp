@@ -8,6 +8,7 @@
 
 #include <QHostAddress>
 #include <QRegularExpression>
+#include <QStringList>
 
 #include <algorithm>
 #include <cmath>
@@ -44,16 +45,35 @@ QString embeddedAdbSerial(const QString &serial)
 
 bool isIpEndpoint(const QString &serial)
 {
-  const auto colon = serial.lastIndexOf(QLatin1Char(':'));
-  if (colon <= 0 || colon == serial.size() - 1) {
+  QString host = serial;
+  int port = -1;
+  if (serial.startsWith(QLatin1Char('['))) {
+    const auto close = serial.indexOf(QLatin1Char(']'));
+    if (close < 2 || close + 1 >= serial.size() || serial.at(close + 1) != QLatin1Char(':')) {
+      return false;
+    }
+    host = serial.mid(1, close - 1);
+    bool portOk = false;
+    port = serial.mid(close + 2).toInt(&portOk);
+    if (!portOk) {
+      return false;
+    }
+  } else {
+    const auto colon = serial.lastIndexOf(QLatin1Char(':'));
+    if (colon <= 0 || colon == serial.size() - 1) {
+      return false;
+    }
+    host = serial.left(colon);
+    bool portOk = false;
+    port = serial.mid(colon + 1).toInt(&portOk);
+    if (!portOk) {
+      return false;
+    }
+  }
+  if (port < 1 || port > 65535) {
     return false;
   }
-  bool portOk = false;
-  const int port = serial.mid(colon + 1).toInt(&portOk);
-  if (!portOk || port < 1 || port > 65535) {
-    return false;
-  }
-  return !QHostAddress(serial.left(colon)).isNull();
+  return !QHostAddress(host).isNull();
 }
 
 QString groupId(const AdbDeviceLine &line, const QHash<QString, QString> &serialByEndpoint)
@@ -69,9 +89,7 @@ QString groupId(const AdbDeviceLine &line, const QHash<QString, QString> &serial
 
 QRect layoutRect(const LayoutScreen &screen)
 {
-  return {
-      screen.originX + screen.local.x(), screen.originY + screen.local.y(), screen.local.width(), screen.local.height()
-  };
+  return layoutScreenRect(screen);
 }
 
 struct Range
@@ -289,6 +307,16 @@ bool isPrivateLanHost(const QString &host)
   return false;
 }
 
+QString adbHostPort(const QString &host, int port)
+{
+  const auto trimmed = host.trimmed();
+  const QHostAddress address(trimmed);
+  if (address.protocol() == QAbstractSocket::IPv6Protocol) {
+    return QStringLiteral("[%1]:%2").arg(trimmed).arg(port);
+  }
+  return QStringLiteral("%1:%2").arg(trimmed).arg(port);
+}
+
 PairPlan planWirelessPair(const QString &host, int pairPort, const QString &code, int connectPort)
 {
   PairPlan plan;
@@ -307,8 +335,8 @@ PairPlan planWirelessPair(const QString &host, int pairPort, const QString &code
     return plan;
   }
   plan.ok = true;
-  plan.pairArgs = {QStringLiteral("pair"), QStringLiteral("%1:%2").arg(trimmedHost).arg(pairPort), trimmedCode};
-  plan.connectArgs = {QStringLiteral("connect"), QStringLiteral("%1:%2").arg(trimmedHost).arg(connectPort)};
+  plan.pairArgs = {QStringLiteral("pair"), adbHostPort(trimmedHost, pairPort), trimmedCode};
+  plan.connectArgs = {QStringLiteral("connect"), adbHostPort(trimmedHost, connectPort)};
   return plan;
 }
 
@@ -471,6 +499,34 @@ PlacedOrigin placeBelowExisting(const QList<QRect> &existing, int width, int hei
   return origin;
 }
 
+QRect layoutScreenRect(const LayoutScreen &screen)
+{
+  if (screen.hasLayout) {
+    return {screen.layoutX, screen.layoutY, screen.local.width(), screen.local.height()};
+  }
+  return {
+      screen.originX + screen.local.x(), screen.originY + screen.local.y(), screen.local.width(), screen.local.height()
+  };
+}
+
+LayoutScreen layoutScreenFromMonitor(
+    const QString &computer, bool server, int originX, int originY, const QString &monitorName, const QRect &osLocal,
+    const QRect &layoutRect
+)
+{
+  LayoutScreen screen;
+  screen.computer = computer;
+  screen.monitorName = monitorName;
+  screen.server = server;
+  screen.originX = originX;
+  screen.originY = originY;
+  screen.local = osLocal;
+  screen.layoutX = layoutRect.x();
+  screen.layoutY = layoutRect.y();
+  screen.hasLayout = true;
+  return screen;
+}
+
 QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLayoutItem> &phones)
 {
   QList<HotEdge> edges;
@@ -521,6 +577,8 @@ QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLay
         edge.side = side;
         edge.serverOriginX = screen.originX;
         edge.serverOriginY = screen.originY;
+        edge.layoutX = server.x();
+        edge.layoutY = server.y();
         edge.monitorX = screen.local.x();
         edge.monitorY = screen.local.y();
         edge.monitorWidth = screen.local.width();
@@ -530,12 +588,12 @@ QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLay
         edge.phoneWidth = phone.width;
         edge.phoneHeight = phone.height;
         if (side == ScreenEdge::Left || side == ScreenEdge::Right) {
-          edge.alongBegin = best->begin - screen.originY;
-          edge.alongEnd = best->end - screen.originY;
+          edge.alongBegin = screen.local.y() + (best->begin - server.y());
+          edge.alongEnd = screen.local.y() + (best->end - server.y());
           edge.edgePosition = side == ScreenEdge::Left ? screen.local.x() : screen.local.x() + screen.local.width() - 1;
         } else {
-          edge.alongBegin = best->begin - screen.originX;
-          edge.alongEnd = best->end - screen.originX;
+          edge.alongBegin = screen.local.x() + (best->begin - server.x());
+          edge.alongEnd = screen.local.x() + (best->end - server.x());
           edge.edgePosition = side == ScreenEdge::Top ? screen.local.y() : screen.local.y() + screen.local.height() - 1;
         }
         edges.append(edge);
@@ -545,14 +603,32 @@ QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLay
   return edges;
 }
 
+QString hotEdgeSignature(const QList<HotEdge> &edges)
+{
+  QStringList parts;
+  for (const auto &edge : edges) {
+    parts.append(QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9")
+                     .arg(edge.phoneId, edge.monitorName)
+                     .arg(static_cast<int>(edge.side))
+                     .arg(edge.alongBegin)
+                     .arg(edge.alongEnd)
+                     .arg(edge.edgePosition)
+                     .arg(edge.monitorX)
+                     .arg(edge.monitorY)
+                     .arg(edge.monitorWidth));
+  }
+  parts.sort();
+  return parts.join(QLatin1Char(';'));
+}
+
 double alongFraction(const HotEdge &edge, const QPoint &localPointer)
 {
   double raw = 0.0;
   if (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right) {
-    const int layoutY = edge.serverOriginY + localPointer.y();
+    const int layoutY = edge.layoutY + (localPointer.y() - edge.monitorY);
     raw = edge.phoneHeight < 1 ? 0.0 : (layoutY - edge.phoneOriginY) / static_cast<double>(edge.phoneHeight);
   } else {
-    const int layoutX = edge.serverOriginX + localPointer.x();
+    const int layoutX = edge.layoutX + (localPointer.x() - edge.monitorX);
     raw = edge.phoneWidth < 1 ? 0.0 : (layoutX - edge.phoneOriginX) / static_cast<double>(edge.phoneWidth);
   }
   return std::clamp(raw, 0.0, 1.0);
@@ -806,6 +882,16 @@ WaylandInside waylandPointerInside(const WaylandPointer &pointer)
     result.bezelHot = false;
     return result;
   }
+  // Leaving the picture onto the desktop can miss the inner sensor. Once our
+  // chrome has been seen and then lost, treat that as leaving.
+  if (pointer.lostChrome && (pointer.bezelHot || pointer.onEdge)) {
+    result.inside = false;
+    return result;
+  }
+  if (pointer.lostChrome && !pointer.bezelHot) {
+    result.inside = false;
+    return result;
+  }
   // The pointer is over the scrcpy window, which this process cannot see.
   result.inside = true;
   return result;
@@ -856,8 +942,16 @@ AdbCommand readClipboardCommand(const QString &serial)
   };
 }
 
+bool clipboardTextFits(const QString &text)
+{
+  return text.size() <= kMaxClipboardChars;
+}
+
 AdbCommand writeClipboardCommand(const QString &serial, const QString &text)
 {
+  if (!clipboardTextFits(text)) {
+    return {};
+  }
   return AdbCommand{
       {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("cmd"), QStringLiteral("clipboard"),
        QStringLiteral("set-text"), shellSingleQuote(text)}
@@ -1019,14 +1113,37 @@ chooseExecutable(const QString &configured, bool configuredUsable, const QString
   return {};
 }
 
+bool sessionIsWayland(const QString &platformName, const QString &sessionType, const QString &waylandDisplay)
+{
+  const auto platform = platformName.trimmed().toLower();
+  if (platform.startsWith(QLatin1String("wayland"))) {
+    return true;
+  }
+  if (platform == QLatin1String("xcb") || platform.startsWith(QLatin1String("xcb"))) {
+    return false;
+  }
+  if (sessionType.compare(QLatin1String("wayland"), Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+  return sessionType.isEmpty() && !waylandDisplay.isEmpty() && platform.isEmpty();
+}
+
 WindowControl windowControlFor(const QString &sessionType, bool xdotoolFound, bool unixLike)
+{
+  return windowControlForPlatform(QString(), sessionType, QString(), xdotoolFound, unixLike);
+}
+
+WindowControl windowControlForPlatform(
+    const QString &platformName, const QString &sessionType, const QString &waylandDisplay, bool xdotoolFound,
+    bool unixLike
+)
 {
   WindowControl control;
   if (!unixLike) {
     control.limit = WindowLimit::UnsupportedOs;
     return control;
   }
-  if (sessionType.compare(QLatin1String("wayland"), Qt::CaseInsensitive) == 0) {
+  if (sessionIsWayland(platformName, sessionType, waylandDisplay)) {
     control.limit = WindowLimit::Wayland;
     return control;
   }
@@ -1041,6 +1158,21 @@ WindowControl windowControlFor(const QString &sessionType, bool xdotoolFound, bo
   control.injectKeys = true;
   control.limit = WindowLimit::None;
   return control;
+}
+
+bool shouldRestartOwnedScrcpy(const QString &runningSerial, const QString &nextSerial, bool spawnedByUs)
+{
+  return spawnedByUs && !runningSerial.isEmpty() && !nextSerial.isEmpty() && runningSerial != nextSerial;
+}
+
+bool shouldRestartForDisplay(int runningDisplayId, int nextDisplayId, bool spawnedByUs)
+{
+  return spawnedByUs && nextDisplayId >= 0 && runningDisplayId != nextDisplayId;
+}
+
+bool ownedProcessBlocksSpawn(bool processAlive, bool stopping)
+{
+  return processAlive && !stopping;
 }
 
 QList<RunningScrcpy> parseScrcpyProcessList(const QString &text)

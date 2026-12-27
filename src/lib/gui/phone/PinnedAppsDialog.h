@@ -19,7 +19,10 @@ class PinnedAppsDialog : public QDialog
   Q_OBJECT
 
 public:
-  explicit PinnedAppsDialog(const QList<PhoneApp> &available, const QList<PhoneApp> &pinned, QWidget *parent = nullptr);
+  explicit PinnedAppsDialog(
+      const QList<PhoneApp> &available, const QList<PhoneApp> &pinned, QWidget *parent = nullptr,
+      const QString &error = {}
+  );
 
   QList<PhoneApp> selected() const;
 

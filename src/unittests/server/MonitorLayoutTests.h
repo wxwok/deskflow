@@ -16,7 +16,13 @@ private Q_SLOTS:
   void initTestCase();
   void edgeAdjacency();
   void travelMapping();
+  void groupedClientKeepsRelativeAdjacency();
+  void separatedScreensEnterOnDifferentEdges();
+  void separatedModeIsReversible();
+  void legacyLayoutStaysGrouped();
+  void separateModeConfigRoundTrip();
   void configRoundTrip();
+  void snapDistanceFollowsConfiguration();
   void snapAdjacencyAndAlignment();
   void snapAllowsOverlap();
   void switchEdgeSegments();
@@ -27,6 +33,10 @@ private Q_SLOTS:
   void layoutZOrderRoundTrip();
   void disabledComputerIsNotASwitchTarget();
   void unknownOrDisabledSwitchIsSkipped();
+  void switchEdgesMarkInnerEdges();
+  void returnOnOuterEdgeStaysNextToEdge();
+  void returnOnInnerEdgeKeepsHalfMonitorInset();
+  void portalNudgeOnOuterEdgeStaysNextToEdge();
 
 private:
   inline static const QString m_settingsPath = QStringLiteral("tmp/monitor-layout");

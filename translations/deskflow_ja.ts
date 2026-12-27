@@ -579,6 +579,10 @@ Do you want to connect to the server?
         <translation>ヘルプを表示(&amp;H)</translation>
     </message>
     <message>
+        <source>Monitor layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Invalid Computer Name</source>
         <translation type="unfinished"></translation>
     </message>
@@ -743,10 +747,6 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <source>&lt;p&gt;Keyboard layout support requires matching layouts on all computers. The following layouts from the other computer are not installed on this computer:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Please install them to enable support for these layouts.&lt;/p&gt;</source>
         <translation>&lt;p&gt;キーボードレイアウトのサポートには対応するレイアウトが全てのコンピューターに必要です。別のコンピューターで使用されている以下のレイアウトがこのコンピューターにインストールされていません:&lt;/p&gt;&lt;p&gt;&lt;b&gt;%1&lt;/b&gt;&lt;/p&gt;&lt;p&gt;サポートを有効にするには、これらのレイアウトをインストールしてください。&lt;/p&gt;</translation>
     </message>
-    <message>
-        <source>Monitor &amp;layout</source>
-        <translation type="unfinished"></translation>
-    </message>
 </context>
 <context>
     <name>MonitorLayoutDialog</name>
@@ -866,15 +866,55 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Drag a computer so its monitors touch or overlap another computer. Edges within about 12 px snap together and line up; hold Alt or Shift to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
+        <source>Offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snap </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> screen px</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>How close an edge must come before it snaps, measured in screen pixels of this window. The view scales the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale and grows when the layout is zoomed out. Zero does not pull. The default is 12.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top-left of the selected screen on the shared desktop, in desktop pixels.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exact layout origin of the selected computer, in desktop pixels.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font </source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> pt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Font size for this Monitor layout page only, in points. The choice is saved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drag a computer so its monitors touch or overlap another computer. A client with more than one screen shows a lock on each screen: a closed lock keeps those screens in the client&apos;s own arrangement and moves them together; an open lock lets each screen be dragged on its own. The Snap box is the magnet distance in screen pixels of this window, not desktop coordinates. The view scales every screen to fit, so the desktop distance is about that value divided by the view scale. Hold Alt or Shift while dragging to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens are unlocked. Click to lock them back into this client&apos;s own arrangement.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens are locked together. Click to unlock and drag each screen on its own.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>A phone that disconnects is Offline. It is not marked Disabled.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Offline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1599,6 +1639,10 @@ Enabling this setting will disable the server config GUI.</source>
         <source>Enter a private LAN address, both ports, and the pairing code.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Use the connect port shown on the phone. Wireless debugging does not stay on 5555.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>deskflow::phone::PhoneBezel</name>
@@ -1726,15 +1770,7 @@ Enabling this setting will disable the server config GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Wireless pairing failed. Check the LAN address and the code. The code was not saved.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Wireless debugging connected.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Paired, but connecting failed. Check the connect port.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1802,10 +1838,6 @@ Enabling this setting will disable the server config GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The phone clipboard could not be read. scrcpy has no read command; Android cmd clipboard get-text failed.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>That app cannot be launched.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1863,6 +1895,50 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>A phone is offline. Reconnect USB or wireless debugging. It is not marked Disabled.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pairing wireless debugging…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Wireless pairing failed. Check the LAN address and the code. The code was not saved. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Paired, but connecting failed. Check the connect port. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>adb devices timed out. Discovery will try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone app list could not be read. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone returned no launchable third-party apps.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>A file could not be copied to the phone. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That text is too long to send to the phone clipboard.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone clipboard could not be written. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone clipboard could not be read. scrcpy has no read command; Android cmd clipboard get-text failed. %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That app could not be launched. %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

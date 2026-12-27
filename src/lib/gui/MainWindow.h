@@ -31,6 +31,7 @@ class QLocalServer;
 
 class DeskflowApplication;
 class LogDock;
+class MonitorLayoutDialog;
 class StatusBar;
 
 namespace deskflow::phone {
@@ -133,6 +134,7 @@ private:
   void updateComputerName();
   void saveSettings() const;
   void showConfigureServer(const QString &message);
+  void showMonitorLayout();
   void showConfigureClient();
   void restoreWindow();
   void setupControls();
@@ -207,6 +209,8 @@ private:
   QAction *m_actionStopCore = nullptr;
   QAction *m_actionShowHelp = nullptr;
   QAction *m_actionMonitorLayout = nullptr;
+  MonitorLayoutDialog *m_monitorLayoutDialog = nullptr;
+  bool m_monitorLayoutSaved = false;
   deskflow::phone::PhoneController *m_phoneController = nullptr;
 
   // Network monitoring

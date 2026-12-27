@@ -29,6 +29,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
@@ -39,6 +40,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 
 namespace deskflow::phone {
 
@@ -53,52 +56,28 @@ QProcessEnvironment toolEnvironment()
   return environment;
 }
 
-QString runTool(const QString &program, const QStringList &args, int timeoutMs, int *exitCode)
+QString briefOutput(const QString &text)
 {
-  if (exitCode != nullptr) {
-    *exitCode = -1;
+  const auto trimmed = text.trimmed();
+  if (trimmed.size() <= 180) {
+    return trimmed;
   }
-  if (program.isEmpty()) {
-    return {};
-  }
-  QProcess process;
-  process.setProcessEnvironment(toolEnvironment());
-  process.start(program, args);
-  if (!process.waitForStarted(2000) || !process.waitForFinished(timeoutMs)) {
-    process.kill();
-    return {};
-  }
-  if (exitCode != nullptr) {
-    *exitCode = process.exitCode();
-  }
-  auto text = QString::fromUtf8(process.readAllStandardOutput());
-  if (text.trimmed().isEmpty()) {
-    text = QString::fromUtf8(process.readAllStandardError());
-  }
-  return text;
-}
-
-QString sessionType()
-{
-  const auto type = qEnvironmentVariable("XDG_SESSION_TYPE");
-  if (type.isEmpty() && !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty()) {
-    return QStringLiteral("wayland");
-  }
-  return type;
+  return trimmed.left(177) + QStringLiteral("...");
 }
 
 QRect sensorRect(const DockGeometry &dock)
 {
-  constexpr int thick = 10;
+  constexpr int thick = 12;
+  const auto combined = dock.combined.isValid() ? dock.combined : dock.video.united(dock.bezel);
   switch (dock.side) {
   case ScreenEdge::Left:
-    return {dock.bezel.right() + 1, dock.bezel.top(), thick, dock.bezel.height()};
+    return {combined.right() + 1, combined.top() - thick, thick, combined.height() + 2 * thick};
   case ScreenEdge::Right:
-    return {dock.bezel.left() - thick, dock.bezel.top(), thick, dock.bezel.height()};
+    return {combined.left() - thick, combined.top() - thick, thick, combined.height() + 2 * thick};
   case ScreenEdge::Top:
-    return {dock.bezel.left(), dock.bezel.bottom() + 1, dock.bezel.width(), thick};
+    return {combined.left() - thick, combined.bottom() + 1, combined.width() + 2 * thick, thick};
   case ScreenEdge::Bottom:
-    return {dock.bezel.left(), dock.bezel.top() - thick, dock.bezel.width(), thick};
+    return {combined.left() - thick, combined.top() - thick, combined.width() + 2 * thick, thick};
   }
   return {};
 }
@@ -150,11 +129,13 @@ QString resolvedProgram(const QString &configured, const QString &name, const QS
 {
   QStringList usableKnown;
   for (const auto &candidate : wellKnown) {
-    if (QFileInfo(candidate).isExecutable()) {
+    const QFileInfo info(candidate);
+    if (info.isFile() && info.isExecutable()) {
       usableKnown.append(candidate);
     }
   }
-  const bool configuredOk = !configured.trimmed().isEmpty() && QFileInfo(configured.trimmed()).isExecutable();
+  const QFileInfo configuredInfo(configured.trimmed());
+  const bool configuredOk = !configured.trimmed().isEmpty() && configuredInfo.isFile() && configuredInfo.isExecutable();
   const auto choice = chooseExecutable(configured, configuredOk, QStandardPaths::findExecutable(name), usableKnown);
   return choice.path;
 }
@@ -163,8 +144,9 @@ QString resolvedProgram(const QString &configured, const QString &name, const QS
 
 PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObject(parent), m_config(config)
 {
-  m_control = windowControlFor(
-      sessionType(), !QStandardPaths::findExecutable(QStringLiteral("xdotool")).isEmpty(),
+  m_control = windowControlForPlatform(
+      QGuiApplication::platformName(), qEnvironmentVariable("XDG_SESSION_TYPE"),
+      qEnvironmentVariable("WAYLAND_DISPLAY"), !QStandardPaths::findExecutable(QStringLiteral("xdotool")).isEmpty(),
 #if defined(Q_OS_UNIX)
       true
 #else
@@ -177,6 +159,10 @@ PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObjec
   m_leaveTimer = new QTimer(this);
   m_leaveTimer->setInterval(50);
   connect(m_leaveTimer, &QTimer::timeout, this, &PhoneController::watchLeave);
+  m_geometryTimer = new QTimer(this);
+  m_geometryTimer->setInterval(1000);
+  connect(m_geometryTimer, &QTimer::timeout, this, &PhoneController::refreshPhoneGeometry);
+  loadEndpointMap();
   const auto shortcut = Settings::value(Settings::Gui::PhoneClipboardShortcut).toString();
   auto *keys = new QShortcut(QKeySequence(shortcut), parent);
   keys->setContext(Qt::ApplicationShortcut);
@@ -184,6 +170,7 @@ PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObjec
   if (featureEnabled()) {
     m_pollTimer->start();
     m_leaveTimer->start();
+    m_geometryTimer->start();
     poll();
   }
 }
@@ -285,6 +272,7 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
   if (host == nullptr || host->layout() == nullptr || host->layout()->count() > 0) {
     return;
   }
+  host->show();
   auto *layout = qobject_cast<QVBoxLayout *>(host->layout());
   if (layout == nullptr) {
     return;
@@ -313,12 +301,15 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
   connect(enabled, &QCheckBox::toggled, this, [this](bool checked) {
     Settings::setValue(Settings::Gui::AndroidPhones, checked);
     if (checked) {
+      m_pollTimer->setInterval(2000);
       m_pollTimer->start();
       m_leaveTimer->start();
+      m_geometryTimer->start();
       poll();
     } else {
       m_pollTimer->stop();
       m_leaveTimer->stop();
+      m_geometryTimer->stop();
       const auto ids = m_runtimes.keys();
       for (const auto &id : ids) {
         stopOwned(id);
@@ -357,17 +348,22 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
       noteStatus(tr("adb was not found."));
       return;
     }
-    int code = -1;
-    runTool(program, planned.pairArgs, 8000, &code);
-    if (code != 0) {
-      noteStatus(tr("Wireless pairing failed. Check the LAN address and the code. The code was not saved."));
-      return;
-    }
-    runTool(program, planned.connectArgs, 8000, &code);
-    noteStatus(
-        code == 0 ? tr("Wireless debugging connected.") : tr("Paired, but connecting failed. Check the connect port.")
-    );
-    poll();
+    noteStatus(tr("Pairing wireless debugging…"));
+    runToolAsync(program, planned.pairArgs, 8000, [this, program, planned](int code, const QString &output) {
+      if (code != 0) {
+        noteStatus(tr("Wireless pairing failed. Check the LAN address and the code. The code was not saved. %1")
+                       .arg(briefOutput(output)));
+        return;
+      }
+      runToolAsync(program, planned.connectArgs, 8000, [this](int connectCode, const QString &connectOutput) {
+        noteStatus(
+            connectCode == 0
+                ? tr("Wireless debugging connected.")
+                : tr("Paired, but connecting failed. Check the connect port. %1").arg(briefOutput(connectOutput))
+        );
+        poll();
+      });
+    });
   });
 }
 
@@ -384,14 +380,10 @@ QList<LayoutScreen> PhoneController::currentScreens() const
   const auto server = m_config.getServerName();
   for (const auto &computer : layout) {
     for (const auto &monitor : computer.monitors) {
-      LayoutScreen screen;
-      screen.computer = computer.name;
-      screen.monitorName = monitor.name;
-      screen.server = computer.name.compare(server, Qt::CaseInsensitive) == 0;
-      screen.originX = computer.originX;
-      screen.originY = computer.originY;
-      screen.local = QRect(monitor.x, monitor.y, monitor.width, monitor.height);
-      screens.append(screen);
+      screens.append(layoutScreenFromMonitor(
+          computer.name, computer.name.compare(server, Qt::CaseInsensitive) == 0, computer.originX, computer.originY,
+          monitor.name, QRect(monitor.x, monitor.y, monitor.width, monitor.height), layoutMonitorRect(computer, monitor)
+      ));
     }
   }
   return screens;
@@ -401,10 +393,7 @@ QList<QRect> PhoneController::currentRects() const
 {
   QList<QRect> rects;
   for (const auto &screen : currentScreens()) {
-    rects.append(QRect(
-        screen.originX + screen.local.x(), screen.originY + screen.local.y(), screen.local.width(),
-        screen.local.height()
-    ));
+    rects.append(layoutScreenRect(screen));
   }
   return rects;
 }
@@ -466,6 +455,73 @@ QString PhoneController::limitationText() const
   return {};
 }
 
+void PhoneController::runToolAsync(
+    const QString &program, const QStringList &args, int timeoutMs,
+    const std::function<void(int exitCode, const QString &output)> &done
+)
+{
+  if (program.isEmpty()) {
+    done(-1, {});
+    return;
+  }
+  auto *process = new QProcess(this);
+  process->setProcessEnvironment(toolEnvironment());
+  auto *watchdog = new QTimer(process);
+  watchdog->setSingleShot(true);
+  connect(watchdog, &QTimer::timeout, process, [process]() {
+    if (process->state() != QProcess::NotRunning) {
+      process->kill();
+    }
+  });
+  connect(process, &QProcess::finished, this, [process, done](int exitCode, QProcess::ExitStatus) {
+    if (process->property("handled").toBool()) {
+      return;
+    }
+    process->setProperty("handled", true);
+    auto text = QString::fromUtf8(process->readAllStandardOutput());
+    if (text.trimmed().isEmpty()) {
+      text = QString::fromUtf8(process->readAllStandardError());
+    }
+    process->deleteLater();
+    done(exitCode, text);
+  });
+  connect(process, &QProcess::errorOccurred, this, [process, done](QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart || process->property("handled").toBool()) {
+      return;
+    }
+    process->setProperty("handled", true);
+    process->deleteLater();
+    done(-1, QStringLiteral("failed to start"));
+  });
+  process->start(program, args);
+  watchdog->start(std::max(200, timeoutMs));
+}
+
+void PhoneController::loadEndpointMap()
+{
+  PhoneStore store(Settings::store());
+  for (const auto &record : store.phones()) {
+    if (!record.wirelessEndpoint.isEmpty()) {
+      m_serialByEndpoint.insert(record.wirelessEndpoint, record.id);
+    }
+  }
+}
+
+void PhoneController::saveEndpoint(const QString &endpoint, const QString &id)
+{
+  if (endpoint.isEmpty() || id.isEmpty()) {
+    return;
+  }
+  m_serialByEndpoint.insert(endpoint, id);
+  PhoneStore store(Settings::store());
+  auto record = store.phone(id);
+  if (!record.has_value()) {
+    return;
+  }
+  record->wirelessEndpoint = endpoint;
+  store.save(*record);
+}
+
 void PhoneController::poll()
 {
   if (!featureEnabled() || m_busy) {
@@ -473,52 +529,101 @@ void PhoneController::poll()
   }
   const auto program = adbProgram();
   if (program.isEmpty()) {
-    noteStatus(tr("adb was not found. Set its path in Monitor layout, or install adb on PATH."));
+    if (!m_adbMissingNoted) {
+      noteStatus(tr("adb was not found. Set its path in Monitor layout, or install adb on PATH."));
+      m_adbMissingNoted = true;
+    }
+    m_pollTimer->setInterval(15000);
     return;
   }
+  m_adbMissingNoted = false;
+  m_pollTimer->setInterval(2000);
   m_busy = true;
   auto *process = new QProcess(this);
+  m_pollProcess = process;
   process->setProcessEnvironment(toolEnvironment());
   connect(process, &QProcess::finished, this, [this, process](int, QProcess::ExitStatus) {
-    if (process->property("handled").toBool()) {
-      return;
-    }
-    process->setProperty("handled", true);
-    const auto text = QString::fromUtf8(process->readAllStandardOutput());
-    process->deleteLater();
-    m_busy = false;
-    acceptDevices(text);
+    finishPoll(process, false);
   });
   connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-    if (error != QProcess::FailedToStart || process->property("handled").toBool()) {
+    if (error != QProcess::FailedToStart) {
       return;
     }
-    process->setProperty("handled", true);
-    process->deleteLater();
-    m_busy = false;
+    finishPoll(process, false);
     noteStatus(tr("adb could not be started."));
   });
+  QTimer::singleShot(4000, process, [this, process]() {
+    if (m_pollProcess == process && process->state() != QProcess::NotRunning) {
+      process->kill();
+      finishPoll(process, true);
+    }
+  });
   process->start(program, {QStringLiteral("devices"), QStringLiteral("-l")});
+}
+
+void PhoneController::finishPoll(QProcess *process, bool timedOut)
+{
+  if (process == nullptr || process->property("handled").toBool()) {
+    return;
+  }
+  process->setProperty("handled", true);
+  const auto text = QString::fromUtf8(process->readAllStandardOutput());
+  process->deleteLater();
+  if (m_pollProcess == process) {
+    m_pollProcess = nullptr;
+  }
+  m_busy = false;
+  if (timedOut) {
+    noteStatus(tr("adb devices timed out. Discovery will try again."));
+    return;
+  }
+  acceptDevices(text);
 }
 
 void PhoneController::rememberSerials()
 {
   const auto program = adbProgram();
   for (const auto &device : m_devices) {
-    if (!device.id.contains(QLatin1Char(':')) || m_serialByEndpoint.contains(device.id)) {
+    const bool wirelessId = device.id.contains(QLatin1Char(':')) || device.id.contains(QLatin1String("adb-"));
+    if (!wirelessId || m_serialByEndpoint.contains(device.id) || m_serialByEndpoint.contains(device.scrcpySerial)) {
       continue;
     }
-    const auto serial = runTool(
-                            program,
-                            {QStringLiteral("-s"), device.scrcpySerial.isEmpty() ? device.id : device.scrcpySerial,
-                             QStringLiteral("shell"), QStringLiteral("getprop"), QStringLiteral("ro.serialno")},
-                            2000, nullptr
-    )
-                            .trimmed();
-    static const QRegularExpression hardwareSerial(QStringLiteral("^[A-Za-z0-9]{4,32}$"));
-    if (hardwareSerial.match(serial).hasMatch()) {
-      m_serialByEndpoint.insert(device.id, serial);
-    }
+    const auto serialArg = device.scrcpySerial.isEmpty() ? device.id : device.scrcpySerial;
+    runToolAsync(
+        program,
+        {QStringLiteral("-s"), serialArg, QStringLiteral("shell"), QStringLiteral("getprop"),
+         QStringLiteral("ro.serialno")},
+        2000,
+        [this, device](int, const QString &output) {
+          const auto serial = output.trimmed();
+          static const QRegularExpression hardwareSerial(QStringLiteral("^[A-Za-z0-9]{4,32}$"));
+          if (hardwareSerial.match(serial).hasMatch()) {
+            saveEndpoint(device.id, serial);
+            if (!device.scrcpySerial.isEmpty()) {
+              saveEndpoint(device.scrcpySerial, serial);
+            }
+            poll();
+            return;
+          }
+          PhoneStore store(Settings::store());
+          QString matched;
+          int matches = 0;
+          for (const auto &record : store.phones()) {
+            if (record.wirelessEndpoint == device.id || record.wirelessEndpoint == device.scrcpySerial) {
+              matched = record.id;
+              ++matches;
+            } else if (!device.model.isEmpty() && record.model == device.model &&
+                       !record.id.contains(QLatin1Char(':'))) {
+              matched = record.id;
+              ++matches;
+            }
+          }
+          if (matches == 1) {
+            saveEndpoint(device.id, matched);
+            poll();
+          }
+        }
+    );
   }
 }
 
@@ -547,72 +652,126 @@ void PhoneController::acceptDevices(const QString &text)
     }
   }
   ++m_pollGeneration;
-  if (m_pollGeneration % 5 == 0) {
-    PhoneStore store(Settings::store());
-    const auto program = adbProgram();
-    for (auto &record : store.phones()) {
-      const ResolvedDevice *device = nullptr;
-      for (const auto &candidate : m_devices) {
-        if (candidate.id == record.id && candidate.online) {
-          device = &candidate;
-          break;
-        }
-      }
-      if (device == nullptr || device->scrcpySerial.isEmpty()) {
-        continue;
-      }
-      const auto battery = parseBatteryPercent(runTool(
-          program,
-          {QStringLiteral("-s"), device->scrcpySerial, QStringLiteral("shell"), QStringLiteral("dumpsys"),
-           QStringLiteral("battery")},
-          2000, nullptr
-      ));
-      runtimeFor(record.id).battery = battery;
-      const auto size = parseWmSize(runTool(
-          program,
-          {QStringLiteral("-s"), device->scrcpySerial, QStringLiteral("shell"), QStringLiteral("wm"),
-           QStringLiteral("size")},
-          2000, nullptr
-      ));
-      const auto updated = applySizeInPlace(record.originX, record.originY, record.width, record.height, size);
-      bool changed = updated.changed;
-      record.width = updated.width;
-      record.height = updated.height;
-      const auto displays = parseListDisplays(runTool(
-          scrcpyProgram(), {QStringLiteral("-s"), device->scrcpySerial, QStringLiteral("--list-displays")}, 4000,
-          nullptr
-      ));
-      const auto logical = selectLogicalDisplay(displays);
-      if (logical.id >= 0 && logical.id != record.displayId) {
-        record.displayId = logical.id;
-        changed = true;
-      }
-      if (logical.width > 0 && logical.height > 0 &&
-          (logical.width != record.width || logical.height != record.height)) {
-        const auto fromDisplay = applySizeInPlace(
-            record.originX, record.originY, record.width, record.height, QSize(logical.width, logical.height)
-        );
-        record.width = fromDisplay.width;
-        record.height = fromDisplay.height;
-        changed = changed || fromDisplay.changed;
-      }
-      if (changed) {
-        store.save(record);
-        auto &runtime = runtimeFor(record.id);
-        if (runtime.state.phase == SessionPhase::Visible && runtime.monitor.isValid()) {
-          runtime.dock =
-              dockOnMonitor(runtime.monitor, runtime.side, record.width, record.height, runtime.fraction, 148);
-          present(record.id);
-        }
-      }
-      if (auto *bezel = runtimeFor(record.id).bezel) {
-        bezel->setBattery(battery);
-      }
-    }
+  if (m_pollGeneration % 3 == 0) {
+    refreshPhoneGeometry();
   }
   syncRuntimes();
   refreshPanels();
   refreshEdges();
+}
+
+void PhoneController::refreshPhoneGeometry()
+{
+  if (!featureEnabled() || m_geometryBusy) {
+    return;
+  }
+  PhoneStore store(Settings::store());
+  const auto program = adbProgram();
+  const auto scrcpy = scrcpyProgram();
+  struct Job
+  {
+    QString id;
+    QString serial;
+  };
+  QList<Job> jobs;
+  for (const auto &record : store.phones()) {
+    for (const auto &candidate : m_devices) {
+      if (candidate.id == record.id && candidate.online && !candidate.scrcpySerial.isEmpty()) {
+        jobs.append(Job{record.id, candidate.scrcpySerial});
+        break;
+      }
+    }
+  }
+  if (jobs.isEmpty()) {
+    return;
+  }
+  m_geometryBusy = true;
+  auto remaining = std::make_shared<int>(jobs.size());
+  for (const auto &job : jobs) {
+    runToolAsync(
+        program,
+        {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("dumpsys"),
+         QStringLiteral("battery")},
+        2000,
+        [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
+          const auto battery = parseBatteryPercent(batteryText);
+          runtimeFor(job.id).battery = battery;
+          if (auto *bezel = runtimeFor(job.id).bezel) {
+            bezel->setBattery(battery);
+          }
+          runToolAsync(
+              program,
+              {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("wm"), QStringLiteral("size")},
+              2000,
+              [this, job, remaining, scrcpy](int, const QString &sizeText) {
+                const auto finish = [this, remaining]() {
+                  if (--(*remaining) <= 0) {
+                    m_geometryBusy = false;
+                    refreshPanels();
+                    refreshEdges();
+                  }
+                };
+                const auto applyDisplay = [this, job, finish](const QString &displayText, const QSize &wmSize) {
+                  PhoneStore store(Settings::store());
+                  auto record = store.phone(job.id);
+                  if (!record.has_value()) {
+                    finish();
+                    return;
+                  }
+                  const auto size = wmSize.isValid() ? wmSize : QSize(record->width, record->height);
+                  const auto updated =
+                      applySizeInPlace(record->originX, record->originY, record->width, record->height, size);
+                  bool changed = updated.changed;
+                  record->width = updated.width;
+                  record->height = updated.height;
+                  const auto displays = parseListDisplays(displayText);
+                  const auto logical = selectLogicalDisplay(displays);
+                  const int previousDisplay = record->displayId;
+                  if (logical.id >= 0 && logical.id != record->displayId) {
+                    record->displayId = logical.id;
+                    changed = true;
+                  }
+                  if (logical.width > 0 && logical.height > 0 &&
+                      (logical.width != record->width || logical.height != record->height)) {
+                    const auto fromDisplay = applySizeInPlace(
+                        record->originX, record->originY, record->width, record->height,
+                        QSize(logical.width, logical.height)
+                    );
+                    record->width = fromDisplay.width;
+                    record->height = fromDisplay.height;
+                    changed = changed || fromDisplay.changed;
+                  }
+                  if (changed) {
+                    store.save(*record);
+                    auto &runtime = runtimeFor(job.id);
+                    runtime.displayId = record->displayId;
+                    if (shouldRestartForDisplay(previousDisplay, record->displayId, runtime.spawnedByUs) &&
+                        runtime.process != nullptr) {
+                      restartOwned(job.id, runtime.state.phase == SessionPhase::Visible);
+                    } else if (runtime.state.phase == SessionPhase::Visible && runtime.monitor.isValid()) {
+                      runtime.dock = dockOnMonitor(
+                          runtime.monitor, runtime.side, record->width, record->height, runtime.fraction, 148
+                      );
+                      present(job.id);
+                    }
+                  }
+                  finish();
+                };
+                if (scrcpy.isEmpty()) {
+                  applyDisplay({}, parseWmSize(sizeText));
+                  return;
+                }
+                runToolAsync(
+                    scrcpy, {QStringLiteral("-s"), job.serial, QStringLiteral("--list-displays")}, 4000,
+                    [applyDisplay, sizeText](int, const QString &displayText) {
+                      applyDisplay(displayText, parseWmSize(sizeText));
+                    }
+                );
+              }
+          );
+        }
+    );
+  }
 }
 
 void PhoneController::syncRuntimes()
@@ -631,22 +790,18 @@ void PhoneController::syncRuntimes()
     const auto serial = device == nullptr ? QString() : device->scrcpySerial;
     auto &runtime = runtimeFor(record.id);
     runtime.state.pinned = record.pinned;
-    if (online && !serial.isEmpty() && !runtime.scrcpySerial.isEmpty() && serial != runtime.scrcpySerial &&
-        runtime.spawnedByUs) {
-      const auto dock = runtime.dock;
-      const auto monitor = runtime.monitor;
-      const auto fraction = runtime.fraction;
-      const auto side = runtime.side;
-      stopOwned(record.id);
-      auto &restarted = runtimeFor(record.id);
-      restarted.state.phase = SessionPhase::Idle;
-      restarted.wasOnline = false;
-      restarted.dock = dock;
-      restarted.monitor = monitor;
-      restarted.fraction = fraction;
-      restarted.side = side;
+    if (online && shouldRestartOwnedScrcpy(runtime.scrcpySerial, serial, runtime.spawnedByUs)) {
+      runtime.scrcpySerial = serial;
+      restartOwned(record.id, runtime.state.phase == SessionPhase::Visible);
+      runtimeFor(record.id).wasOnline = online;
+      continue;
     }
     runtime.scrcpySerial = serial;
+    runtime.displayId = record.displayId;
+    if (runtime.stopping) {
+      runtimeFor(record.id).wasOnline = online;
+      continue;
+    }
     if (online && !runtime.wasOnline) {
       applyStep(record.id, reduceSession(runtime.state, config, SessionEvent::DeviceOnline), false, nullptr);
     } else if (!online && runtime.wasOnline) {
@@ -704,10 +859,16 @@ qint64 PhoneController::findRunningScrcpy(const QString &serial) const
 void PhoneController::spawn(const QString &id, bool show, const DockGeometry *dock)
 {
   auto &runtime = runtimeFor(id);
-  if (runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning) {
+  const bool alive = runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning;
+  if (ownedProcessBlocksSpawn(alive, runtime.stopping)) {
     if (show) {
       present(id);
     }
+    return;
+  }
+  if (runtime.stopping) {
+    runtime.restartAfterStop = true;
+    runtime.restartShow = show;
     return;
   }
   const auto serial = runtime.scrcpySerial;
@@ -757,9 +918,17 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   connect(process, &QProcess::finished, this, [this, id, process](int, QProcess::ExitStatus) {
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
+      const bool restart = runtime.restartAfterStop;
+      const bool showAgain = runtime.restartShow;
       runtime.process = nullptr;
       runtime.spawnedByUs = false;
-      if (runtime.state.phase != SessionPhase::Idle && runtime.state.phase != SessionPhase::Failed) {
+      runtime.stopping = false;
+      runtime.restartAfterStop = false;
+      if (restart) {
+        runtime.state.phase = SessionPhase::Idle;
+        runtime.wasOnline = false;
+        spawn(id, showAgain, showAgain ? &runtime.dock : nullptr);
+      } else if (runtime.state.phase != SessionPhase::Idle && runtime.state.phase != SessionPhase::Failed) {
         runtime.state.phase = SessionPhase::Idle;
         conceal(id);
         noteStatus(tr("scrcpy closed."));
@@ -776,56 +945,88 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
       if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
         return;
       }
-      const bool hidden = moveForeignWindow(scrcpyWindowTitle(id), QRect(-32000, -32000, 200, 400), false);
-      if (!hidden) {
-        applyStep(id, reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmFailed), false, nullptr);
-        stopOwned(id);
-        return;
-      }
-      runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
+      moveForeignWindow(scrcpyWindowTitle(id), QRect(-32000, -32000, 200, 400), false, [this, id](bool hidden) {
+        auto &runtime = runtimeFor(id);
+        if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
+          return;
+        }
+        if (!hidden) {
+          applyStep(id, reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmFailed), false, nullptr);
+          stopOwned(id);
+          return;
+        }
+        runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
+      });
     });
   }
 }
 
-bool PhoneController::moveForeignWindow(const QString &title, const QRect &geometry, bool show)
+void PhoneController::moveForeignWindow(
+    const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done
+)
 {
   if (!m_control.findWindow) {
-    return false;
+    if (done) {
+      done(false);
+    }
+    return;
   }
-  const auto listed =
-      runTool(QStringLiteral("xdotool"), {QStringLiteral("search"), QStringLiteral("--name"), title}, 1500, nullptr);
-  const auto id = listed.trimmed().split(QLatin1Char('\n'), Qt::SkipEmptyParts).value(0);
-  if (id.isEmpty()) {
-    return false;
-  }
-  if (!show) {
-    int code = -1;
-    runTool(QStringLiteral("xdotool"), {QStringLiteral("windowunmap"), id}, 1500, &code);
-    return code == 0;
-  }
-  runTool(
-      QStringLiteral("xdotool"),
-      {QStringLiteral("windowmap"), id, QStringLiteral("windowmove"), id, QString::number(geometry.x()),
-       QString::number(geometry.y()), QStringLiteral("windowsize"), id, QString::number(geometry.width()),
-       QString::number(geometry.height()), QStringLiteral("windowactivate"), id},
-      2000, nullptr
+  runToolAsync(
+      QStringLiteral("xdotool"), {QStringLiteral("search"), QStringLiteral("--name"), title}, 1500,
+      [this, geometry, show, done](int, const QString &listed) {
+        const auto id = listed.trimmed().split(QLatin1Char('\n'), Qt::SkipEmptyParts).value(0);
+        if (id.isEmpty()) {
+          if (done) {
+            done(false);
+          }
+          return;
+        }
+        if (!show) {
+          runToolAsync(
+              QStringLiteral("xdotool"), {QStringLiteral("windowunmap"), id}, 1500,
+              [done](int code, const QString &) {
+                if (done) {
+                  done(code == 0);
+                }
+              }
+          );
+          return;
+        }
+        runToolAsync(
+            QStringLiteral("xdotool"),
+            {QStringLiteral("windowmap"), id, QStringLiteral("windowmove"), id, QString::number(geometry.x()),
+             QString::number(geometry.y()), QStringLiteral("windowsize"), id, QString::number(geometry.width()),
+             QString::number(geometry.height()), QStringLiteral("windowactivate"), id},
+            2000,
+            [done](int code, const QString &) {
+              if (done) {
+                done(code == 0);
+              }
+            }
+        );
+      }
   );
-  return true;
 }
 
-bool PhoneController::injectKeys(const QString &title, const QString &combo)
+void PhoneController::injectKeys(const QString &title, const QString &combo, const std::function<void(bool ok)> &done)
 {
   if (!m_control.injectKeys) {
-    return false;
+    if (done) {
+      done(false);
+    }
+    return;
   }
-  int code = -1;
-  runTool(
+  runToolAsync(
       QStringLiteral("xdotool"),
       {QStringLiteral("search"), QStringLiteral("--name"), title, QStringLiteral("windowactivate"),
        QStringLiteral("--sync"), QStringLiteral("key"), QStringLiteral("--clearmodifiers"), combo},
-      2000, &code
+      2000,
+      [done](int code, const QString &) {
+        if (done) {
+          done(code == 0);
+        }
+      }
   );
-  return code == 0;
 }
 
 void PhoneController::positionForeign(const QString &id)
@@ -833,11 +1034,11 @@ void PhoneController::positionForeign(const QString &id)
   const auto &runtime = runtimeFor(id);
   moveForeignWindow(scrcpyWindowTitle(id), runtime.dock.video, true);
   if (m_control.warpPointer) {
-    runTool(
+    runToolAsync(
         QStringLiteral("xdotool"),
         {QStringLiteral("mousemove"), QString::number(runtime.dock.pointer.x()),
          QString::number(runtime.dock.pointer.y())},
-        1000, nullptr
+        1000, [](int, const QString &) {}
     );
   }
 }
@@ -881,25 +1082,34 @@ void PhoneController::present(const QString &id)
     });
     connect(runtime.bezel, &PhoneBezel::appsRequested, this, [this](const QString &phoneId) {
       const auto serial = runtimeFor(phoneId).scrcpySerial;
-      const auto listed = runTool(
+      runToolAsync(
           adbProgram(),
           {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
            QStringLiteral("packages"), QStringLiteral("-3")},
-          4000, nullptr
+          4000,
+          [this, phoneId](int code, const QString &listed) {
+            PhoneStore store(Settings::store());
+            const auto record = store.phone(phoneId);
+            const auto apps = parseLauncherPackages(listed);
+            QString error;
+            if (code != 0) {
+              error = tr("The phone app list could not be read. %1").arg(briefOutput(listed));
+              noteStatus(error);
+            } else if (apps.isEmpty()) {
+              error = tr("The phone returned no launchable third-party apps.");
+            }
+            PinnedAppsDialog dialog(
+                apps, record.has_value() ? record->apps : QList<PhoneApp>{}, runtimeFor(phoneId).bezel, error
+            );
+            if (dialog.exec() != QDialog::Accepted) {
+              return;
+            }
+            store.setApps(phoneId, dialog.selected());
+            if (auto *bezel = runtimeFor(phoneId).bezel) {
+              bezel->setApps(dialog.selected());
+            }
+          }
       );
-      PhoneStore store(Settings::store());
-      const auto record = store.phone(phoneId);
-      PinnedAppsDialog dialog(
-          parseLauncherPackages(listed), record.has_value() ? record->apps : QList<PhoneApp>{},
-          runtimeFor(phoneId).bezel
-      );
-      if (dialog.exec() != QDialog::Accepted) {
-        return;
-      }
-      store.setApps(phoneId, dialog.selected());
-      if (auto *bezel = runtimeFor(phoneId).bezel) {
-        bezel->setApps(dialog.selected());
-      }
     });
     connect(
         runtime.bezel, &PhoneBezel::appLaunchRequested, this,
@@ -910,7 +1120,11 @@ void PhoneController::present(const QString &id)
       for (const auto &path : paths) {
         const auto command = pushFileCommand(serial, path);
         if (!command.args.isEmpty()) {
-          runTool(adbProgram(), command.args, 20000, nullptr);
+          runToolAsync(adbProgram(), command.args, 20000, [this](int code, const QString &output) {
+            if (code != 0) {
+              noteStatus(tr("A file could not be copied to the phone. %1").arg(briefOutput(output)));
+            }
+          });
         }
       }
       noteStatus(tr("Files were copied to Download on the phone. Dropping on the picture uses scrcpy itself."));
@@ -950,8 +1164,11 @@ void PhoneController::stopOwned(const QString &id)
 {
   auto &runtime = runtimeFor(id);
   conceal(id);
-  if (runtime.spawnedByUs && runtime.process != nullptr) {
+  if (runtime.spawnedByUs && runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning) {
+    runtime.stopping = true;
     runtime.process->kill();
+  } else {
+    runtime.stopping = false;
     runtime.spawnedByUs = false;
   }
   delete runtime.bezel;
@@ -961,6 +1178,30 @@ void PhoneController::stopOwned(const QString &id)
   runtime.state.phase = SessionPhase::Idle;
   runtime.leave = {};
   runtime.bezelHot = false;
+  runtime.chromeSeen = false;
+}
+
+void PhoneController::restartOwned(const QString &id, bool show)
+{
+  auto &runtime = runtimeFor(id);
+  const auto dock = runtime.dock;
+  const auto monitor = runtime.monitor;
+  const auto fraction = runtime.fraction;
+  const auto side = runtime.side;
+  runtime.restartAfterStop = true;
+  runtime.restartShow = show;
+  stopOwned(id);
+  auto &restarted = runtimeFor(id);
+  restarted.dock = dock;
+  restarted.monitor = monitor;
+  restarted.fraction = fraction;
+  restarted.side = side;
+  restarted.restartAfterStop = true;
+  restarted.restartShow = show;
+  if (!restarted.stopping) {
+    restarted.restartAfterStop = false;
+    spawn(id, show, show ? &restarted.dock : nullptr);
+  }
 }
 
 void PhoneController::enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side)
@@ -979,7 +1220,9 @@ void PhoneController::enterPhone(const QString &id, double fraction, const QRect
   runtime.side = side;
   runtime.monitor = monitor;
   auto dock = dockOnMonitor(monitor, side, record->width, record->height, fraction, 148);
-  dock = alignPointer(dock, QCursor::pos(), monitor);
+  if (m_control.warpPointer) {
+    dock = alignPointer(dock, QCursor::pos(), monitor);
+  }
   runtime.dock = dock;
   const auto step = reduceSession(runtime.state, sessionConfig(), SessionEvent::EdgeEntered);
   applyStep(id, step, true, &dock);
@@ -1017,6 +1260,11 @@ void PhoneController::watchLeave()
           pointer.onEdge = true;
         }
       }
+      const bool onChrome = pointer.onBezel || pointer.onSensor || pointer.onEdge;
+      if (onChrome) {
+        runtime.chromeSeen = true;
+      }
+      pointer.lostChrome = false;
       const auto judged = waylandPointerInside(pointer);
       inside = judged.inside;
       runtime.bezelHot = judged.bezelHot;
@@ -1038,9 +1286,11 @@ void PhoneController::sendKey(const QString &id, PhoneKey key)
   const auto serial = runtimeFor(id).scrcpySerial;
   const auto plan = planKey(key, m_control.injectKeys, serial);
   if (plan.inject) {
-    if (!injectKeys(scrcpyWindowTitle(id), plan.xdotoolKey)) {
-      noteStatus(tr("Could not send the shortcut to scrcpy."));
-    }
+    injectKeys(scrcpyWindowTitle(id), plan.xdotoolKey, [this](bool ok) {
+      if (!ok) {
+        noteStatus(tr("Could not send the shortcut to scrcpy."));
+      }
+    });
     return;
   }
   if (plan.unsupportedWithoutInject) {
@@ -1048,12 +1298,16 @@ void PhoneController::sendKey(const QString &id, PhoneKey key)
     return;
   }
   if (!plan.adb.args.isEmpty()) {
-    runTool(adbProgram(), plan.adb.args, 2000, nullptr);
+    runToolAsync(adbProgram(), plan.adb.args, 2000, [](int, const QString &) {});
   }
 }
 
 void PhoneController::executeClipboard(const QString &id, ClipboardIntent intent, const QString &text)
 {
+  if (!clipboardTextFits(text)) {
+    noteStatus(tr("That text is too long to send to the phone clipboard."));
+    return;
+  }
   const bool canPaste = m_control.injectKeys && m_control.activateWindow;
   const auto plan = planClipboard(intent, text, canPaste);
   const auto serial = runtimeFor(id).scrcpySerial;
@@ -1062,9 +1316,19 @@ void PhoneController::executeClipboard(const QString &id, ClipboardIntent intent
     case ClipOp::SetComputerClipboard:
       QGuiApplication::clipboard()->setText(step.text);
       break;
-    case ClipOp::SetDeviceClipboard:
-      runTool(adbProgram(), writeClipboardCommand(serial, step.text).args, 3000, nullptr);
+    case ClipOp::SetDeviceClipboard: {
+      const auto command = writeClipboardCommand(serial, step.text);
+      if (command.args.isEmpty()) {
+        noteStatus(tr("That text is too long to send to the phone clipboard."));
+        break;
+      }
+      runToolAsync(adbProgram(), command.args, 3000, [this](int code, const QString &output) {
+        if (code != 0) {
+          noteStatus(tr("The phone clipboard could not be written. %1").arg(briefOutput(output)));
+        }
+      });
       break;
+    }
     case ClipOp::FocusWindow:
       moveForeignWindow(scrcpyWindowTitle(id), runtimeFor(id).dock.video, true);
       break;
@@ -1107,16 +1371,22 @@ void PhoneController::openClipboardEditor(const QString &phoneId)
       if (m_editor == nullptr) {
         return;
       }
-      int code = -1;
-      const auto text =
-          runTool(adbProgram(), readClipboardCommand(runtimeFor(m_editorPhone).scrcpySerial).args, 3000, &code);
-      if (code != 0) {
-        noteStatus(tr(
-            "The phone clipboard could not be read. scrcpy has no read command; Android cmd clipboard get-text failed."
-        ));
-        return;
-      }
-      m_editor->setPhoneText(text.trimmed());
+      runToolAsync(
+          adbProgram(), readClipboardCommand(runtimeFor(m_editorPhone).scrcpySerial).args, 3000,
+          [this](int code, const QString &text) {
+            if (m_editor == nullptr) {
+              return;
+            }
+            if (code != 0) {
+              noteStatus(tr("The phone clipboard could not be read. scrcpy has no read command; Android cmd clipboard "
+                            "get-text "
+                            "failed. %1")
+                             .arg(briefOutput(text)));
+              return;
+            }
+            m_editor->setPhoneText(text.trimmed());
+          }
+      );
     });
     connect(m_editor, &ClipboardEditor::sendRequested, this, [this](const QString &text) {
       executeClipboard(m_editorPhone, ClipboardIntent::Send, text);
@@ -1145,7 +1415,11 @@ void PhoneController::launchApp(const QString &id, const QString &packageName)
     noteStatus(tr("That app cannot be launched."));
     return;
   }
-  runTool(adbProgram(), plan.command.args, 4000, nullptr);
+  runToolAsync(adbProgram(), plan.command.args, 4000, [this](int code, const QString &output) {
+    if (code != 0) {
+      noteStatus(tr("That app could not be launched. %1").arg(briefOutput(output)));
+    }
+  });
 }
 
 void PhoneController::toggleMute(const QString &id, bool muted)
@@ -1156,26 +1430,28 @@ void PhoneController::toggleMute(const QString &id, bool muted)
     record->audioMuted = muted;
     store.save(*record);
   }
-  int code = -1;
-  const auto listed =
-      runTool(QStringLiteral("pactl"), {QStringLiteral("list"), QStringLiteral("sink-inputs")}, 2000, &code);
-  if (code != 0) {
-    noteStatus(
-        tr("scrcpy has no mute shortcut. Mute applies with --no-audio the next time its window opens, "
-           "or now if PulseAudio pactl can see the stream.")
-    );
-    return;
-  }
-  for (const auto &input : parsePactlSinkInputs(listed)) {
-    if (input.application.contains(QLatin1String("scrcpy"), Qt::CaseInsensitive)) {
-      runTool(
-          QStringLiteral("pactl"),
-          {QStringLiteral("set-sink-input-mute"), QString::number(input.id),
-           muted ? QStringLiteral("1") : QStringLiteral("0")},
-          2000, nullptr
-      );
-    }
-  }
+  runToolAsync(
+      QStringLiteral("pactl"), {QStringLiteral("list"), QStringLiteral("sink-inputs")}, 2000,
+      [this, muted](int code, const QString &listed) {
+        if (code != 0) {
+          noteStatus(
+              tr("scrcpy has no mute shortcut. Mute applies with --no-audio the next time its window opens, "
+                 "or now if PulseAudio pactl can see the stream.")
+          );
+          return;
+        }
+        for (const auto &input : parsePactlSinkInputs(listed)) {
+          if (input.application.contains(QLatin1String("scrcpy"), Qt::CaseInsensitive)) {
+            runToolAsync(
+                QStringLiteral("pactl"),
+                {QStringLiteral("set-sink-input-mute"), QString::number(input.id),
+                 muted ? QStringLiteral("1") : QStringLiteral("0")},
+                2000, [](int, const QString &) {}
+            );
+          }
+        }
+      }
+  );
 }
 
 void PhoneController::registerPhone(const QString &id)
@@ -1195,6 +1471,10 @@ void PhoneController::registerPhone(const QString &id)
       record.label = device->label;
     }
     record.model = device->model;
+    if (!device->usb && !device->scrcpySerial.isEmpty()) {
+      record.wirelessEndpoint = device->scrcpySerial;
+      m_serialByEndpoint.insert(device->scrcpySerial, id);
+    }
   }
   if (record.width < 1) {
     record.width = 1080;
@@ -1380,9 +1660,10 @@ void PhoneController::refreshPanels()
 
 void PhoneController::refreshEdges()
 {
-  qDeleteAll(m_edges);
-  m_edges.clear();
   if (!featureEnabled()) {
+    qDeleteAll(m_edges);
+    m_edges.clear();
+    m_edgeSignature.clear();
     return;
   }
   PhoneStore store(Settings::store());
@@ -1415,9 +1696,32 @@ void PhoneController::refreshEdges()
     phones.append(item);
   }
   const auto edges = hotEdges(currentScreens(), phones);
+  const auto signature = hotEdgeSignature(edges);
   QSet<QString> armed;
   for (const auto &edge : edges) {
     armed.insert(edge.phoneId);
+  }
+  if (signature == m_edgeSignature && m_edges.size() == edges.size()) {
+    for (const auto &phone : phones) {
+      if (!armed.contains(phone.id)) {
+        placedWithoutEdge = true;
+      }
+    }
+    if (m_status.isEmpty()) {
+      if (placedWithoutEdge) {
+        noteStatus(
+            tr("Drag the phone onto a free edge of this computer. Edges already used by another computer stay theirs.")
+        );
+      } else if (placedOffline) {
+        noteStatus(tr("A phone is offline. Reconnect USB or wireless debugging. It is not marked Disabled."));
+      }
+    }
+    return;
+  }
+  qDeleteAll(m_edges);
+  m_edges.clear();
+  m_edgeSignature = signature;
+  for (const auto &edge : edges) {
     auto *bar = new HotEdgeBar(edge.phoneId);
     bar->place(edgeBarRect(edge));
     bar->show();

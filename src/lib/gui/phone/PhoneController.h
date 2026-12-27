@@ -13,6 +13,8 @@
 #include <QPointer>
 #include <QRect>
 
+#include <functional>
+
 class MonitorLayoutDialog;
 class MonitorLayoutWidget;
 class QProcess;
@@ -47,6 +49,10 @@ private:
     QString scrcpySerial;
     bool wasOnline = false;
     bool spawnedByUs = false;
+    bool stopping = false;
+    bool restartAfterStop = false;
+    bool restartShow = false;
+    int displayId = -1;
     qint64 adoptedPid = 0;
     QProcess *process = nullptr;
     PhoneBezel *bezel = nullptr;
@@ -57,6 +63,7 @@ private:
     double fraction = 0.5;
     LeaveTracker leave;
     bool bezelHot = false;
+    bool chromeSeen = false;
     int battery = -1;
   };
 
@@ -78,14 +85,17 @@ private:
   void refreshEdges();
   void noteStatus(const QString &text);
   void poll();
+  void finishPoll(QProcess *process, bool timedOut);
   void acceptDevices(const QString &text);
   void rememberSerials();
+  void refreshPhoneGeometry();
   void syncRuntimes();
   void applyStep(const QString &id, const SessionStep &step, bool show, const DockGeometry *dock);
   void spawn(const QString &id, bool show, const DockGeometry *dock);
   void present(const QString &id);
   void conceal(const QString &id);
   void stopOwned(const QString &id);
+  void restartOwned(const QString &id, bool show);
   void enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side);
   void watchLeave();
   void sendKey(const QString &id, PhoneKey key);
@@ -98,9 +108,17 @@ private:
   QString noticeText(const QString &code) const;
   QString limitationText() const;
   qint64 findRunningScrcpy(const QString &serial) const;
-  bool moveForeignWindow(const QString &title, const QRect &geometry, bool show);
-  bool injectKeys(const QString &title, const QString &combo);
+  void runToolAsync(
+      const QString &program, const QStringList &args, int timeoutMs,
+      const std::function<void(int exitCode, const QString &output)> &done
+  );
+  void moveForeignWindow(
+      const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done = {}
+  );
+  void injectKeys(const QString &title, const QString &combo, const std::function<void(bool ok)> &done = {});
   void positionForeign(const QString &id);
+  void loadEndpointMap();
+  void saveEndpoint(const QString &endpoint, const QString &id);
 
   ServerConfig &m_config;
   WindowControl m_control;
@@ -109,12 +127,17 @@ private:
   QHash<QString, Runtime> m_runtimes;
   QList<Panel> m_panels;
   QList<HotEdgeBar *> m_edges;
+  QString m_edgeSignature;
   QTimer *m_pollTimer = nullptr;
   QTimer *m_leaveTimer = nullptr;
+  QTimer *m_geometryTimer = nullptr;
+  QPointer<QProcess> m_pollProcess;
   QPointer<MonitorLayoutDialog> m_layoutDialog;
   QPointer<ClipboardEditor> m_editor;
   QString m_editorPhone;
   bool m_busy = false;
+  bool m_geometryBusy = false;
+  bool m_adbMissingNoted = false;
   int m_pollGeneration = 0;
   QString m_status;
 };

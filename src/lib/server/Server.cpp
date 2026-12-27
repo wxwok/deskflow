@@ -825,121 +825,7 @@ void Server::avoidJumpZoneLayout(BaseClientProxy *dst, Direction travel, int32_t
   if (zone < 1) {
     return;
   }
-
-  Direction arrival = Direction::NoDirection;
-  using enum Direction;
-  switch (travel) {
-  case Left:
-    arrival = Right;
-    break;
-  case Right:
-    arrival = Left;
-    break;
-  case Top:
-    arrival = Bottom;
-    break;
-  case Bottom:
-    arrival = Top;
-    break;
-  case NoDirection:
-    // stackTarget crossings have no side; still inset below from every nearby
-    // switch barrier so portal ReleaseAt cannot re-grab.
-    break;
-  }
-
-  const deskflow::MonitorRect *hit = nullptr;
-  for (const auto &monitor : dst->getMonitors()) {
-    if (monitor.contains(x, y)) {
-      hit = &monitor;
-      break;
-    }
-  }
-  if (hit == nullptr) {
-    return;
-  }
-
-  // Portal InputCapture re-grabs when ReleaseAt lands near a switch barrier.
-  // crossAt already insets by overshoot, so the point is usually no longer
-  // exactly on edge.position — match a near-edge band, then push well inside.
-  // A one-pixel jump zone is nowhere near enough for concave bottoms (e.g.
-  // work output-3 above a stacked neighbour): ~60px still bounced in testing.
-  // Mutter re-grabs ReleaseAt on concave bottoms even ~480px in (output-3
-  // above stacked sp7). Half-monitor inset held in testing; quarter did not.
-  constexpr int32_t kPortalEdgeTolerance = 512;
-  constexpr int32_t kPortalMinInset = 512;
-  const int32_t halfW = std::max<int32_t>(0, (hit->width - 1) / 2);
-  const int32_t halfH = std::max<int32_t>(0, (hit->height - 1) / 2);
-  const int32_t insetX = std::max({zone, kPortalMinInset, halfW});
-  const int32_t insetY = std::max({zone, kPortalMinInset, halfH});
-
-  auto edgeMatches = [&](const deskflow::EdgeSpan &edge, Direction side) {
-    if (edge.side != side) {
-      return false;
-    }
-    const int32_t along = (side == Left || side == Right) ? y : x;
-    const int32_t position = (side == Left || side == Right) ? x : y;
-    if (!edge.contains(along)) {
-      return false;
-    }
-    const int32_t dist = std::abs(edge.position - position);
-    bool insideFromEdge = false;
-    switch (side) {
-    case Left:
-      insideFromEdge = position >= edge.position;
-      break;
-    case Right:
-      insideFromEdge = position <= edge.position;
-      break;
-    case Top:
-      insideFromEdge = position >= edge.position;
-      break;
-    case Bottom:
-      insideFromEdge = position <= edge.position;
-      break;
-    case NoDirection:
-      break;
-    }
-    return insideFromEdge && dist <= kPortalEdgeTolerance;
-  };
-
-  const auto edges = m_monitorLayout.switchEdges(getName(dst));
-  auto applySide = [&](Direction side) {
-    bool matched = false;
-    for (const auto &edge : edges) {
-      if (edgeMatches(edge, side)) {
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) {
-      return;
-    }
-    switch (side) {
-    case Left:
-      x = std::min(hit->right() - 1, std::max(x, hit->x + insetX));
-      break;
-    case Right:
-      x = std::max(hit->x, std::min(x, hit->right() - 1 - insetX));
-      break;
-    case Top:
-      y = std::min(hit->bottom() - 1, std::max(y, hit->y + insetY));
-      break;
-    case Bottom:
-      y = std::max(hit->y, std::min(y, hit->bottom() - 1 - insetY));
-      break;
-    case NoDirection:
-      break;
-    }
-  };
-
-  if (arrival == NoDirection) {
-    applySide(Left);
-    applySide(Right);
-    applySide(Top);
-    applySide(Bottom);
-  } else {
-    applySide(arrival);
-  }
+  deskflow::insetLayoutRelease(dst->getMonitors(), m_monitorLayout.switchEdges(getName(dst)), travel, zone, x, y);
 }
 
 bool Server::switchByLayout(const deskflow::MonitorCrossing &crossing, int32_t xActive, int32_t yActive)
@@ -978,7 +864,8 @@ void Server::rebuildMonitorLayout()
       const auto canonical = getName(client);
       const bool enabled = m_config == nullptr || !m_config->isComputerDisabled(canonical);
       m_monitorLayout.setComputer(
-          canonical, placement.originX, placement.originY, std::move(monitors), enabled, placement.z
+          canonical, placement.originX, placement.originY, std::move(monitors), enabled, placement.z,
+          placement.separated, placement.places
       );
     }
   }
@@ -1035,6 +922,9 @@ BaseClientProxy *Server::clientByCanonicalName(const std::string &name) const
 
 bool Server::layoutGlobal(const std::string &name, int32_t x, int32_t y, int32_t &globalX, int32_t &globalY) const
 {
+  if (m_monitorLayout.mapToGlobal(name, x, y, globalX, globalY)) {
+    return true;
+  }
   if (m_config == nullptr) {
     return false;
   }
@@ -1042,9 +932,10 @@ bool Server::layoutGlobal(const std::string &name, int32_t x, int32_t y, int32_t
   if (placement == m_config->monitorPlacements().end()) {
     return false;
   }
-  globalX = placement->second.originX + x;
-  globalY = placement->second.originY + y;
-  return true;
+  return deskflow::mapPlacementPoint(
+      placement->second.separated, placement->second.originX, placement->second.originY, placement->second.monitors,
+      placement->second.places, x, y, globalX, globalY
+  );
 }
 
 std::vector<deskflow::StackCandidate> Server::stackCandidatesAt(int32_t globalX, int32_t globalY) const
@@ -1083,7 +974,7 @@ std::vector<deskflow::StackCandidate> Server::stackCandidatesAt(int32_t globalX,
     }
     deskflow::appendStackCandidate(
         candidates, name, placement.z, extraOrder, availability, placement.originX, placement.originY,
-        placement.monitors, globalX, globalY
+        placement.monitors, globalX, globalY, placement.separated, placement.places
     );
     --extraOrder;
   }

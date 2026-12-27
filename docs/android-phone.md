@@ -10,11 +10,11 @@ The phone is not a Deskflow computer. Unplugging it makes that screen Offline. I
 2. Open Monitor layout from the tray, or from the View menu. That window is only the layout.
 3. Plug the phone in, or pair wireless debugging on the LAN. The phone is listed when `adb devices` can see it. Unauthorized phones are shown and are not Online.
 4. Press Register. The phone is placed below the current screens so it does not sit on the sur3–work–workwin–dream row. Drag it onto a free edge of this computer. An edge that already switches to another computer is left alone.
-5. Leave "Use Android phone screens" on. Turn it off to stop discovery, hide the edge, and close scrcpy windows that Deskflow started. Phones you started yourself are left running.
+5. Turn on "Use Android phone screens". It is off until you enable it, so a machine without adb does not keep asking for devices. Turn it off to stop discovery, hide the edge, and close scrcpy windows that Deskflow started. Phones you started yourself are left running.
 
 USB is used when the cable is connected. If the cable is removed and wireless debugging is still up, the same registered phone stays Online. If both are gone, it is Offline until it returns.
 
-Wireless pairing asks for the phone's LAN address, the pairing port, the code, and the connect port. The code is not saved. Addresses outside private LAN ranges are rejected, and adb is started without proxy variables.
+Wireless pairing asks for the phone's LAN address, the pairing port, the code, and the connect port shown on the phone. The connect port is not assumed to be 5555. IPv6 private addresses are written as `[address]:port`. The code is not saved. Addresses outside private LAN ranges are rejected, and adb is started without proxy variables.
 
 ## Use
 
