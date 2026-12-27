@@ -503,7 +503,8 @@ void LayoutClientsTests::stackHoverStaysOnTheFrame()
   const QRect screen = widget.placedMonitorRect(QStringLiteral("sp7"));
   QVERIFY(screen.width() > 400);
   QVERIFY(screen.height() > 240);
-  const QPoint corner = screen.topLeft() + QPoint(16, 16);
+  // Below the computer name. The larger layout font makes the title reach the old (16, 16) sample.
+  const QPoint corner = screen.topLeft() + QPoint(16, (std::max)(48, screen.height() / 4));
   const QPoint other = screen.topRight() + QPoint(-16, 40);
   QVERIFY(screen.contains(corner));
   QVERIFY(screen.contains(other));
