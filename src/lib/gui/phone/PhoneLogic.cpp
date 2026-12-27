@@ -1004,6 +1004,38 @@ bool scrcpyPrefersXwayland(const QString &platformName, const QString &display)
   return platformName.trimmed().toLower().startsWith(QLatin1String("wayland")) && !display.trimmed().isEmpty();
 }
 
+QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScreen, const QRect &xwaylandScreen)
+{
+  if (logicalScreen.width() < 1 || logicalScreen.height() < 1 || xwaylandScreen.width() < 1 ||
+      xwaylandScreen.height() < 1) {
+    return logicalRect;
+  }
+  const auto mapX = [&](int x) {
+    const double fraction = (x - logicalScreen.x()) / static_cast<double>(logicalScreen.width());
+    return xwaylandScreen.x() + static_cast<int>(std::lround(fraction * xwaylandScreen.width()));
+  };
+  const auto mapY = [&](int y) {
+    const double fraction = (y - logicalScreen.y()) / static_cast<double>(logicalScreen.height());
+    return xwaylandScreen.y() + static_cast<int>(std::lround(fraction * xwaylandScreen.height()));
+  };
+  const int left = mapX(logicalRect.x());
+  const int top = mapY(logicalRect.y());
+  const int right = mapX(logicalRect.x() + logicalRect.width());
+  const int bottom = mapY(logicalRect.y() + logicalRect.height());
+  QRect mapped(left, top, std::max(1, right - left), std::max(1, bottom - top));
+  return mapped.intersected(xwaylandScreen);
+}
+
+bool phoneBezelAutoShows(const QString &platformName)
+{
+  return !platformName.trimmed().toLower().startsWith(QLatin1String("wayland"));
+}
+
+bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow)
+{
+  return sessionVisible && (autoShow || userOpened);
+}
+
 QStringList scrcpyArguments(const ScrcpyRequest &request)
 {
   QStringList args;

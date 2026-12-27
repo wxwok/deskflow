@@ -31,4 +31,5 @@ private Q_SLOTS:
   void leaveDuringReturn_keepsTheNewGrab();
   void enabledSessionRejectsBarriers_recreatesInsteadOfRetrying();
   void emulatingDevices_holdTheGrabUntilTheLastOneStops();
+  void staleHoldWithoutEmulation_releasesDeferredBarriers();
 };

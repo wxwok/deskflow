@@ -68,6 +68,7 @@ private:
     double fraction = 0.5;
     LeaveTracker leave;
     bool bezelHot = false;
+    bool controlsOpened = false;
     bool chromeSeen = false;
     int battery = -1;
   };

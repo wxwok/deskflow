@@ -132,6 +132,18 @@ public:
     deactivateUnlocked(activationId);
   }
 
+  /// The portal still says captured, but no EIS device is emulating. The grab
+  /// is stale, so a deferred barrier update must not wait for another release.
+  bool finishStaleHold()
+  {
+    std::lock_guard lock(m_mutex);
+    if (m_phase == CapturePhase::Idle || m_emulatingDevices > 0) {
+      return false;
+    }
+    deactivateUnlocked(m_activationId);
+    return true;
+  }
+
   void setDisabled()
   {
     std::lock_guard lock(m_mutex);

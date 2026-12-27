@@ -563,6 +563,7 @@ void EiComputer::onCaptureReleaseWatch()
   // are not on the EIS socket anymore, so leave that connection up.
   if (!m_portalInputCapture->isEmulating()) {
     LOG_INFO("input capture is marked held after returning, but no device is emulating; leaving the eis connection up");
+    m_portalInputCapture->recoverStaleHold();
     return;
   }
   // The return already asked for a Release. If that id is still held, one

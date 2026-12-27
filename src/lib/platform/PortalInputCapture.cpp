@@ -221,6 +221,7 @@ void PortalInputCapture::setSwitchEdges(std::vector<deskflow::EdgeSpan> edges)
           self->m_rebuildIdle = 0;
         }
         if (self->m_portalAlive.load() && self->m_session != nullptr) {
+          self->recoverStaleHold();
           self->handleZonesChanged(self->m_session, nullptr);
         }
         return G_SOURCE_REMOVE;
@@ -730,6 +731,23 @@ void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y
       matched = true;
       inner = inner || span.inner;
     }
+    // Phone edges are not computer switches. A 960px inset would throw the
+    // pointer into the middle of the monitor after a phone-edge hit.
+    if (!matched) {
+      const auto phoneEdges = PhoneEdgeHub::instance().edges();
+      for (const auto &phone : phoneEdges) {
+        const bool sameSide =
+            (phone.side == 0 && side == Direction::Left) || (phone.side == 1 && side == Direction::Right) ||
+            (phone.side == 2 && side == Direction::Top) || (phone.side == 3 && side == Direction::Bottom);
+        if (!sameSide || std::abs(phone.position - position) > kPositionTolerance) {
+          continue;
+        }
+        if (phone.end < std::min(alongBegin, alongEnd) || phone.begin > std::max(alongBegin, alongEnd)) {
+          continue;
+        }
+        return 24;
+      }
+    }
     // Unknown edges keep the old protective inset.
     return (!matched || inner) ? kPortalReleaseMargin : kPortalOuterReleaseMargin;
   };
@@ -1194,6 +1212,15 @@ void PortalInputCapture::noteStoppedEmulating()
   }
 }
 
+void PortalInputCapture::recoverStaleHold()
+{
+  if (!m_recovery.finishStaleHold()) {
+    return;
+  }
+  LOG_INFO("input capture was marked held with no device emulating; applying pending pointer barriers");
+  onCaptureBecameIdle();
+}
+
 void PortalInputCapture::onCaptureBecameIdle()
 {
   if (!m_portalAlive.load()) {
@@ -1568,6 +1595,7 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
     g_object_unref(b);
   m_barriers.clear();
   m_barrierInfo.clear();
+  m_phoneBarrierIds.clear();
 
   const auto activeSides = m_computer->activeSides();
   using enum DirectionMask;
@@ -1920,6 +1948,7 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
               x2 = portalEnd;
             }
             addBarrierSegment(++id, side.barrier, zone.x, zone.y, zone.width, zone.height, x1, y1, x2, y2);
+            m_phoneBarrierIds.push_back(id);
           }
         }
       }

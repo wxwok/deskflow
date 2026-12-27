@@ -342,4 +342,29 @@ void InputCaptureRecoveryTests::nudgeRelease_ignoresOtherZones()
   QCOMPARE(y, 3023.0);
 }
 
+void InputCaptureRecoveryTests::staleHoldWithoutEmulation_releasesDeferredBarriers()
+{
+  InputCaptureRecovery recovery;
+  recovery.setActivated(11);
+  QCOMPARE(recovery.requestBarrierUpdate(true), InputCaptureRecovery::BarrierApply::Defer);
+  QVERIFY(recovery.barriersDirty());
+  QVERIFY(recovery.captured());
+
+  // Devices have stopped, but Deactivated never arrived. The hold is stale.
+  QVERIFY(recovery.finishStaleHold());
+  QVERIFY(!recovery.captured());
+  QVERIFY(recovery.takeDeferredBarriers());
+  QVERIFY(!recovery.barriersDirty());
+  QCOMPARE(recovery.requestBarrierUpdate(true), InputCaptureRecovery::BarrierApply::Now);
+
+  // A live grab with an emulating device must stay held.
+  InputCaptureRecovery live;
+  live.setActivated(12);
+  live.noteEmulating(12);
+  live.requestBarrierUpdate(true);
+  QVERIFY(!live.finishStaleHold());
+  QVERIFY(live.captured());
+  QVERIFY(live.barriersDirty());
+}
+
 QTEST_MAIN(InputCaptureRecoveryTests)

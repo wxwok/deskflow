@@ -160,6 +160,7 @@ private:
   void moveSelectedPhone(int originX, int originY, bool enableSnap, bool commit);
   void commitPhoneMove();
   void paintPhones(QPainter *painter, const Transform &transform) const;
+  void paintPhoneHotEdges(QPainter *painter, const Transform &transform) const;
   void ensurePhoneChrome();
 
   ServerConfig &m_config;

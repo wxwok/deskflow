@@ -471,6 +471,10 @@ AdbCommand pushFileCommand(const QString &serial, const QString &localPath);
 QStringList scrcpyArguments(const ScrcpyRequest &request);
 //! On Wayland, ask SDL to use XWayland so scrcpy can honor --window-x/--window-y.
 bool scrcpyPrefersXwayland(const QString &platformName, const QString &display);
+//! Map a Wayland logical dock rectangle into the XWayland pixel rectangle for the same monitor.
+QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScreen, const QRect &xwaylandScreen);
+bool phoneBezelAutoShows(const QString &platformName);
+bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
 QString scrcpyWindowTitle(const QString &phoneId);
 KeyPlan planKey(PhoneKey key, bool canInject, const QString &serial);
 

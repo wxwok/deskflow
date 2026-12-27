@@ -943,10 +943,28 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   request.audio = !(record.has_value() && record->audioMuted);
   request.placeWindow = true;
   if (show && dock != nullptr) {
-    request.x = dock->video.x();
-    request.y = dock->video.y();
-    request.width = dock->video.width();
-    request.height = dock->video.height();
+    QRect placed = dock->video;
+    if (scrcpyPrefersXwayland(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY"))) {
+      const auto screens = QGuiApplication::screens();
+      for (auto *screen : screens) {
+        if (screen == nullptr || !screen->geometry().contains(dock->video.center())) {
+          continue;
+        }
+        const qreal scale = screen->devicePixelRatio();
+        const QRect logical = screen->geometry();
+        const QRect xwayland(
+            static_cast<int>(std::lround(logical.x() * scale)), static_cast<int>(std::lround(logical.y() * scale)),
+            static_cast<int>(std::lround(logical.width() * scale)),
+            static_cast<int>(std::lround(logical.height() * scale))
+        );
+        placed = mapLogicalRectToXwayland(dock->video, logical, xwayland);
+        break;
+      }
+    }
+    request.x = placed.x();
+    request.y = placed.y();
+    request.width = placed.width();
+    request.height = placed.height();
     runtime.dock = *dock;
   } else {
     request.x = -32000;
@@ -1188,8 +1206,12 @@ void PhoneController::present(const QString &id)
     runtime.bezel->setApps(record->apps);
   }
   if (runtime.bezel->userPlaced()) {
-    runtime.bezel->show();
-    runtime.bezel->raise();
+    if (phoneBezelShouldShow(true, runtime.controlsOpened, false)) {
+      runtime.bezel->show();
+      runtime.bezel->raise();
+    } else {
+      runtime.bezel->hide();
+    }
   } else {
     runtime.bezel->setGeometry(runtime.dock.bezel);
     runtime.bezel->show();
@@ -1208,6 +1230,7 @@ void PhoneController::conceal(const QString &id)
   if (runtime.bezel != nullptr) {
     runtime.bezel->hide();
   }
+  runtime.controlsOpened = false;
   if (runtime.sensor != nullptr) {
     runtime.sensor->hide();
   }
@@ -1712,6 +1735,7 @@ void PhoneController::refreshPanels()
           auto *controls = new QPushButton(tr("Controls"), line);
           connect(controls, &QPushButton::clicked, this, [this, id]() {
             auto &runtime = runtimeFor(id);
+            runtime.controlsOpened = true;
             if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
               runtime.bezel->show();
               runtime.bezel->raise();

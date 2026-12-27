@@ -8,6 +8,7 @@
 
 #include "common/Settings.h"
 #include "gui/config/LayoutClients.h"
+#include "gui/phone/PhoneTypes.h"
 
 #include <QCheckBox>
 #include <QEvent>
@@ -1203,6 +1204,7 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
     }
   }
   paintPhones(&painter, transform);
+  paintPhoneHotEdges(&painter, transform);
   paintStackNames(&painter, transform);
 
   if (m_dragIndex >= 0) {
@@ -2052,6 +2054,59 @@ void MonitorLayoutWidget::setPhoneStatus(const QString &status)
   ensurePhoneChrome();
   m_phoneStatus->setText(status);
   m_phoneStatus->setVisible(!status.isEmpty());
+}
+
+void MonitorLayoutWidget::paintPhoneHotEdges(QPainter *painter, const Transform &transform) const
+{
+  QList<deskflow::phone::LayoutScreen> screens;
+  for (const auto &computer : m_layout) {
+    for (const auto &monitor : computer.monitors) {
+      screens.append(
+          deskflow::phone::layoutScreenFromMonitor(
+              computer.name, computer.name.compare(m_serverName, Qt::CaseInsensitive) == 0, computer.originX,
+              computer.originY, monitor.name, QRect(monitor.x, monitor.y, monitor.width, monitor.height),
+              layoutMonitorRect(computer, monitor)
+          )
+      );
+    }
+  }
+  const auto edges = deskflow::phone::hotEdges(screens, m_phones);
+  QPen pen(QColor(40, 210, 220));
+  pen.setWidth(4);
+  painter->setPen(pen);
+  for (const auto &edge : edges) {
+    const int layoutAlongBegin =
+        edge.side == deskflow::phone::ScreenEdge::Left || edge.side == deskflow::phone::ScreenEdge::Right
+            ? edge.layoutY + (edge.alongBegin - edge.monitorY)
+            : edge.layoutX + (edge.alongBegin - edge.monitorX);
+    const int layoutAlongEnd =
+        edge.side == deskflow::phone::ScreenEdge::Left || edge.side == deskflow::phone::ScreenEdge::Right
+            ? edge.layoutY + (edge.alongEnd - edge.monitorY)
+            : edge.layoutX + (edge.alongEnd - edge.monitorX);
+    QPoint start;
+    QPoint end;
+    switch (edge.side) {
+    case deskflow::phone::ScreenEdge::Left:
+      start = QPoint(edge.layoutX, layoutAlongBegin);
+      end = QPoint(edge.layoutX, layoutAlongEnd);
+      break;
+    case deskflow::phone::ScreenEdge::Right:
+      start = QPoint(edge.layoutX + edge.monitorWidth, layoutAlongBegin);
+      end = QPoint(edge.layoutX + edge.monitorWidth, layoutAlongEnd);
+      break;
+    case deskflow::phone::ScreenEdge::Top:
+      start = QPoint(layoutAlongBegin, edge.layoutY);
+      end = QPoint(layoutAlongEnd, edge.layoutY);
+      break;
+    case deskflow::phone::ScreenEdge::Bottom:
+      start = QPoint(layoutAlongBegin, edge.layoutY + edge.monitorHeight);
+      end = QPoint(layoutAlongEnd, edge.layoutY + edge.monitorHeight);
+      break;
+    }
+    const QPointF a = mapLayout(transform, start.x(), start.y());
+    const QPointF b = mapLayout(transform, end.x(), end.y());
+    painter->drawLine(a, b);
+  }
 }
 
 QRect MonitorLayoutWidget::paintRect(const Transform &transform, const QRect &layoutRect) const

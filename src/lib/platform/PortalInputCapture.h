@@ -64,6 +64,9 @@ public:
     return m_recovery.emulating();
   }
   void setSwitchEdges(std::vector<deskflow::EdgeSpan> edges);
+  /// Drop a grab that is marked held after every EIS device has stopped, then
+  /// apply any barrier update that was waiting for that release.
+  void recoverStaleHold();
   bool isActive() const
   {
     return m_recovery.captured();
@@ -235,6 +238,7 @@ private:
 
   std::vector<XdpInputCapturePointerBarrier *> m_barriers;
   std::vector<BarrierInfo> m_barrierInfo;
+  std::vector<guint> m_phoneBarrierIds;
   mutable std::mutex m_edgeMutex;
   std::vector<deskflow::EdgeSpan> m_switchEdges;
   bool m_monitorEdges = false;

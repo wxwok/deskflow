@@ -115,6 +115,10 @@ private Q_SLOTS:
   void registeredPhonesSurviveServerConfigCommit();
   void phoneBezelButtonsKeepVisibleLabels();
   void waylandScrcpyUsesXwaylandWhenDisplayIsSet();
+  void xwaylandDockMapsSamsungTopRightAtDoubleScale();
+  void partialClientEdgeStillLeavesThePhoneCornerHot();
+  void waylandPhoneShowDoesNotAutoOpenTheBezel();
+  void hidingThePhoneSessionHidesTheBezel();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -888,6 +892,62 @@ void PhoneLogicTests::waylandScrcpyUsesXwaylandWhenDisplayIsSet()
   QVERIFY(scrcpyPrefersXwayland(QStringLiteral("wayland"), QStringLiteral(":0")));
   QVERIFY(!scrcpyPrefersXwayland(QStringLiteral("wayland"), QString()));
   QVERIFY(!scrcpyPrefersXwayland(QStringLiteral("xcb"), QStringLiteral(":0")));
+}
+
+void PhoneLogicTests::xwaylandDockMapsSamsungTopRightAtDoubleScale()
+{
+  const QRect logicalScreen(1080, 192, 3072, 1728);
+  const QRect xwaylandScreen(2160, 384, 6144, 3456);
+  // Phone docked to the top-right of DP-1, in Wayland logical pixels.
+  const QRect logicalDock(3664, 192, 488, 900);
+  const QRect mapped = mapLogicalRectToXwayland(logicalDock, logicalScreen, xwaylandScreen);
+  QCOMPARE(mapped.x(), 2160 + (3664 - 1080) * 2);
+  QCOMPARE(mapped.y(), 384);
+  QCOMPARE(mapped.width(), 488 * 2);
+  QCOMPARE(mapped.height(), 900 * 2);
+  QVERIFY(xwaylandScreen.contains(mapped.topLeft()));
+  QCOMPARE(mapped.right(), xwaylandScreen.right());
+}
+
+void PhoneLogicTests::partialClientEdgeStillLeavesThePhoneCornerHot()
+{
+  const auto samsung = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("output-3"), QRect(1080, 192, 3072, 1728),
+      QRect(1080, 192, 3072, 1728)
+  );
+  // a15 sits on the left part of output-3's top edge: layout x 1744..3663.
+  const auto a15 = layoutScreenFromMonitor(
+      QStringLiteral("a15"), false, 0, 0, QStringLiteral("a15"), QRect(0, 0, 1920, 1080), QRect(1744, -888, 1920, 1080)
+  );
+  const auto phone = phoneAt(QStringLiteral("G977N"), 3664, -2088, 1080, 2280);
+  const auto edges = hotEdges({samsung, a15}, {phone});
+  QCOMPARE(edges.size(), 1);
+  QCOMPARE(edges.first().side, ScreenEdge::Top);
+  QCOMPARE(edges.first().monitorName, QStringLiteral("output-3"));
+  QCOMPARE(edges.first().alongBegin, 3664);
+  QCOMPARE(edges.first().alongEnd, 4152);
+}
+
+void PhoneLogicTests::waylandPhoneShowDoesNotAutoOpenTheBezel()
+{
+  QVERIFY(!phoneBezelAutoShows(QStringLiteral("wayland")));
+  QVERIFY(phoneBezelAutoShows(QStringLiteral("xcb")));
+  QVERIFY(!phoneBezelShouldShow(true, false, phoneBezelAutoShows(QStringLiteral("wayland"))));
+  QVERIFY(phoneBezelShouldShow(true, true, false));
+  QVERIFY(!phoneBezelShouldShow(false, true, false));
+}
+
+void PhoneLogicTests::hidingThePhoneSessionHidesTheBezel()
+{
+  PhoneBezel bezel(QStringLiteral("G977N"), true);
+  bezel.show();
+  QApplication::processEvents();
+  QVERIFY(bezel.isVisible());
+  const bool sessionVisible = false;
+  if (!phoneBezelShouldShow(sessionVisible, true, false)) {
+    bezel.hide();
+  }
+  QVERIFY(!bezel.isVisible());
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()
