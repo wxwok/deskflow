@@ -417,10 +417,10 @@ nudgeReleaseAwayFromSwitchEdges(double &x, double &y, const ReleaseSwitchEdge *e
     if (x < edge.zoneLeft || x > edge.zoneRight || y < edge.zoneTop || y > edge.zoneBottom) {
       continue;
     }
-    const double halfW = std::max(0.0, (edge.zoneRight - edge.zoneLeft) / 2.0);
-    const double halfH = std::max(0.0, (edge.zoneBottom - edge.zoneTop) / 2.0);
-    const double insetX = std::min(static_cast<double>(margin), halfW);
-    const double insetY = std::min(static_cast<double>(margin), halfH);
+    const double halfW = (std::max)(0.0, (edge.zoneRight - edge.zoneLeft) / 2.0);
+    const double halfH = (std::max)(0.0, (edge.zoneBottom - edge.zoneTop) / 2.0);
+    const double insetX = (std::min)(static_cast<double>(margin), halfW);
+    const double insetY = (std::min)(static_cast<double>(margin), halfH);
     switch (edge.side) {
     case ReleaseSwitchEdge::Side::Left:
       if (x < edge.zoneLeft + insetX) {
