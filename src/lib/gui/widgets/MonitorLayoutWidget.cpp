@@ -1238,6 +1238,19 @@ void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
   update();
 }
 
+void MonitorLayoutWidget::mouseDoubleClickEvent(QMouseEvent *event)
+{
+  // Qt delivers the second press of a double-click here instead of mousePressEvent.
+  // The first press already toggled the lock, so toggling again would undo it.
+  if (event->button() == Qt::LeftButton && lockIconComputerAt(event->position()) >= 0) {
+    m_dragIndex = -1;
+    m_dragMonitor = -1;
+    event->accept();
+    return;
+  }
+  QWidget::mouseDoubleClickEvent(event);
+}
+
 void MonitorLayoutWidget::mouseMoveEvent(QMouseEvent *event)
 {
   if (m_dragIndex < 0 || m_dragIndex >= m_layout.size()) {

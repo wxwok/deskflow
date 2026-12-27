@@ -185,10 +185,10 @@ inline void insetLayoutRelease(
   // above stacked sp7). Half-monitor inset held in testing; quarter did not.
   constexpr int32_t kPortalEdgeTolerance = 512;
   constexpr int32_t kPortalMinInset = 512;
-  const int32_t halfW = std::max<int32_t>(0, (hit->width - 1) / 2);
-  const int32_t halfH = std::max<int32_t>(0, (hit->height - 1) / 2);
-  const int32_t insetX = std::max({zone, kPortalMinInset, halfW});
-  const int32_t insetY = std::max({zone, kPortalMinInset, halfH});
+  const int32_t halfW = (std::max<int32_t>)(0, (hit->width - 1) / 2);
+  const int32_t halfH = (std::max<int32_t>)(0, (hit->height - 1) / 2);
+  const int32_t insetX = (std::max)({zone, kPortalMinInset, halfW});
+  const int32_t insetY = (std::max)({zone, kPortalMinInset, halfH});
 
   auto edgeMatches = [&](const deskflow::EdgeSpan &edge, Direction side) {
     if (edge.side != side) {
@@ -223,8 +223,8 @@ inline void insetLayoutRelease(
   // Only recessed (inner / concave) switch edges need the half-monitor push.
   // An outer edge, such as the right side of a15 next to t400, returns next
   // to the edge with just the jump-zone inset, like upstream avoidJumpZone.
-  const int32_t outerInsetX = std::max<int32_t>(zone, 1);
-  const int32_t outerInsetY = std::max<int32_t>(zone, 1);
+  const int32_t outerInsetX = (std::max<int32_t>)(zone, 1);
+  const int32_t outerInsetY = (std::max<int32_t>)(zone, 1);
 
   const auto &edges = switchEdges;
   auto applySide = [&](Direction side) {
@@ -243,16 +243,16 @@ inline void insetLayoutRelease(
     const int32_t sideInsetY = inner ? insetY : outerInsetY;
     switch (side) {
     case Left:
-      x = std::min(hit->right() - 1, std::max(x, hit->x + sideInsetX));
+      x = (std::min)(hit->right() - 1, (std::max)(x, hit->x + sideInsetX));
       break;
     case Right:
-      x = std::max(hit->x, std::min(x, hit->right() - 1 - sideInsetX));
+      x = (std::max)(hit->x, (std::min)(x, hit->right() - 1 - sideInsetX));
       break;
     case Top:
-      y = std::min(hit->bottom() - 1, std::max(y, hit->y + sideInsetY));
+      y = (std::min)(hit->bottom() - 1, (std::max)(y, hit->y + sideInsetY));
       break;
     case Bottom:
-      y = std::max(hit->y, std::min(y, hit->bottom() - 1 - sideInsetY));
+      y = (std::max)(hit->y, (std::min)(y, hit->bottom() - 1 - sideInsetY));
       break;
     case NoDirection:
       break;

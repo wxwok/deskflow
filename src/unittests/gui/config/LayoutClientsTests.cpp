@@ -744,7 +744,12 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   QVERIFY(!widget.layout().at(1).separated);
 
   const int originBefore = widget.layout().at(1).originX;
-  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, lockedIcon.center());
+  // Selecting the client rewrites the origin row, which can change the controls
+  // height and move the painted lock. Click the icon where it is now.
+  const QRect iconAfterSelect = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(iconAfterSelect.isValid());
+  QVERIFY(widget.rect().contains(iconAfterSelect.center()));
+  QTest::mouseClick(&widget, Qt::LeftButton, Qt::NoModifier, iconAfterSelect.center());
   QApplication::processEvents();
 
   const auto separated = widget.layout();
@@ -793,6 +798,12 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   QApplication::processEvents();
   QVERIFY(widget.layout().at(1).separated);
   QCOMPARE(layoutMonitorRect(widget.layout().at(1), widget.layout().at(1).monitors.at(0)), QRect(-40, 0, 80, 60));
+  // The second press of a double-click must not lock the screens again.
+  const QRect separatedIcon = widget.lockIconRect(QStringLiteral("client"), 0);
+  QVERIFY(separatedIcon.isValid());
+  QTest::mouseDClick(&widget, Qt::LeftButton, Qt::NoModifier, separatedIcon.center());
+  QApplication::processEvents();
+  QVERIFY(widget.layout().at(1).separated);
   QCOMPARE(widget.layout().at(1).monitors.at(1).placeX, 280);
 
   auto *snap = widget.findChild<QSpinBox *>(QStringLiteral("snap-screen-pixels"));
