@@ -81,6 +81,10 @@ add_library(${target} STATIC
   phone/PairingDialog.h
   phone/PhoneBezel.cpp
   phone/PhoneBezel.h
+  phone/PhoneBezelHelper.cpp
+  phone/PhoneBezelHelper.h
+  phone/PhoneBezelProtocol.cpp
+  phone/PhoneBezelProtocol.h
   phone/PhoneController.cpp
   phone/PhoneController.h
   phone/PhoneLogic.cpp

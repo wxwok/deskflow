@@ -683,6 +683,49 @@ std::optional<EdgeHit> hitTestEdge(const HotEdge &edge, const QPoint &localPoint
   return hit;
 }
 
+namespace {
+
+int clampSpanOrigin(int origin, int size, int minEdge, int maxEdge)
+{
+  const int maxOrigin = maxEdge - size + 1;
+  if (maxOrigin < minEdge) {
+    return minEdge;
+  }
+  return std::clamp(origin, minEdge, maxOrigin);
+}
+
+DockGeometry placeBezelBesideVideo(DockGeometry dock, const QRect &available)
+{
+  const int bezelW = std::max(32, dock.bezel.width() > 0 ? dock.bezel.width() : 148);
+  const int bezelH = std::max(1, dock.video.height());
+  bool bezelOnLeft = false;
+  switch (dock.side) {
+  case ScreenEdge::Left:
+    bezelOnLeft = false;
+    break;
+  case ScreenEdge::Right:
+    bezelOnLeft = true;
+    break;
+  case ScreenEdge::Top:
+  case ScreenEdge::Bottom:
+    bezelOnLeft = dock.video.center().x() >= available.center().x();
+    break;
+  }
+  int bezelX = bezelOnLeft ? dock.video.left() - bezelW : dock.video.right() + 1;
+  if (bezelX < available.left()) {
+    bezelX = available.left();
+    dock.video.moveLeft(bezelX + bezelW);
+  } else if (bezelX + bezelW - 1 > available.right()) {
+    bezelX = available.right() - bezelW + 1;
+    dock.video.moveRight(bezelX - 1);
+  }
+  dock.bezel = QRect(bezelX, dock.video.top(), bezelW, bezelH);
+  dock.combined = dock.video.united(dock.bezel);
+  return dock;
+}
+
+} // namespace
+
 DockGeometry dockOnMonitor(
     const QRect &monitor, ScreenEdge side, int phoneWidth, int phoneHeight, double alongFraction, int bezelThickness,
     double maxAlongFraction
@@ -694,8 +737,9 @@ DockGeometry dockOnMonitor(
   const double fraction = std::clamp(alongFraction, 0.0, 1.0);
   const double alongCap = std::clamp(maxAlongFraction, 0.30, 1.0);
   const bool verticalEdge = side == ScreenEdge::Left || side == ScreenEdge::Right;
-  const int alongAvailable = verticalEdge ? monitor.height() : monitor.width();
-  const int thickAvailable = std::max(1, (verticalEdge ? monitor.width() : monitor.height()) - bezel);
+  // The bezel is a vertical strip beside the picture on every edge, so it always consumes width.
+  const int alongAvailable = verticalEdge ? monitor.height() : std::max(1, monitor.width() - bezel);
+  const int thickAvailable = std::max(1, verticalEdge ? monitor.width() - bezel : monitor.height());
   const int safePhoneW = std::max(1, phoneWidth);
   const int safePhoneH = std::max(1, phoneHeight);
   int along = std::max(1, static_cast<int>(std::lround(alongAvailable * alongCap)));
@@ -718,13 +762,12 @@ DockGeometry dockOnMonitor(
     dock.video = QRect(videoX, y, thick, along);
     dock.bezel = QRect(bezelX, y, bezel, along);
   } else {
-    const int y = side == ScreenEdge::Top ? monitor.top() : monitor.top() + monitor.height() - thick - bezel;
+    const int videoY = side == ScreenEdge::Top ? monitor.top() : monitor.top() + monitor.height() - thick;
     const int x = monitor.left() + alongOffset;
-    const int videoY = side == ScreenEdge::Top ? y : y + bezel;
-    const int bezelY = side == ScreenEdge::Top ? y + thick : y;
     dock.video = QRect(x, videoY, along, thick);
-    dock.bezel = QRect(x, bezelY, along, bezel);
+    dock.bezel = QRect(x, videoY, bezel, thick);
   }
+  dock = placeBezelBesideVideo(dock, monitor);
   dock.combined = dock.video.united(dock.bezel);
   const int alongPos = verticalEdge
                            ? dock.video.top() + static_cast<int>(std::lround(fraction * (dock.video.height() - 1)))
@@ -771,7 +814,96 @@ DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &
       shift(monitor.right() - dock.combined.right());
     }
   }
+  dock = placeBezelBesideVideo(dock, monitor);
   return dock;
+}
+
+DockGeometry alignDockToTrigger(DockGeometry dock, const QPoint &trigger, const QRect &available)
+{
+  if (!available.isValid() || !dock.video.isValid()) {
+    return dock;
+  }
+  const bool verticalEdge = dock.side == ScreenEdge::Left || dock.side == ScreenEdge::Right;
+  if (verticalEdge) {
+    const int y = clampSpanOrigin(
+        trigger.y() - dock.video.height() / 2, dock.video.height(), available.top(), available.bottom()
+    );
+    dock.video.moveTop(y);
+    if (dock.side == ScreenEdge::Left) {
+      dock.video.moveLeft(available.left());
+    } else {
+      dock.video.moveRight(available.right());
+    }
+  } else {
+    const int x =
+        clampSpanOrigin(trigger.x() - dock.video.width() / 2, dock.video.width(), available.left(), available.right());
+    dock.video.moveLeft(x);
+    if (dock.side == ScreenEdge::Top) {
+      dock.video.moveTop(available.top());
+    } else {
+      dock.video.moveBottom(available.bottom());
+    }
+  }
+  dock = placeBezelBesideVideo(dock, available);
+  if (verticalEdge) {
+    if (dock.combined.top() < available.top()) {
+      const int delta = available.top() - dock.combined.top();
+      dock.video.translate(0, delta);
+      dock.bezel.translate(0, delta);
+    }
+    if (dock.combined.bottom() > available.bottom()) {
+      const int delta = available.bottom() - dock.combined.bottom();
+      dock.video.translate(0, delta);
+      dock.bezel.translate(0, delta);
+    }
+  } else {
+    if (dock.combined.left() < available.left()) {
+      const int delta = available.left() - dock.combined.left();
+      dock.video.translate(delta, 0);
+      dock.bezel.translate(delta, 0);
+    }
+    if (dock.combined.right() > available.right()) {
+      const int delta = available.right() - dock.combined.right();
+      dock.video.translate(delta, 0);
+      dock.bezel.translate(delta, 0);
+    }
+    if (dock.side == ScreenEdge::Top) {
+      dock.video.moveTop(available.top());
+      dock.bezel.moveTop(available.top());
+    } else {
+      dock.video.moveBottom(available.bottom());
+      dock.bezel.moveBottom(available.bottom());
+    }
+  }
+  dock.combined = dock.video.united(dock.bezel);
+  const bool vertical = verticalEdge;
+  if (vertical) {
+    const int into = dock.side == ScreenEdge::Left ? dock.video.left() + 2 : dock.video.right() - 2;
+    dock.pointer = QPoint(
+        std::clamp(into, dock.video.left(), dock.video.right()),
+        std::clamp(trigger.y(), dock.video.top(), dock.video.bottom())
+    );
+  } else {
+    const int into = dock.side == ScreenEdge::Top ? dock.video.top() + 2 : dock.video.bottom() - 2;
+    dock.pointer = QPoint(
+        std::clamp(trigger.x(), dock.video.left(), dock.video.right()),
+        std::clamp(into, dock.video.top(), dock.video.bottom())
+    );
+  }
+  return dock;
+}
+
+DockGeometry placePhoneDock(
+    const QRect &monitor, const QRect &available, ScreenEdge side, int phoneWidth, int phoneHeight,
+    const QPoint &trigger, int bezelThickness
+)
+{
+  QRect area = available.isValid() ? available.intersected(monitor) : monitor;
+  if (!area.isValid()) {
+    area = monitor;
+  }
+  auto dock = dockOnMonitor(area, side, phoneWidth, phoneHeight, 0.5, bezelThickness);
+  return alignDockToTrigger(dock, trigger, area);
 }
 
 bool combinedContains(
@@ -1059,6 +1191,11 @@ QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScr
 bool phoneBezelAutoShows(const QString &platformName)
 {
   return !platformName.trimmed().toLower().startsWith(QLatin1String("wayland"));
+}
+
+bool phoneBezelHelperWanted(const QString &platformName, const QString &display)
+{
+  return platformName.trimmed().toLower().startsWith(QLatin1String("wayland")) && !display.trimmed().isEmpty();
 }
 
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow)

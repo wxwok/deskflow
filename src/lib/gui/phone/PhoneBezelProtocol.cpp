@@ -1,0 +1,209 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "gui/phone/PhoneBezelProtocol.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+namespace deskflow::phone {
+
+namespace {
+
+QJsonArray appsToJson(const QList<PhoneApp> &apps)
+{
+  QJsonArray array;
+  for (const auto &app : apps) {
+    QJsonObject item;
+    item.insert(QStringLiteral("package"), app.packageName);
+    item.insert(QStringLiteral("label"), app.label);
+    array.append(item);
+  }
+  return array;
+}
+
+QList<PhoneApp> appsFromJson(const QJsonArray &array)
+{
+  QList<PhoneApp> apps;
+  for (const auto &value : array) {
+    const auto item = value.toObject();
+    PhoneApp app;
+    app.packageName = item.value(QStringLiteral("package")).toString();
+    app.label = item.value(QStringLiteral("label")).toString();
+    if (!app.packageName.isEmpty()) {
+      apps.append(app);
+    }
+  }
+  return apps;
+}
+
+QByteArray compactLine(const QJsonObject &object)
+{
+  QByteArray line = QJsonDocument(object).toJson(QJsonDocument::Compact);
+  line.append('\n');
+  return line;
+}
+
+std::optional<QJsonObject> parseObject(const QByteArray &line)
+{
+  const auto document = QJsonDocument::fromJson(line.trimmed());
+  if (!document.isObject()) {
+    return std::nullopt;
+  }
+  return document.object();
+}
+
+} // namespace
+
+QString phoneKeyName(PhoneKey key)
+{
+  switch (key) {
+  case PhoneKey::Back:
+    return QStringLiteral("back");
+  case PhoneKey::Home:
+    return QStringLiteral("home");
+  case PhoneKey::Recents:
+    return QStringLiteral("recents");
+  case PhoneKey::Power:
+    return QStringLiteral("power");
+  case PhoneKey::ScreenOff:
+    return QStringLiteral("screenOff");
+  case PhoneKey::ScreenOn:
+    return QStringLiteral("screenOn");
+  case PhoneKey::VolumeUp:
+    return QStringLiteral("volumeUp");
+  case PhoneKey::VolumeDown:
+    return QStringLiteral("volumeDown");
+  case PhoneKey::Notifications:
+    return QStringLiteral("notifications");
+  case PhoneKey::KeyboardLayout:
+    return QStringLiteral("keyboardLayout");
+  case PhoneKey::Paste:
+    return QStringLiteral("paste");
+  }
+  return {};
+}
+
+std::optional<PhoneKey> phoneKeyFromName(const QString &name)
+{
+  if (name == QLatin1String("back")) {
+    return PhoneKey::Back;
+  }
+  if (name == QLatin1String("home")) {
+    return PhoneKey::Home;
+  }
+  if (name == QLatin1String("recents")) {
+    return PhoneKey::Recents;
+  }
+  if (name == QLatin1String("power")) {
+    return PhoneKey::Power;
+  }
+  if (name == QLatin1String("screenOff")) {
+    return PhoneKey::ScreenOff;
+  }
+  if (name == QLatin1String("screenOn")) {
+    return PhoneKey::ScreenOn;
+  }
+  if (name == QLatin1String("volumeUp")) {
+    return PhoneKey::VolumeUp;
+  }
+  if (name == QLatin1String("volumeDown")) {
+    return PhoneKey::VolumeDown;
+  }
+  if (name == QLatin1String("notifications")) {
+    return PhoneKey::Notifications;
+  }
+  if (name == QLatin1String("keyboardLayout")) {
+    return PhoneKey::KeyboardLayout;
+  }
+  if (name == QLatin1String("paste")) {
+    return PhoneKey::Paste;
+  }
+  return std::nullopt;
+}
+
+QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command)
+{
+  QJsonObject object;
+  object.insert(QStringLiteral("cmd"), command.cmd);
+  object.insert(QStringLiteral("phoneId"), command.phoneId);
+  object.insert(QStringLiteral("title"), command.title);
+  object.insert(QStringLiteral("x"), command.geometry.x());
+  object.insert(QStringLiteral("y"), command.geometry.y());
+  object.insert(QStringLiteral("w"), command.geometry.width());
+  object.insert(QStringLiteral("h"), command.geometry.height());
+  object.insert(QStringLiteral("pinned"), command.pinned);
+  object.insert(QStringLiteral("muted"), command.muted);
+  object.insert(QStringLiteral("battery"), command.battery);
+  object.insert(QStringLiteral("apps"), appsToJson(command.apps));
+  return compactLine(object);
+}
+
+std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &line)
+{
+  const auto object = parseObject(line);
+  if (!object.has_value()) {
+    return std::nullopt;
+  }
+  BezelHelperCommand command;
+  command.cmd = object->value(QStringLiteral("cmd")).toString();
+  if (command.cmd.isEmpty()) {
+    return std::nullopt;
+  }
+  command.phoneId = object->value(QStringLiteral("phoneId")).toString();
+  command.title = object->value(QStringLiteral("title")).toString();
+  command.geometry = QRect(
+      object->value(QStringLiteral("x")).toInt(), object->value(QStringLiteral("y")).toInt(),
+      object->value(QStringLiteral("w")).toInt(), object->value(QStringLiteral("h")).toInt()
+  );
+  command.pinned = object->value(QStringLiteral("pinned")).toBool();
+  command.muted = object->value(QStringLiteral("muted")).toBool();
+  command.battery = object->value(QStringLiteral("battery")).toInt(-1);
+  command.apps = appsFromJson(object->value(QStringLiteral("apps")).toArray());
+  return command;
+}
+
+QByteArray encodeBezelHelperEvent(const BezelHelperEvent &event)
+{
+  QJsonObject object;
+  object.insert(QStringLiteral("event"), event.event);
+  object.insert(QStringLiteral("phoneId"), event.phoneId);
+  object.insert(QStringLiteral("action"), event.action);
+  object.insert(QStringLiteral("key"), event.key);
+  object.insert(QStringLiteral("package"), event.packageName);
+  object.insert(QStringLiteral("flag"), event.flag);
+  QJsonArray paths;
+  for (const auto &path : event.paths) {
+    paths.append(path);
+  }
+  object.insert(QStringLiteral("paths"), paths);
+  return compactLine(object);
+}
+
+std::optional<BezelHelperEvent> decodeBezelHelperEvent(const QByteArray &line)
+{
+  const auto object = parseObject(line);
+  if (!object.has_value()) {
+    return std::nullopt;
+  }
+  BezelHelperEvent event;
+  event.event = object->value(QStringLiteral("event")).toString();
+  if (event.event.isEmpty()) {
+    return std::nullopt;
+  }
+  event.phoneId = object->value(QStringLiteral("phoneId")).toString();
+  event.action = object->value(QStringLiteral("action")).toString();
+  event.key = object->value(QStringLiteral("key")).toString();
+  event.packageName = object->value(QStringLiteral("package")).toString();
+  event.flag = object->value(QStringLiteral("flag")).toBool();
+  for (const auto &path : object->value(QStringLiteral("paths")).toArray()) {
+    event.paths.append(path.toString());
+  }
+  return event;
+}
+
+} // namespace deskflow::phone

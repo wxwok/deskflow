@@ -455,6 +455,12 @@ DockGeometry dockOnMonitor(
     double maxAlongFraction = 0.90
 );
 DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &monitor);
+//! Slide the dock along its edge so the picture sits under the trigger, then clamp to the work area.
+DockGeometry alignDockToTrigger(DockGeometry dock, const QPoint &trigger, const QRect &available);
+DockGeometry placePhoneDock(
+    const QRect &monitor, const QRect &available, ScreenEdge side, int phoneWidth, int phoneHeight,
+    const QPoint &trigger, int bezelThickness
+);
 bool combinedContains(
     const QRect &video, const QRect &bezel, const QRect &edgeBar, const QPoint &point, bool dragActive
 );
@@ -478,6 +484,8 @@ bool scrcpyPrefersXwayland(const QString &platformName, const QString &display);
 QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScreen, const QRect &xwaylandScreen);
 bool phoneBezelAutoShows(const QString &platformName);
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
+//! Native Wayland can host the toolbar in an XWayland helper when DISPLAY is set.
+bool phoneBezelHelperWanted(const QString &platformName, const QString &display);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

@@ -8,9 +8,14 @@
 
 #include "gui/phone/PhoneTypes.h"
 
+#include "gui/phone/PhoneBezelProtocol.h"
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+
+#include <QByteArray>
+#include <QList>
+#include <QPoint>
 #include <QRect>
 
 #include <functional>
@@ -64,6 +69,7 @@ private:
     PhoneExitSensor *sensor = nullptr;
     DockGeometry dock;
     QRect monitor;
+    QPoint trigger;
     ScreenEdge side = ScreenEdge::Left;
     double fraction = 0.5;
     LeaveTracker leave;
@@ -104,7 +110,15 @@ private:
   void conceal(const QString &id);
   void stopOwned(const QString &id);
   void restartOwned(const QString &id, bool show);
-  void enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side);
+  void enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger);
+  QRect workAreaForMonitor(const QRect &monitor) const;
+  QRect mapDockRectToWindowSystem(const QRect &logical) const;
+  void logDockPlacement(const QString &id, const DockGeometry &dock) const;
+  bool ensureBezelHelper();
+  void sendBezelHelper(const BezelHelperCommand &command);
+  void handleBezelHelperEvent(const BezelHelperEvent &event);
+  void stopBezelHelper();
+  BezelHelperCommand bezelHelperCommand(const QString &id, const QString &cmd) const;
   void watchLeave();
   void sendKey(const QString &id, PhoneKey key);
   void executeClipboard(const QString &id, ClipboardIntent intent, const QString &text);
@@ -146,6 +160,11 @@ private:
   QTimer *m_leaveTimer = nullptr;
   QTimer *m_geometryTimer = nullptr;
   QPointer<QProcess> m_pollProcess;
+  QProcess *m_bezelHelper = nullptr;
+  QByteArray m_bezelHelperPending;
+  QList<QByteArray> m_bezelHelperQueue;
+  bool m_bezelHelperReady = false;
+  bool m_bezelHelperFailed = false;
   QPointer<MonitorLayoutDialog> m_layoutDialog;
   QPointer<ClipboardEditor> m_editor;
   QString m_editorPhone;

@@ -9,6 +9,7 @@
 #include "gui/config/ServerConfig.h"
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PhoneBezel.h"
+#include "gui/phone/PhoneBezelProtocol.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
 
@@ -22,6 +23,8 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTest>
+
+#include <optional>
 
 using namespace deskflow::phone;
 
@@ -122,6 +125,8 @@ private Q_SLOTS:
   void scrcpyQueryCommandsAreNotAdoptedAsSessions();
   void deadScrcpySessionRespawnsOnTheNextEdge();
   void phoneRenamePersistsAndKeepsAStableWindowMatch();
+  void waylandTopRightTriggerDocksFlushAndKeepsTheBezelInside();
+  void bezelHelperProtocolRoundTripsShowHideUpdateAndAction();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -1031,6 +1036,84 @@ void PhoneLogicTests::phoneRenamePersistsAndKeepsAStableWindowMatch()
   QVERIFY(title.contains(QStringLiteral("Desk phone")));
   const auto renamedTitle = scrcpyWindowTitle(record.id, QStringLiteral("SM G977N"));
   QVERIFY(renamedTitle.contains(scrcpyWindowMatch(record.id)));
+}
+
+void PhoneLogicTests::waylandTopRightTriggerDocksFlushAndKeepsTheBezelInside()
+{
+  const QRect monitor(1080, 192, 3072, 1728);
+  const QRect work(1080, 224, 3072, 1696);
+  const QPoint trigger(4078, 192);
+  const auto dock = placePhoneDock(monitor, work, ScreenEdge::Top, 1080, 2280, trigger, 148);
+  const auto centered = dockOnMonitor(work, ScreenEdge::Top, 1080, 2280, 0.5, 148);
+  QVERIFY(dock.video.left() != centered.video.left());
+  QCOMPARE(dock.video.top(), work.top());
+  QCOMPARE(dock.video.right(), work.right());
+  QVERIFY(dock.video.right() != work.center().x());
+  QCOMPARE(dock.bezel.right() + 1, dock.video.left());
+  QCOMPARE(dock.bezel.top(), dock.video.top());
+  QVERIFY(work.contains(dock.video));
+  QVERIFY(work.contains(dock.bezel));
+  QVERIFY(dock.bezel.left() >= work.left());
+
+  const QRect logicalScreen(1080, 192, 3072, 1728);
+  const QRect xwaylandScreen(2160, 384, 6144, 3456);
+  const QRect mapped = mapLogicalRectToXwayland(dock.video, logicalScreen, xwaylandScreen);
+  QCOMPARE(mapped.right(), xwaylandScreen.right());
+  QVERIFY(mapped.x() != mapLogicalRectToXwayland(centered.video, logicalScreen, xwaylandScreen).x());
+}
+
+void PhoneLogicTests::bezelHelperProtocolRoundTripsShowHideUpdateAndAction()
+{
+  BezelHelperCommand show;
+  show.cmd = QStringLiteral("show");
+  show.phoneId = QStringLiteral("R3CM4006YGJ");
+  show.title = QStringLiteral("Desk phone");
+  show.geometry = QRect(6808, 506, 296, 900);
+  show.pinned = true;
+  show.muted = false;
+  show.battery = 81;
+  show.apps = {PhoneApp{QStringLiteral("com.example.app"), QStringLiteral("Example")}};
+  const auto decodedShow = decodeBezelHelperCommand(encodeBezelHelperCommand(show));
+  QVERIFY(decodedShow.has_value());
+  QCOMPARE(decodedShow->cmd, QStringLiteral("show"));
+  QCOMPARE(decodedShow->phoneId, show.phoneId);
+  QCOMPARE(decodedShow->title, show.title);
+  QCOMPARE(decodedShow->geometry, show.geometry);
+  QVERIFY(decodedShow->pinned);
+  QCOMPARE(decodedShow->battery, 81);
+  QCOMPARE(decodedShow->apps.size(), 1);
+  QCOMPARE(decodedShow->apps.first().packageName, QStringLiteral("com.example.app"));
+
+  BezelHelperCommand hide;
+  hide.cmd = QStringLiteral("hide");
+  hide.phoneId = show.phoneId;
+  const auto decodedHide = decodeBezelHelperCommand(encodeBezelHelperCommand(hide));
+  QVERIFY(decodedHide.has_value());
+  QCOMPARE(decodedHide->cmd, QStringLiteral("hide"));
+  QCOMPARE(decodedHide->phoneId, show.phoneId);
+
+  BezelHelperCommand update = show;
+  update.cmd = QStringLiteral("update");
+  update.pinned = false;
+  const auto decodedUpdate = decodeBezelHelperCommand(encodeBezelHelperCommand(update));
+  QVERIFY(decodedUpdate.has_value());
+  QCOMPARE(decodedUpdate->cmd, QStringLiteral("update"));
+  QVERIFY(!decodedUpdate->pinned);
+
+  BezelHelperEvent action;
+  action.event = QStringLiteral("action");
+  action.phoneId = show.phoneId;
+  action.action = QStringLiteral("key");
+  action.key = phoneKeyName(PhoneKey::Home);
+  const auto decodedAction = decodeBezelHelperEvent(encodeBezelHelperEvent(action));
+  QVERIFY(decodedAction.has_value());
+  QCOMPARE(decodedAction->event, QStringLiteral("action"));
+  QCOMPARE(decodedAction->action, QStringLiteral("key"));
+  QCOMPARE(decodedAction->key, QStringLiteral("home"));
+  QCOMPARE(phoneKeyFromName(decodedAction->key), std::optional<PhoneKey>(PhoneKey::Home));
+  QVERIFY(phoneBezelHelperWanted(QStringLiteral("wayland"), QStringLiteral(":0")));
+  QVERIFY(!phoneBezelHelperWanted(QStringLiteral("wayland"), QString()));
+  QVERIFY(!phoneBezelHelperWanted(QStringLiteral("xcb"), QStringLiteral(":0")));
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

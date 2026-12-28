@@ -16,6 +16,7 @@
 #include "gui/MainWindow.h"
 #include "gui/Messages.h"
 #include "gui/StyleUtils.h"
+#include "gui/phone/PhoneBezelHelper.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -67,6 +68,11 @@ int main(int argc, char *argv[])
   QGuiApplication::setDesktopFileName(kRevFqdnName);
 
   QApplication app(argc, argv);
+
+  const bool bezelHelper = QCoreApplication::arguments().contains(QStringLiteral("--phone-bezel-helper"));
+  if (bezelHelper) {
+    return deskflow::phone::runPhoneBezelHelper();
+  }
 
   // Ensure the I18N object is made before strings
   QTextStream(stdout) << "initial language: " << I18N::currentLanguage() << '\n';

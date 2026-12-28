@@ -15,12 +15,14 @@
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PairingDialog.h"
 #include "gui/phone/PhoneBezel.h"
+#include "gui/phone/PhoneBezelProtocol.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PinnedAppsDialog.h"
 #include "gui/widgets/MonitorLayoutWidget.h"
 
 #include <QCheckBox>
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QCursor>
 #include <QDir>
 #include <QFile>
@@ -46,6 +48,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <memory>
 
@@ -190,8 +193,284 @@ PhoneController::~PhoneController()
   for (const auto &id : ids) {
     stopOwned(id);
   }
+  stopBezelHelper();
   qDeleteAll(m_edges);
   m_edges.clear();
+}
+
+QRect PhoneController::workAreaForMonitor(const QRect &monitor) const
+{
+  for (auto *screen : QGuiApplication::screens()) {
+    if (screen == nullptr || !screen->geometry().intersects(monitor)) {
+      continue;
+    }
+    const QRect work = screen->availableGeometry().intersected(monitor.isValid() ? monitor : screen->geometry());
+    if (work.isValid()) {
+      return work;
+    }
+  }
+  return monitor;
+}
+
+QRect PhoneController::mapDockRectToWindowSystem(const QRect &logical) const
+{
+  if (!scrcpyPrefersXwayland(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY"))) {
+    return logical;
+  }
+  for (auto *screen : QGuiApplication::screens()) {
+    if (screen == nullptr || !screen->geometry().intersects(logical)) {
+      continue;
+    }
+    const qreal scale = screen->devicePixelRatio();
+    const QRect screenLogical = screen->geometry();
+    const QRect xwayland(
+        static_cast<int>(std::lround(screenLogical.x() * scale)),
+        static_cast<int>(std::lround(screenLogical.y() * scale)),
+        static_cast<int>(std::lround(screenLogical.width() * scale)),
+        static_cast<int>(std::lround(screenLogical.height() * scale))
+    );
+    return mapLogicalRectToXwayland(logical, screenLogical, xwayland);
+  }
+  return logical;
+}
+
+void PhoneController::logDockPlacement(const QString &id, const DockGeometry &dock) const
+{
+  const QRect video = mapDockRectToWindowSystem(dock.video);
+  const QRect bezel = mapDockRectToWindowSystem(dock.bezel);
+  qInfo(
+      "phone %s dock logical video %d,%d %dx%d bezel %d,%d %dx%d window video %d,%d %dx%d bezel %d,%d %dx%d",
+      qPrintable(id), dock.video.x(), dock.video.y(), dock.video.width(), dock.video.height(), dock.bezel.x(),
+      dock.bezel.y(), dock.bezel.width(), dock.bezel.height(), video.x(), video.y(), video.width(), video.height(),
+      bezel.x(), bezel.y(), bezel.width(), bezel.height()
+  );
+}
+
+BezelHelperCommand PhoneController::bezelHelperCommand(const QString &id, const QString &cmd) const
+{
+  BezelHelperCommand command;
+  command.cmd = cmd;
+  command.phoneId = id;
+  const auto runtime = m_runtimes.value(id);
+  command.geometry = mapDockRectToWindowSystem(runtime.dock.bezel);
+  command.pinned = runtime.state.pinned;
+  command.muted = false;
+  command.battery = runtime.battery;
+  PhoneStore store(Settings::store());
+  const auto record = store.phone(id);
+  if (record.has_value()) {
+    command.title = phoneDisplayName(*record);
+    command.muted = record->audioMuted;
+    command.apps = record->apps;
+    command.pinned = record->pinned || runtime.state.pinned;
+  } else {
+    command.title = id;
+  }
+  return command;
+}
+
+bool PhoneController::ensureBezelHelper()
+{
+  if (m_bezelHelperFailed) {
+    return false;
+  }
+  if (!phoneBezelHelperWanted(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY"))) {
+    return false;
+  }
+  if (m_bezelHelper != nullptr && m_bezelHelper->state() != QProcess::NotRunning) {
+    return true;
+  }
+  auto *process = new QProcess(this);
+  auto environment = QProcessEnvironment::systemEnvironment();
+  environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
+  process->setProcessEnvironment(environment);
+  process->setProgram(QCoreApplication::applicationFilePath());
+  process->setArguments({QStringLiteral("--phone-bezel-helper")});
+  process->setProcessChannelMode(QProcess::SeparateChannels);
+  m_bezelHelper = process;
+  m_bezelHelperReady = false;
+  m_bezelHelperPending.clear();
+  connect(process, &QProcess::readyReadStandardOutput, this, [this, process]() {
+    if (m_bezelHelper != process) {
+      return;
+    }
+    m_bezelHelperPending.append(process->readAllStandardOutput());
+    while (true) {
+      const int newline = m_bezelHelperPending.indexOf('\n');
+      if (newline < 0) {
+        break;
+      }
+      const auto line = m_bezelHelperPending.left(newline);
+      m_bezelHelperPending.remove(0, newline + 1);
+      const auto event = decodeBezelHelperEvent(line);
+      if (event.has_value()) {
+        handleBezelHelperEvent(*event);
+      }
+    }
+  });
+  connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+    if (m_bezelHelper != process || error != QProcess::FailedToStart) {
+      return;
+    }
+    qWarning("phone bezel helper failed to start; use Controls");
+    m_bezelHelperFailed = true;
+    m_bezelHelperReady = false;
+  });
+  connect(process, &QProcess::finished, this, [this, process](int, QProcess::ExitStatus) {
+    if (m_bezelHelper != process) {
+      return;
+    }
+    if (!m_bezelHelperFailed) {
+      qWarning("phone bezel helper exited; use Controls");
+    }
+    m_bezelHelperFailed = true;
+    m_bezelHelperReady = false;
+    m_bezelHelper = nullptr;
+    process->deleteLater();
+  });
+  process->start();
+  if (!process->waitForStarted(1500)) {
+    qWarning("phone bezel helper did not start; use Controls");
+    m_bezelHelperFailed = true;
+    process->kill();
+    return false;
+  }
+  qInfo("phone bezel helper started");
+  return true;
+}
+
+void PhoneController::sendBezelHelper(const BezelHelperCommand &command)
+{
+  const auto line = encodeBezelHelperCommand(command);
+  if (!m_bezelHelperReady) {
+    m_bezelHelperQueue.append(line);
+    return;
+  }
+  if (m_bezelHelper == nullptr || m_bezelHelper->state() == QProcess::NotRunning) {
+    return;
+  }
+  m_bezelHelper->write(line);
+}
+
+void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
+{
+  if (event.event == QLatin1String("ready")) {
+    m_bezelHelperReady = true;
+    const auto queued = m_bezelHelperQueue;
+    m_bezelHelperQueue.clear();
+    for (const auto &line : queued) {
+      if (m_bezelHelper != nullptr) {
+        m_bezelHelper->write(line);
+      }
+    }
+    return;
+  }
+  if (event.event != QLatin1String("action") || event.phoneId.isEmpty()) {
+    return;
+  }
+  if (event.action == QLatin1String("pin")) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(event.phoneId);
+    if (record.has_value()) {
+      record->pinned = event.flag;
+      store.save(*record);
+    }
+    runtimeFor(event.phoneId).state.pinned = event.flag;
+    return;
+  }
+  if (event.action == QLatin1String("key")) {
+    const auto key = phoneKeyFromName(event.key);
+    if (key.has_value()) {
+      sendKey(event.phoneId, *key);
+    }
+    return;
+  }
+  if (event.action == QLatin1String("clipboard")) {
+    openClipboardEditor(event.phoneId);
+    return;
+  }
+  if (event.action == QLatin1String("paste")) {
+    executeClipboard(event.phoneId, ClipboardIntent::SendAndPaste, QGuiApplication::clipboard()->text());
+    return;
+  }
+  if (event.action == QLatin1String("hide")) {
+    applyStep(
+        event.phoneId, reduceSession(runtimeFor(event.phoneId).state, sessionConfig(), SessionEvent::HideRequested),
+        false, nullptr
+    );
+    return;
+  }
+  if (event.action == QLatin1String("mute")) {
+    toggleMute(event.phoneId, event.flag);
+    return;
+  }
+  if (event.action == QLatin1String("apps")) {
+    const auto serial = runtimeFor(event.phoneId).scrcpySerial;
+    runToolAsync(
+        adbProgram(),
+        {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
+         QStringLiteral("packages"), QStringLiteral("-3")},
+        4000,
+        [this, phoneId = event.phoneId](int code, const QString &listed) {
+          PhoneStore store(Settings::store());
+          const auto record = store.phone(phoneId);
+          const auto apps = parseLauncherPackages(listed);
+          QString error;
+          if (code != 0) {
+            error = tr("The phone app list could not be read. %1").arg(briefOutput(listed));
+            noteStatus(error);
+          } else if (apps.isEmpty()) {
+            error = tr("The phone returned no launchable third-party apps.");
+          }
+          PinnedAppsDialog dialog(apps, record.has_value() ? record->apps : QList<PhoneApp>{}, nullptr, error);
+          if (dialog.exec() != QDialog::Accepted) {
+            return;
+          }
+          store.setApps(phoneId, dialog.selected());
+          if (m_bezelHelperReady) {
+            sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
+          }
+        }
+    );
+    return;
+  }
+  if (event.action == QLatin1String("launch")) {
+    launchApp(event.phoneId, event.packageName);
+    return;
+  }
+  if (event.action == QLatin1String("drop")) {
+    const auto serial = runtimeFor(event.phoneId).scrcpySerial;
+    for (const auto &path : event.paths) {
+      const auto command = pushFileCommand(serial, path);
+      if (!command.args.isEmpty()) {
+        runToolAsync(adbProgram(), command.args, 20000, [this](int code, const QString &output) {
+          if (code != 0) {
+            noteStatus(tr("A file could not be copied to the phone. %1").arg(briefOutput(output)));
+          }
+        });
+      }
+    }
+  }
+}
+
+void PhoneController::stopBezelHelper()
+{
+  if (m_bezelHelper == nullptr) {
+    return;
+  }
+  BezelHelperCommand quit;
+  quit.cmd = QStringLiteral("quit");
+  if (m_bezelHelper->state() != QProcess::NotRunning) {
+    m_bezelHelper->write(encodeBezelHelperCommand(quit));
+    m_bezelHelper->closeWriteChannel();
+    if (!m_bezelHelper->waitForFinished(500)) {
+      m_bezelHelper->kill();
+      m_bezelHelper->waitForFinished(500);
+    }
+  }
+  m_bezelHelper->deleteLater();
+  m_bezelHelper = nullptr;
+  m_bezelHelperReady = false;
 }
 
 bool PhoneController::featureEnabled() const
@@ -797,8 +1076,9 @@ void PhoneController::refreshPhoneGeometry()
                         runtime.process != nullptr) {
                       restartOwned(job.id, runtime.state.phase == SessionPhase::Visible);
                     } else if (runtime.state.phase == SessionPhase::Visible && runtime.monitor.isValid()) {
-                      runtime.dock = dockOnMonitor(
-                          runtime.monitor, runtime.side, record->width, record->height, runtime.fraction, 148
+                      runtime.dock = placePhoneDock(
+                          runtime.monitor, workAreaForMonitor(runtime.monitor), runtime.side, record->width,
+                          record->height, runtime.trigger, 148
                       );
                       present(job.id);
                     }
@@ -981,29 +1261,13 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   request.audio = !(record.has_value() && record->audioMuted);
   request.placeWindow = true;
   if (show && dock != nullptr) {
-    QRect placed = dock->video;
-    if (scrcpyPrefersXwayland(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY"))) {
-      const auto screens = QGuiApplication::screens();
-      for (auto *screen : screens) {
-        if (screen == nullptr || !screen->geometry().contains(dock->video.center())) {
-          continue;
-        }
-        const qreal scale = screen->devicePixelRatio();
-        const QRect logical = screen->geometry();
-        const QRect xwayland(
-            static_cast<int>(std::lround(logical.x() * scale)), static_cast<int>(std::lround(logical.y() * scale)),
-            static_cast<int>(std::lround(logical.width() * scale)),
-            static_cast<int>(std::lround(logical.height() * scale))
-        );
-        placed = mapLogicalRectToXwayland(dock->video, logical, xwayland);
-        break;
-      }
-    }
+    const QRect placed = mapDockRectToWindowSystem(dock->video);
     request.x = placed.x();
     request.y = placed.y();
     request.width = placed.width();
     request.height = placed.height();
     runtime.dock = *dock;
+    logDockPlacement(id, *dock);
   } else {
     request.x = -32000;
     request.y = -32000;
@@ -1264,7 +1528,12 @@ void PhoneController::present(const QString &id)
   if (record.has_value()) {
     runtime.bezel->setApps(record->apps);
   }
-  if (runtime.bezel->userPlaced()) {
+  const bool helperShown = ensureBezelHelper();
+  if (helperShown) {
+    runtime.bezel->hide();
+    sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
+    logDockPlacement(id, runtime.dock);
+  } else if (runtime.bezel->userPlaced()) {
     if (phoneBezelShouldShow(true, runtime.controlsOpened, false)) {
       runtime.bezel->show();
       runtime.bezel->raise();
@@ -1288,6 +1557,9 @@ void PhoneController::conceal(const QString &id)
   auto &runtime = runtimeFor(id);
   if (runtime.bezel != nullptr) {
     runtime.bezel->hide();
+  }
+  if (m_bezelHelper != nullptr && !m_bezelHelperFailed) {
+    sendBezelHelper(bezelHelperCommand(id, QStringLiteral("hide")));
   }
   runtime.controlsOpened = false;
   if (runtime.sensor != nullptr) {
@@ -1326,6 +1598,7 @@ void PhoneController::restartOwned(const QString &id, bool show)
   const auto monitor = runtime.monitor;
   const auto fraction = runtime.fraction;
   const auto side = runtime.side;
+  const auto trigger = runtime.trigger;
   runtime.restartAfterStop = true;
   runtime.restartShow = show;
   stopOwned(id);
@@ -1334,6 +1607,7 @@ void PhoneController::restartOwned(const QString &id, bool show)
   restarted.monitor = monitor;
   restarted.fraction = fraction;
   restarted.side = side;
+  restarted.trigger = trigger;
   restarted.restartAfterStop = true;
   restarted.restartShow = show;
   if (!restarted.stopping) {
@@ -1342,7 +1616,9 @@ void PhoneController::restartOwned(const QString &id, bool show)
   }
 }
 
-void PhoneController::enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side)
+void PhoneController::enterPhone(
+    const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger
+)
 {
   PhoneStore store(Settings::store());
   const auto record = store.phone(id);
@@ -1358,11 +1634,12 @@ void PhoneController::enterPhone(const QString &id, double fraction, const QRect
   runtime.fraction = fraction;
   runtime.side = side;
   runtime.monitor = monitor;
-  auto dock = dockOnMonitor(monitor, side, record->width, record->height, fraction, 148);
-  if (m_control.warpPointer) {
-    dock = alignPointer(dock, QCursor::pos(), monitor);
-  }
+  runtime.trigger = trigger;
+  const QPoint hit = m_control.warpPointer ? QCursor::pos() : trigger;
+  runtime.trigger = hit;
+  const auto dock = placePhoneDock(monitor, workAreaForMonitor(monitor), side, record->width, record->height, hit, 148);
   runtime.dock = dock;
+  logDockPlacement(id, dock);
   const auto step = reduceSession(runtime.state, sessionConfig(), SessionEvent::EdgeEntered);
   applyStep(id, step, true, &dock);
 }
@@ -1550,7 +1827,7 @@ void PhoneController::launchApp(const QString &id, const QString &packageName)
   auto &runtime = runtimeFor(id);
   const bool hidden = runtime.state.phase != SessionPhase::Visible;
   if (hidden && runtime.monitor.isValid()) {
-    enterPhone(id, runtime.fraction, runtime.monitor, runtime.side);
+    enterPhone(id, runtime.fraction, runtime.monitor, runtime.side, runtime.trigger);
   }
   const auto plan = planAppLaunch(runtime.scrcpySerial, packageName, hidden);
   if (plan.command.args.isEmpty()) {
@@ -1823,6 +2100,10 @@ void PhoneController::refreshPanels()
           connect(controls, &QPushButton::clicked, this, [this, id]() {
             auto &runtime = runtimeFor(id);
             runtime.controlsOpened = true;
+            if (runtime.state.phase == SessionPhase::Visible && ensureBezelHelper()) {
+              sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
+              return;
+            }
             if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
               runtime.bezel->show();
               runtime.bezel->raise();
@@ -1834,7 +2115,10 @@ void PhoneController::refreshPanels()
                 continue;
               }
               const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-              enterPhone(id, 0.5, monitor, edge.side);
+              const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
+                                         ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
+                                         : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
+              enterPhone(id, 0.5, monitor, edge.side, trigger);
               return;
             }
             noteStatus(tr("Drag the phone onto a free edge of this computer before opening its controls."));
@@ -1898,7 +2182,7 @@ void PhoneController::onPortalEdge(const QString &phoneId, int x, int y, int sid
     }
     const QPoint local(x, y);
     const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-    enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side);
+    enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side, local);
     return;
   }
 }
@@ -1995,7 +2279,7 @@ void PhoneController::refreshEdges()
         local = QPoint(along, edge.edgePosition);
       }
       const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-      enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side);
+      enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side, local);
     });
   }
   for (const auto &phone : phones) {

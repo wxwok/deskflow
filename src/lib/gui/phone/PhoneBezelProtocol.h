@@ -1,0 +1,48 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#pragma once
+
+#include "gui/phone/PhoneTypes.h"
+
+#include <QByteArray>
+#include <QRect>
+
+#include <optional>
+
+namespace deskflow::phone {
+
+struct BezelHelperCommand
+{
+  QString cmd;
+  QString phoneId;
+  QString title;
+  QRect geometry;
+  bool pinned = false;
+  bool muted = false;
+  int battery = -1;
+  QList<PhoneApp> apps;
+};
+
+struct BezelHelperEvent
+{
+  QString event;
+  QString phoneId;
+  QString action;
+  QString key;
+  QString packageName;
+  QStringList paths;
+  bool flag = false;
+};
+
+QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command);
+std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &line);
+QByteArray encodeBezelHelperEvent(const BezelHelperEvent &event);
+std::optional<BezelHelperEvent> decodeBezelHelperEvent(const QByteArray &line);
+QString phoneKeyName(PhoneKey key);
+std::optional<PhoneKey> phoneKeyFromName(const QString &name);
+
+} // namespace deskflow::phone
