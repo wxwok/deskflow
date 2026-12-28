@@ -1422,6 +1422,26 @@ bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible)
   return showCommand || wasVisible;
 }
 
+bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode)
+{
+  return phoneMapped && phoneHideModeKeepsVisible(hideMode);
+}
+
+bool phoneHideModeLeftPin(const QString &oldMode, const QString &newMode)
+{
+  return phoneHideModeKeepsVisible(oldMode) && !phoneHideModeKeepsVisible(newMode);
+}
+
+int phoneShowGraceMs()
+{
+  return 1500;
+}
+
+bool phoneHelperHidesBezelOnBlur()
+{
+  return false;
+}
+
 bool phoneDesktopPrefersDark(
     Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
 )

@@ -470,6 +470,7 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     PhoneStore store(Settings::store());
     auto record = store.phone(event.phoneId);
     auto &runtime = runtimeFor(event.phoneId);
+    const QString oldMode = runtime.hideMode;
     PhoneRecord mode = record.value_or(PhoneRecord{});
     mode.hideMode = runtime.hideMode;
     mode.hideModeBeforePin = runtime.hideModeBeforePin;
@@ -485,6 +486,7 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
       store.save(*record);
     }
     applyPhoneWindowAbove(event.phoneId);
+    noteHideModeChange(event.phoneId, oldMode);
     if (m_bezelHelperReady) {
       sendBezelHelper(bezelHelperCommand(event.phoneId, QStringLiteral("update")));
     }
@@ -492,6 +494,7 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
   }
   if (event.action == QLatin1String("options")) {
     auto &runtime = runtimeFor(event.phoneId);
+    const QString oldMode = runtime.hideMode;
     PhoneRecord mode;
     mode.hideMode = runtime.hideMode;
     mode.hideModeBeforePin = runtime.hideModeBeforePin;
@@ -512,6 +515,7 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
       store.save(*record);
     }
     applyPhoneWindowAbove(event.phoneId);
+    noteHideModeChange(event.phoneId, oldMode);
     if (m_bezelHelperReady) {
       sendBezelHelper(bezelHelperCommand(event.phoneId, QStringLiteral("update")));
     }
@@ -714,6 +718,34 @@ void PhoneController::restorePhoneFocus(const QString &id)
        QStringLiteral("windowactivate")},
       1500, [](int, const QString &) {}
   );
+}
+
+void PhoneController::noteHideModeChange(const QString &id, const QString &oldMode)
+{
+  auto &runtime = runtimeFor(id);
+  refreshEdges();
+  if (!phoneHideModeLeftPin(oldMode, runtime.hideMode)) {
+    return;
+  }
+  if (runtime.state.phase != SessionPhase::Visible && !runtime.phoneMapped) {
+    return;
+  }
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  runtime.popupClosedAt = now;
+  runtime.bezelShownAt = now;
+  restorePhoneFocus(id);
+}
+
+void PhoneController::reshowHelperBezel(const QString &id)
+{
+  if (id.isEmpty() || !m_runtimes.contains(id) || !m_bezelHelperReady) {
+    return;
+  }
+  const auto runtime = m_runtimes.value(id);
+  if (runtime.state.phase != SessionPhase::Visible) {
+    return;
+  }
+  sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
 }
 
 void PhoneController::applyPhoneWindowAbove(const QString &id)
@@ -1708,6 +1740,7 @@ void PhoneController::positionForeign(const QString &id)
   }
   moveForeignWindow(scrcpyWindowMatch(id), mapDockRectToWindowSystem(runtime.dock.video), true, [this, id](bool) {
     applyPhoneWindowAbove(id);
+    reshowHelperBezel(id);
   });
   runtime.phoneMapped = true;
   if (m_control.warpPointer) {
@@ -1761,6 +1794,7 @@ void PhoneController::present(const QString &id)
     });
     connect(runtime.bezel, &PhoneBezel::pinToggled, this, [this](const QString &phoneId, bool pinned) {
       auto &runtime = runtimeFor(phoneId);
+      const QString oldMode = runtime.hideMode;
       PhoneRecord mode;
       mode.hideMode = runtime.hideMode;
       mode.hideModeBeforePin = runtime.hideModeBeforePin;
@@ -1778,6 +1812,7 @@ void PhoneController::present(const QString &id)
         modeStore.save(*modeRecord);
       }
       applyPhoneWindowAbove(phoneId);
+      noteHideModeChange(phoneId, oldMode);
       if (m_bezelHelperReady) {
         sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
       }
@@ -1888,6 +1923,7 @@ void PhoneController::present(const QString &id)
     }
   }
   positionForeign(id);
+  refreshEdges();
   showKeyboardHint(id);
 }
 
@@ -1909,6 +1945,7 @@ void PhoneController::conceal(const QString &id)
   }
   runtime.phoneMapped = false;
   runtime.pointerOutsideMs = 0;
+  refreshEdges();
 }
 
 void PhoneController::stopOwned(const QString &id)
@@ -1968,6 +2005,9 @@ void PhoneController::enterPhone(
   }
   resetDeadSession(id);
   auto &runtime = runtimeFor(id);
+  if (phonePinnedSessionIgnoresHotEdge(runtime.phoneMapped, runtime.hideMode)) {
+    return;
+  }
   if (!runtime.wasOnline || runtime.scrcpySerial.isEmpty()) {
     noteStatus(tr("That phone is offline, so the edge does nothing. It is not marked Disabled."));
     return;
@@ -2001,7 +2041,7 @@ void PhoneController::watchBezelFocus()
       continue;
     }
     const bool restoreGrace = phoneFocusRestoreGraceActive(now, runtime.popupClosedAt);
-    const bool grace = now - runtime.bezelShownAt < 500 || restoreGrace;
+    const bool grace = now - runtime.bezelShownAt < phoneShowGraceMs() || restoreGrace;
     const bool phoneActive = active != 0 && desktopWindowTitleContains(active, scrcpyWindowMatch(id));
     const bool optionsActive =
         runtime.optionsOpen || runtime.popupCount > 0 || (runtime.bezel != nullptr && runtime.bezel->optionsOpen());
@@ -2038,11 +2078,8 @@ void PhoneController::watchBezelFocus()
           const bool stillInside =
               video.contains(latest) || again.pointerInBezel || again.pointerInOptions || runtime.bezel->optionsOpen();
           if (!stillInside) {
-            runtime.bezel->hide();
-            if (m_control.hideWindow) {
-              moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
-            }
-            runtime.phoneMapped = false;
+            conceal(id);
+            runtime.state.phase = SessionPhase::Visible;
           }
         }
       }
@@ -2066,11 +2103,8 @@ void PhoneController::watchBezelFocus()
         phoneFocusRestoreGraceActive(QDateTime::currentMSecsSinceEpoch(), runtime.popupClosedAt)) {
       continue;
     }
-    runtime.bezel->hide();
-    if (m_control.hideWindow) {
-      moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
-    }
-    runtime.phoneMapped = false;
+    conceal(id);
+    runtime.state.phase = SessionPhase::Visible;
   }
 }
 
@@ -2666,6 +2700,10 @@ void PhoneController::refreshEdges()
     }
     if (!online) {
       placedOffline = true;
+      continue;
+    }
+    const auto runtime = m_runtimes.value(record.id);
+    if (phonePinnedSessionIgnoresHotEdge(runtime.phoneMapped, runtime.hideMode)) {
       continue;
     }
     PhoneLayoutItem item;

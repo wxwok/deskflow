@@ -91,7 +91,7 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
     setWindowTitle(tr("Phone controls"));
     resize(240, 560);
   } else {
-    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
+    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool | Qt::WindowStaysOnTopHint);
   }
   setAcceptDrops(true);
   setFocusPolicy(Qt::ClickFocus);

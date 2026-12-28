@@ -222,6 +222,7 @@ private:
     }
     if (command->cmd == QLatin1String("hide")) {
       m_wanted.remove(command->phoneId);
+      m_blurSent.remove(command->phoneId);
       if (auto *bezel = m_bezels.value(command->phoneId, nullptr)) {
         bezel->hide();
       }
@@ -243,22 +244,26 @@ private:
     bezel->setBattery(command->battery, command->batteryCharging);
     bezel->setHideMode(command->hideMode, command->autoHideDelayMs);
     const bool wasVisible = bezel->isVisible();
-    const bool wantOnTop = phoneHideModeKeepsVisible(command->hideMode);
-    if (bezel->windowFlags().testFlag(Qt::WindowStaysOnTopHint) != wantOnTop) {
-      bezel->setWindowFlag(Qt::WindowStaysOnTopHint, wantOnTop);
+    if (!bezel->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
+      bezel->setWindowFlag(Qt::WindowStaysOnTopHint, true);
     }
     bezel->setApps(command->apps);
     m_titles.insert(command->phoneId, command->phoneTitle);
-    const bool popupClosed = m_commands.value(command->phoneId).popupOpen && !command->popupOpen;
+    const auto previous = m_commands.value(command->phoneId);
+    const bool popupClosed = previous.popupOpen && !command->popupOpen;
+    const bool leftPin = phoneHideModeLeftPin(previous.hideMode, command->hideMode);
     m_commands.insert(command->phoneId, *command);
     if (command->cmd == QLatin1String("show")) {
       m_wanted.insert(command->phoneId);
       m_shownAt.insert(command->phoneId, QDateTime::currentMSecsSinceEpoch());
+      m_blurSent.remove(command->phoneId);
     }
-    if (popupClosed && m_wanted.contains(command->phoneId)) {
+    if ((popupClosed || leftPin) && m_wanted.contains(command->phoneId)) {
       const qint64 now = QDateTime::currentMSecsSinceEpoch();
       m_shownAt.insert(command->phoneId, now);
       m_popupClosedAt.insert(command->phoneId, now);
+      m_pointerOutsideMs.insert(command->phoneId, 0);
+      m_blurSent.remove(command->phoneId);
     }
     if (m_wanted.contains(command->phoneId) &&
         phoneHelperUpdateKeepsBezelVisible(command->cmd == QLatin1String("show"), wasVisible)) {
@@ -280,7 +285,7 @@ private:
         continue;
       }
       const bool restoreGrace = phoneFocusRestoreGraceActive(now, m_popupClosedAt.value(it.key(), 0));
-      const bool grace = now - m_shownAt.value(it.key(), 0) < 500 || restoreGrace;
+      const bool grace = now - m_shownAt.value(it.key(), 0) < phoneShowGraceMs() || restoreGrace;
       const QString needle = m_titles.value(it.key(), scrcpyWindowMatch(it.key()));
       const bool phoneActive = active != 0 && desktopWindowTitleContains(active, needle);
       const auto command = m_commands.value(it.key());
@@ -330,13 +335,16 @@ private:
               command.video.contains(latest) || again.pointerInBezel || again.pointerInOptions ||
               bezel->optionsOpen() || command.popupOpen ||
               phoneFocusRestoreGraceActive(QDateTime::currentMSecsSinceEpoch(), m_popupClosedAt.value(it.key(), 0));
-          if (!stillInside) {
-            bezel->hide();
+          if (!stillInside && !m_blurSent.contains(it.key())) {
+            if (phoneHelperHidesBezelOnBlur()) {
+              bezel->hide();
+            }
             BezelHelperEvent blur;
             blur.event = QStringLiteral("action");
             blur.phoneId = it.key();
             blur.action = QStringLiteral("blur");
             writeEvent(blur);
+            m_blurSent.insert(it.key());
             outsideMs = 0;
           }
         }
@@ -361,12 +369,18 @@ private:
           phoneFocusRestoreGraceActive(QDateTime::currentMSecsSinceEpoch(), m_popupClosedAt.value(it.key(), 0))) {
         continue;
       }
-      bezel->hide();
+      if (m_blurSent.contains(it.key())) {
+        continue;
+      }
+      if (phoneHelperHidesBezelOnBlur()) {
+        bezel->hide();
+      }
       BezelHelperEvent blur;
       blur.event = QStringLiteral("action");
       blur.phoneId = it.key();
       blur.action = QStringLiteral("blur");
       writeEvent(blur);
+      m_blurSent.insert(it.key());
     }
   }
 
@@ -481,6 +495,7 @@ private:
   QHash<QString, QRect> m_bezelNative;
   QHash<QString, int> m_pointerOutsideMs;
   QSet<QString> m_wanted;
+  QSet<QString> m_blurSent;
 };
 
 } // namespace

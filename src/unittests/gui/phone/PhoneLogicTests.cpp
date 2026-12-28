@@ -142,6 +142,7 @@ private Q_SLOTS:
   void bezelClicksAndOptionsStayActiveDuringFocusLoss();
   void phonePopupsKeepFocusAndHelperRestartsAfterASingleExit();
   void pinAndOptionsPersistHideModeAndHelperUpdateKeepsTheBezelVisible();
+  void pinnedVisiblePhoneSkipsHotEdgeAndUnpinKeepsFocusGrace();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1443,6 +1444,37 @@ void PhoneLogicTests::pinAndOptionsPersistHideModeAndHelperUpdateKeepsTheBezelVi
   if (phoneHelperUpdateKeepsBezelVisible(false, wasVisible)) {
     bezel.show();
   }
+  QVERIFY(bezel.isVisible());
+}
+
+void PhoneLogicTests::pinnedVisiblePhoneSkipsHotEdgeAndUnpinKeepsFocusGrace()
+{
+  QVERIFY(phonePinnedSessionIgnoresHotEdge(true, QStringLiteral("pin")));
+  QVERIFY(!phonePinnedSessionIgnoresHotEdge(true, QStringLiteral("focus_loss")));
+  QVERIFY(!phonePinnedSessionIgnoresHotEdge(false, QStringLiteral("pin")));
+  QVERIFY(!phonePinnedSessionIgnoresHotEdge(false, QStringLiteral("pointer_leave")));
+
+  QVERIFY(phoneHideModeLeftPin(QStringLiteral("pin"), QStringLiteral("focus_loss")));
+  QVERIFY(phoneHideModeLeftPin(QStringLiteral("pin"), QStringLiteral("pointer_leave")));
+  QVERIFY(!phoneHideModeLeftPin(QStringLiteral("focus_loss"), QStringLiteral("pin")));
+  QVERIFY(!phoneHideModeLeftPin(QStringLiteral("pin"), QStringLiteral("pin")));
+
+  const qint64 now = 5000;
+  QVERIFY(phoneFocusRestoreGraceActive(now + 200, now));
+  QVERIFY(!phoneFocusLossShouldHide(
+      QStringLiteral("focus_loss"), phoneFocusRestoreGraceActive(now + 200, now), false, false, false
+  ));
+  QVERIFY(phoneShowGraceMs() >= 1500);
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), phoneShowGraceMs() > 500, false, false, false));
+
+  QVERIFY(!phoneHelperHidesBezelOnBlur());
+
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  bezel.setHideMode(QStringLiteral("focus_loss"), 3000);
+  QVERIFY(bezel.windowFlags().testFlag(Qt::WindowStaysOnTopHint));
+  bezel.setHideMode(QStringLiteral("pin"), 3000);
+  QVERIFY(bezel.windowFlags().testFlag(Qt::WindowStaysOnTopHint));
+  bezel.show();
   QVERIFY(bezel.isVisible());
 }
 

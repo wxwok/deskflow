@@ -545,6 +545,14 @@ PhoneRecord applyPhonePinButton(PhoneRecord record, bool pinned);
 PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, int autoHideDelayMs);
 //! A helper update must re-show a bezel that setWindowFlag hid.
 bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible);
+//! A visible pinned phone does not arm its hot edge.
+bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode);
+//! Leaving Pin while the phone is shown needs a focus-restore grace window.
+bool phoneHideModeLeftPin(const QString &oldMode, const QString &newMode);
+//! Initial show grace while scrcpy is still being mapped.
+int phoneShowGraceMs();
+//! The helper reports blur and lets the controller hide the bezel with scrcpy.
+bool phoneHelperHidesBezelOnBlur();
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

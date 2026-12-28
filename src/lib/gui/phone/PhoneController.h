@@ -134,6 +134,8 @@ private:
   void restorePhoneFocus(const QString &id);
   void restartBezelHelperIfNeeded();
   void applyPhoneWindowAbove(const QString &id);
+  void noteHideModeChange(const QString &id, const QString &oldMode);
+  void reshowHelperBezel(const QString &id);
   void watchLeave();
   void watchBezelFocus();
   void sendKey(const QString &id, PhoneKey key);
