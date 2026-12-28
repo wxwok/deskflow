@@ -27,6 +27,7 @@
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDateTime>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -337,6 +338,7 @@ BezelHelperCommand PhoneController::bezelHelperCommand(const QString &id, const 
   command.batteryCharging = runtime.batteryCharging;
   command.hideMode = runtime.hideMode;
   command.autoHideDelayMs = runtime.autoHideDelayMs;
+  command.popupOpen = runtime.popupCount > 0 || runtime.optionsOpen;
   command.pinned = runtime.state.pinned;
   command.muted = false;
   command.battery = runtime.battery;
@@ -364,6 +366,7 @@ bool PhoneController::ensureBezelHelper()
   if (m_bezelHelper != nullptr && m_bezelHelper->state() != QProcess::NotRunning) {
     return true;
   }
+  m_bezelHelperStopping = false;
   auto *process = new QProcess(this);
   auto environment = QProcessEnvironment::systemEnvironment();
   environment.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("xcb"));
@@ -397,25 +400,34 @@ bool PhoneController::ensureBezelHelper()
       return;
     }
     qWarning("phone bezel helper failed to start; use Controls");
-    m_bezelHelperFailed = true;
+    m_bezelHelperFailed = phoneBezelHelperShouldGiveUp(true, m_bezelHelperCrashes);
     m_bezelHelperReady = false;
   });
   connect(process, &QProcess::finished, this, [this, process](int, QProcess::ExitStatus) {
     if (m_bezelHelper != process) {
       return;
     }
-    if (!m_bezelHelperFailed) {
-      qWarning("phone bezel helper exited; use Controls");
-    }
-    m_bezelHelperFailed = true;
     m_bezelHelperReady = false;
     m_bezelHelper = nullptr;
     process->deleteLater();
+    if (m_bezelHelperStopping) {
+      return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_bezelHelperCrashes = phoneBezelHelperCrashCount(m_bezelHelperCrashes, m_bezelHelperCrashAt, now);
+    m_bezelHelperCrashAt = now;
+    if (phoneBezelHelperShouldGiveUp(false, m_bezelHelperCrashes)) {
+      qWarning("phone bezel helper exited; use Controls");
+      m_bezelHelperFailed = true;
+      return;
+    }
+    qWarning("phone bezel helper exited; restarting");
+    QTimer::singleShot(0, this, [this]() { restartBezelHelperIfNeeded(); });
   });
   process->start();
   if (!process->waitForStarted(1500)) {
     qWarning("phone bezel helper did not start; use Controls");
-    m_bezelHelperFailed = true;
+    m_bezelHelperFailed = phoneBezelHelperShouldGiveUp(true, m_bezelHelperCrashes);
     process->kill();
     return false;
   }
@@ -440,6 +452,8 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
 {
   if (event.event == QLatin1String("ready")) {
     m_bezelHelperReady = true;
+    m_bezelHelperCrashes = 0;
+    m_bezelHelperCrashAt = 0;
     const auto queued = m_bezelHelperQueue;
     m_bezelHelperQueue.clear();
     for (const auto &line : queued) {
@@ -502,12 +516,28 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     return;
   }
   if (event.action == QLatin1String("options_open")) {
-    runtimeFor(event.phoneId).optionsOpen = event.flag;
+    auto &runtime = runtimeFor(event.phoneId);
+    runtime.optionsOpen = event.flag;
+    if (event.flag) {
+      runtime.popupClosedAt = 0;
+    } else {
+      runtime.popupClosedAt = QDateTime::currentMSecsSinceEpoch();
+      runtime.bezelShownAt = runtime.popupClosedAt;
+      restorePhoneFocus(event.phoneId);
+    }
+    if (m_bezelHelperReady) {
+      sendBezelHelper(bezelHelperCommand(event.phoneId, QStringLiteral("update")));
+    }
+    return;
+  }
+  if (event.action == QLatin1String("focus_phone")) {
+    restorePhoneFocus(event.phoneId);
     return;
   }
   if (event.action == QLatin1String("blur")) {
     auto &runtime = runtimeFor(event.phoneId);
-    if (runtime.optionsOpen) {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (runtime.optionsOpen || runtime.popupCount > 0 || phoneFocusRestoreGraceActive(now, runtime.popupClosedAt)) {
       return;
     }
     const QPoint pointer = desktopPointerPosition();
@@ -520,12 +550,10 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     if (desktopPointerButtonsDown() && bezelRect.contains(pointer)) {
       return;
     }
-    if (!runtime.optionsOpen && phoneHideModeHidesOnFocusLoss(runtime.hideMode) &&
-        runtime.state.phase == SessionPhase::Visible) {
+    if (phoneHideModeHidesOnFocusLoss(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
       runtime.state.phase = SessionPhase::Visible;
-    } else if (!runtime.optionsOpen && phoneHideModeHidesOnPointerLeave(runtime.hideMode) &&
-               runtime.state.phase == SessionPhase::Visible) {
+    } else if (phoneHideModeHidesOnPointerLeave(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
       runtime.state.phase = SessionPhase::Visible;
     }
@@ -575,8 +603,11 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
           } else if (apps.isEmpty()) {
             error = tr("The phone returned no launchable third-party apps.");
           }
+          beginPhonePopup(phoneId);
           PinnedAppsDialog dialog(apps, record.has_value() ? record->apps : QList<PhoneApp>{}, nullptr, error);
-          if (dialog.exec() != QDialog::Accepted) {
+          const int accepted = dialog.exec();
+          endPhonePopup(phoneId);
+          if (accepted != QDialog::Accepted) {
             return;
           }
           store.setApps(phoneId, dialog.selected());
@@ -611,6 +642,7 @@ void PhoneController::stopBezelHelper()
   if (m_bezelHelper == nullptr) {
     return;
   }
+  m_bezelHelperStopping = true;
   BezelHelperCommand quit;
   quit.cmd = QStringLiteral("quit");
   if (m_bezelHelper->state() != QProcess::NotRunning) {
@@ -624,6 +656,84 @@ void PhoneController::stopBezelHelper()
   m_bezelHelper->deleteLater();
   m_bezelHelper = nullptr;
   m_bezelHelperReady = false;
+}
+
+void PhoneController::beginPhonePopup(const QString &id)
+{
+  if (id.isEmpty()) {
+    return;
+  }
+  auto &runtime = runtimeFor(id);
+  ++runtime.popupCount;
+  runtime.popupClosedAt = 0;
+  if (m_bezelHelperReady) {
+    sendBezelHelper(bezelHelperCommand(id, QStringLiteral("update")));
+  }
+}
+
+void PhoneController::endPhonePopup(const QString &id)
+{
+  if (id.isEmpty() || !m_runtimes.contains(id)) {
+    return;
+  }
+  auto &runtime = runtimeFor(id);
+  runtime.popupCount = std::max(0, runtime.popupCount - 1);
+  if (runtime.popupCount > 0 || runtime.optionsOpen) {
+    if (m_bezelHelperReady) {
+      sendBezelHelper(bezelHelperCommand(id, QStringLiteral("update")));
+    }
+    return;
+  }
+  runtime.popupClosedAt = QDateTime::currentMSecsSinceEpoch();
+  runtime.bezelShownAt = runtime.popupClosedAt;
+  restorePhoneFocus(id);
+  if (m_bezelHelperReady) {
+    sendBezelHelper(bezelHelperCommand(id, QStringLiteral("update")));
+  }
+}
+
+void PhoneController::restorePhoneFocus(const QString &id)
+{
+  if (id.isEmpty() || !m_runtimes.contains(id)) {
+    return;
+  }
+  auto &runtime = runtimeFor(id);
+  if (runtime.state.phase != SessionPhase::Visible) {
+    return;
+  }
+  runtime.popupClosedAt = QDateTime::currentMSecsSinceEpoch();
+  runtime.bezelShownAt = runtime.popupClosedAt;
+  if (!m_control.findWindow) {
+    return;
+  }
+  runToolAsync(
+      QStringLiteral("xdotool"),
+      {QStringLiteral("search"), QStringLiteral("--name"), scrcpyWindowMatch(id), QStringLiteral("windowraise"),
+       QStringLiteral("windowactivate")},
+      1500, [](int, const QString &) {}
+  );
+}
+
+void PhoneController::restartBezelHelperIfNeeded()
+{
+  if (m_bezelHelperFailed || m_bezelHelperStopping) {
+    return;
+  }
+  bool visible = false;
+  for (auto it = m_runtimes.cbegin(); it != m_runtimes.cend(); ++it) {
+    if (it->state.phase == SessionPhase::Visible) {
+      visible = true;
+      break;
+    }
+  }
+  if (!visible || !ensureBezelHelper()) {
+    return;
+  }
+  for (auto it = m_runtimes.cbegin(); it != m_runtimes.cend(); ++it) {
+    if (it->state.phase == SessionPhase::Visible) {
+      sendBezelHelper(bezelHelperCommand(it.key(), QStringLiteral("show")));
+    }
+  }
 }
 
 bool PhoneController::featureEnabled() const
@@ -1634,7 +1744,13 @@ void PhoneController::present(const QString &id)
         }
     );
     connect(runtime.bezel, &PhoneBezel::optionsOpenChanged, this, [this](const QString &phoneId, bool open) {
-      runtimeFor(phoneId).optionsOpen = open;
+      auto &runtime = runtimeFor(phoneId);
+      runtime.optionsOpen = open;
+      if (!open) {
+        runtime.popupClosedAt = QDateTime::currentMSecsSinceEpoch();
+        runtime.bezelShownAt = runtime.popupClosedAt;
+        restorePhoneFocus(phoneId);
+      }
     });
     connect(runtime.bezel, &PhoneBezel::pinToggled, this, [this](const QString &phoneId, bool pinned) {
       PhoneStore store(Settings::store());
@@ -1710,10 +1826,13 @@ void PhoneController::present(const QString &id)
             } else if (apps.isEmpty()) {
               error = tr("The phone returned no launchable third-party apps.");
             }
+            beginPhonePopup(phoneId);
             PinnedAppsDialog dialog(
                 apps, record.has_value() ? record->apps : QList<PhoneApp>{}, runtimeFor(phoneId).bezel, error
             );
-            if (dialog.exec() != QDialog::Accepted) {
+            const int accepted = dialog.exec();
+            endPhonePopup(phoneId);
+            if (accepted != QDialog::Accepted) {
               return;
             }
             store.setApps(phoneId, dialog.selected());
@@ -1875,7 +1994,9 @@ void PhoneController::enterPhone(
 
 void PhoneController::watchBezelFocus()
 {
-  if (m_bezelHelper != nullptr && !m_bezelHelperFailed) {
+  if (!m_bezelHelperFailed &&
+      (m_bezelHelper != nullptr ||
+       phoneBezelHelperWanted(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY")))) {
     return;
   }
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -1886,9 +2007,11 @@ void PhoneController::watchBezelFocus()
     if (runtime.state.phase != SessionPhase::Visible || runtime.bezel == nullptr || runtime.bezel->userPlaced()) {
       continue;
     }
-    const bool grace = now - runtime.bezelShownAt < 500;
+    const bool restoreGrace = phoneFocusRestoreGraceActive(now, runtime.popupClosedAt);
+    const bool grace = now - runtime.bezelShownAt < 500 || restoreGrace;
     const bool phoneActive = active != 0 && desktopWindowTitleContains(active, scrcpyWindowMatch(id));
-    const bool optionsActive = runtime.optionsOpen || (runtime.bezel != nullptr && runtime.bezel->optionsOpen());
+    const bool optionsActive =
+        runtime.optionsOpen || runtime.popupCount > 0 || (runtime.bezel != nullptr && runtime.bezel->optionsOpen());
     const QRect video = mapDockRectToWindowSystem(runtime.dock.video);
     const QRect bezelRect = mapDockRectToWindowSystem(runtime.dock.bezel);
     QRect optionsRect;
@@ -1913,7 +2036,8 @@ void PhoneController::watchBezelFocus()
       if (phoneHideModeHidesOnPointerLeave(runtime.hideMode)) {
         const QPoint pointer = desktopPointerPosition();
         const bool inside = video.contains(pointer) || sample.pointerInBezel || sample.pointerInOptions ||
-                            bezelRect.contains(pointer) || (optionsRect.isValid() && optionsRect.contains(pointer));
+                            bezelRect.contains(pointer) || (optionsRect.isValid() && optionsRect.contains(pointer)) ||
+                            restoreGrace;
         if (advancePhonePointerLeave(inside, optionsActive, runtime.autoHideDelayMs, 50, runtime.pointerOutsideMs)) {
           const auto again =
               sampleBezelDesktop(bezelWin, runtime.bezel->optionsWinId(), bezelRect, optionsRect, active);
@@ -1944,7 +2068,9 @@ void PhoneController::watchBezelFocus()
     if (phoneBezelInteractionActive(
             again.pointerInBezel, again.pointerInOptions, again.buttonPressedOnBezel, again.bezelOrChildFocused,
             again.activeWindowIsBezelOrChild, runtime.bezel->optionsOpen()
-        )) {
+        ) ||
+        runtime.popupCount > 0 ||
+        phoneFocusRestoreGraceActive(QDateTime::currentMSecsSinceEpoch(), runtime.popupClosedAt)) {
       continue;
     }
     runtime.bezel->hide();
@@ -2094,10 +2220,26 @@ void PhoneController::openClipboardEditor(const QString &phoneId)
     return;
   }
   m_editorPhone = id;
+  if (!m_editorPopupHeld) {
+    beginPhonePopup(id);
+    m_editorPopupHeld = true;
+  }
   if (m_editor == nullptr) {
     m_editor = new ClipboardEditor(qobject_cast<QWidget *>(parent()));
     m_editor->setAttribute(Qt::WA_DeleteOnClose);
-    connect(m_editor, &QObject::destroyed, this, [this]() { m_editor = nullptr; });
+    connect(m_editor, &QObject::destroyed, this, [this]() {
+      m_editor = nullptr;
+      if (m_editorPopupHeld) {
+        m_editorPopupHeld = false;
+        endPhonePopup(m_editorPhone);
+      }
+    });
+    connect(m_editor, &QDialog::finished, this, [this](int) {
+      if (m_editorPopupHeld) {
+        m_editorPopupHeld = false;
+        endPhonePopup(m_editorPhone);
+      }
+    });
     connect(m_editor, &ClipboardEditor::loadRequested, this, [this]() {
       if (m_editor == nullptr) {
         return;
@@ -2125,6 +2267,10 @@ void PhoneController::openClipboardEditor(const QString &phoneId)
     connect(m_editor, &ClipboardEditor::sendPasteRequested, this, [this](const QString &text) {
       if (m_editor != nullptr) {
         m_editor->hide();
+      }
+      if (m_editorPopupHeld) {
+        m_editorPopupHeld = false;
+        endPhonePopup(m_editorPhone);
       }
       executeClipboard(m_editorPhone, ClipboardIntent::SendAndPaste, text);
     });
@@ -2272,7 +2418,7 @@ void PhoneController::showKeyboardHint(const QString &id)
   }
   record->keyboardHintSeen = true;
   store.save(*record);
-  auto *box = new QMessageBox(runtimeFor(id).bezel);
+  auto *box = new QMessageBox(m_bezelHelperReady ? nullptr : runtimeFor(id).bezel);
   box->setAttribute(Qt::WA_DeleteOnClose);
   box->setWindowTitle(tr("Phone keyboard"));
   box->setIcon(QMessageBox::Information);
@@ -2281,6 +2427,8 @@ void PhoneController::showKeyboardHint(const QString &id)
       tr("The phone window is started with --keyboard=uhid. Physical keyboard layout is scrcpy Alt+K.")
   );
   box->setModal(false);
+  beginPhonePopup(id);
+  connect(box, &QMessageBox::finished, this, [this, id](int) { endPhonePopup(id); });
   box->show();
 }
 

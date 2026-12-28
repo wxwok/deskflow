@@ -140,6 +140,7 @@ private Q_SLOTS:
   void alreadyVisiblePhoneDoesNotRemapOnTheNextHotEdge();
   void phoneHideModesDecideFocusPointerLeaveAndOptionsPause();
   void bezelClicksAndOptionsStayActiveDuringFocusLoss();
+  void phonePopupsKeepFocusAndHelperRestartsAfterASingleExit();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1371,6 +1372,36 @@ void PhoneLogicTests::bezelClicksAndOptionsStayActiveDuringFocusLoss()
   QCOMPARE(outsideMs, 0);
 }
 
+void PhoneLogicTests::phonePopupsKeepFocusAndHelperRestartsAfterASingleExit()
+{
+  QVERIFY(phonePopupKeepsFocus(true));
+  QVERIFY(!phonePopupKeepsFocus(false));
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, false, phonePopupKeepsFocus(true)));
+
+  int outsideMs = 0;
+  QVERIFY(!advancePhonePointerLeave(false, phonePopupKeepsFocus(true), 3000, 4000, outsideMs));
+  QCOMPARE(outsideMs, 0);
+
+  const qint64 closedAt = 1000;
+  QVERIFY(phoneFocusRestoreGraceActive(closedAt + 200, closedAt));
+  QVERIFY(!phoneFocusLossShouldHide(
+      QStringLiteral("focus_loss"), phoneFocusRestoreGraceActive(closedAt + 200, closedAt), false, false, false
+  ));
+  QVERIFY(!phoneFocusRestoreGraceActive(closedAt + 900, closedAt));
+  QVERIFY(phoneFocusLossShouldHide(
+      QStringLiteral("focus_loss"), phoneFocusRestoreGraceActive(closedAt + 900, closedAt), false, false, false
+  ));
+
+  QCOMPARE(phoneBezelHelperCrashCount(0, 0, 5000), 1);
+  QVERIFY(!phoneBezelHelperShouldGiveUp(false, 1));
+  QCOMPARE(phoneBezelHelperCrashCount(1, 5000, 6000), 2);
+  QCOMPARE(phoneBezelHelperCrashCount(2, 6000, 7000), 3);
+  QVERIFY(phoneBezelHelperShouldGiveUp(false, 3));
+  QVERIFY(phoneBezelHelperShouldGiveUp(true, 1));
+  QCOMPARE(phoneBezelHelperCrashCount(3, 7000, 20000), 1);
+  QVERIFY(!phoneBezelHelperShouldGiveUp(false, 1));
+}
+
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()
 {
   BezelHelperCommand show;
@@ -1378,11 +1409,13 @@ void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()
   show.phoneId = QStringLiteral("R3CM4006YGJ");
   show.hideMode = QStringLiteral("pointer_leave");
   show.autoHideDelayMs = 4500;
+  show.popupOpen = true;
   show.video = QRect(6666, 384, 1638, 3456);
   const auto decoded = decodeBezelHelperCommand(encodeBezelHelperCommand(show));
   QVERIFY(decoded.has_value());
   QCOMPARE(decoded->hideMode, QStringLiteral("pointer_leave"));
   QCOMPARE(decoded->autoHideDelayMs, 4500);
+  QVERIFY(decoded->popupOpen);
   QCOMPARE(decoded->video, show.video);
 
   BezelHelperEvent event;

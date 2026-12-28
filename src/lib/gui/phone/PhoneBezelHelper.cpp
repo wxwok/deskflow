@@ -22,6 +22,7 @@
 #include <QSocketNotifier>
 #include <QTextStream>
 #include <QTimer>
+#include <QWidget>
 #include <QWindow>
 
 #if defined(Q_OS_UNIX)
@@ -111,6 +112,29 @@ QRect qtLogicalRectToXwaylandNative(
   const int x = screen.topLeft.x() + qRound((logical.x() - screen.topLeft.x()) * dpr);
   const int y = screen.topLeft.y() + qRound((logical.y() - screen.topLeft.y()) * dpr);
   return QRect(x, y, qMax(1, qRound(logical.width() * dpr)), qMax(1, qRound(logical.height() * dpr)));
+}
+
+BezelDesktopSample sampleHelperGroup(quintptr active)
+{
+  BezelDesktopSample sample;
+  const QPoint pointer = desktopPointerPosition();
+  const quintptr focus = desktopFocusWindow();
+  for (auto *widget : QApplication::topLevelWidgets()) {
+    if (widget == nullptr || !widget->isVisible()) {
+      continue;
+    }
+    const quintptr window = static_cast<quintptr>(widget->winId());
+    QRect rect = desktopWindowRect(window);
+    if (!rect.isValid()) {
+      rect = widget->frameGeometry();
+    }
+    sample.pointerInBezel = sample.pointerInBezel || (rect.isValid() && rect.contains(pointer));
+    sample.bezelOrChildFocused = sample.bezelOrChildFocused || desktopWindowBelongsTo(focus, window);
+    sample.activeWindowIsBezelOrChild = sample.activeWindowIsBezelOrChild || desktopWindowBelongsTo(active, window);
+  }
+  sample.pointerInOptions = sample.pointerInBezel;
+  sample.buttonPressedOnBezel = desktopPointerButtonsDown() && sample.pointerInBezel;
+  return sample;
 }
 
 void placeHelperBezel(PhoneBezel *bezel, const QRect &logical, const QRect &nativeAnchor)
@@ -221,10 +245,16 @@ private:
     bezel->setWindowFlag(Qt::WindowStaysOnTopHint, phoneHideModeKeepsVisible(command->hideMode));
     bezel->setApps(command->apps);
     m_titles.insert(command->phoneId, command->phoneTitle);
+    const bool popupClosed = m_commands.value(command->phoneId).popupOpen && !command->popupOpen;
     m_commands.insert(command->phoneId, *command);
     if (command->cmd == QLatin1String("show")) {
       m_wanted.insert(command->phoneId);
       m_shownAt.insert(command->phoneId, QDateTime::currentMSecsSinceEpoch());
+    }
+    if (popupClosed && m_wanted.contains(command->phoneId)) {
+      const qint64 now = QDateTime::currentMSecsSinceEpoch();
+      m_shownAt.insert(command->phoneId, now);
+      m_popupClosedAt.insert(command->phoneId, now);
     }
     if (m_wanted.contains(command->phoneId) && (command->cmd == QLatin1String("show") || bezel->isVisible())) {
       const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
@@ -244,11 +274,13 @@ private:
       if (bezel == nullptr || !m_wanted.contains(it.key())) {
         continue;
       }
-      const bool grace = now - m_shownAt.value(it.key(), 0) < 500;
+      const bool restoreGrace = phoneFocusRestoreGraceActive(now, m_popupClosedAt.value(it.key(), 0));
+      const bool grace = now - m_shownAt.value(it.key(), 0) < 500 || restoreGrace;
       const QString needle = m_titles.value(it.key(), scrcpyWindowMatch(it.key()));
       const bool phoneActive = active != 0 && desktopWindowTitleContains(active, needle);
       const auto command = m_commands.value(it.key());
       const bool optionsOpen = bezel->optionsOpen();
+      const bool popupOpen = phonePopupKeepsFocus(command.popupOpen || optionsOpen);
       const QRect nativeAnchor = command.video.isValid() ? command.video : command.geometry;
       const auto screens = currentXcbScreens();
       const QRect bezelNative = m_bezelNative.value(it.key(), command.geometry);
@@ -257,31 +289,42 @@ private:
         optionsNative = qtLogicalRectToXwaylandNative(bezel->optionsFrameGeometry(), screens, nativeAnchor);
       }
       const quintptr bezelWin = bezel->isVisible() ? static_cast<quintptr>(bezel->winId()) : 0;
-      const auto sample = sampleBezelDesktop(bezelWin, bezel->optionsWinId(), bezelNative, optionsNative, active);
+      const auto bezelSample = sampleBezelDesktop(bezelWin, bezel->optionsWinId(), bezelNative, optionsNative, active);
+      const auto groupSample = sampleHelperGroup(active);
+      BezelDesktopSample sample = bezelSample;
+      sample.pointerInBezel = bezelSample.pointerInBezel || groupSample.pointerInBezel;
+      sample.pointerInOptions = bezelSample.pointerInOptions || groupSample.pointerInOptions;
+      sample.buttonPressedOnBezel = bezelSample.buttonPressedOnBezel || groupSample.buttonPressedOnBezel;
+      sample.bezelOrChildFocused = bezelSample.bezelOrChildFocused || groupSample.bezelOrChildFocused;
+      sample.activeWindowIsBezelOrChild =
+          bezelSample.activeWindowIsBezelOrChild || groupSample.activeWindowIsBezelOrChild;
       const bool interaction = phoneBezelInteractionActive(
-          sample.pointerInBezel, sample.pointerInOptions, sample.buttonPressedOnBezel, sample.bezelOrChildFocused,
-          sample.activeWindowIsBezelOrChild, optionsOpen
-      );
+                                   sample.pointerInBezel, sample.pointerInOptions, sample.buttonPressedOnBezel,
+                                   sample.bezelOrChildFocused, sample.activeWindowIsBezelOrChild, optionsOpen
+                               ) ||
+                               popupOpen;
       const bool bezelActive = interaction || (bezel->isVisible() && bezelWin == active);
-      if (optionsOpen && !bezel->isVisible()) {
+      if ((optionsOpen || popupOpen) && !bezel->isVisible()) {
         const QRect logical = compactHelperGeometry(bezel, command, screens);
         m_bezelNative.insert(it.key(), qtLogicalRectToXwaylandNative(logical, screens, nativeAnchor));
         placeHelperBezel(bezel, logical, nativeAnchor);
       }
-      if (phoneHideModeKeepsVisible(command.hideMode) || optionsOpen) {
+      if (phoneHideModeKeepsVisible(command.hideMode) || popupOpen) {
         continue;
       }
       if (phoneHideModeHidesOnPointerLeave(command.hideMode)) {
         const QPoint pointer = desktopPointerPosition();
         const bool inside = command.video.contains(pointer) || sample.pointerInBezel || sample.pointerInOptions ||
                             bezelNative.contains(pointer) ||
-                            (optionsNative.isValid() && optionsNative.contains(pointer));
+                            (optionsNative.isValid() && optionsNative.contains(pointer)) || restoreGrace;
         int outsideMs = m_pointerOutsideMs.value(it.key(), 0);
-        if (advancePhonePointerLeave(inside, optionsOpen, command.autoHideDelayMs, 120, outsideMs)) {
-          const auto again = sampleBezelDesktop(bezelWin, bezel->optionsWinId(), bezelNative, optionsNative, active);
+        if (advancePhonePointerLeave(inside, popupOpen, command.autoHideDelayMs, 120, outsideMs)) {
+          const auto again = sampleHelperGroup(active);
           const QPoint latest = desktopPointerPosition();
           const bool stillInside =
-              command.video.contains(latest) || again.pointerInBezel || again.pointerInOptions || bezel->optionsOpen();
+              command.video.contains(latest) || again.pointerInBezel || again.pointerInOptions ||
+              bezel->optionsOpen() || command.popupOpen ||
+              phoneFocusRestoreGraceActive(QDateTime::currentMSecsSinceEpoch(), m_popupClosedAt.value(it.key(), 0));
           if (!stillInside) {
             bezel->hide();
             BezelHelperEvent blur;
@@ -295,7 +338,7 @@ private:
         m_pointerOutsideMs.insert(it.key(), outsideMs);
         continue;
       }
-      if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
+      if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive || popupOpen)) {
         if (!bezel->isVisible() && (phoneActive || interaction)) {
           m_shownAt.insert(it.key(), now);
           const QRect logical = compactHelperGeometry(bezel, command, screens);
@@ -304,14 +347,13 @@ private:
         }
         continue;
       }
-      const auto again = sampleBezelDesktop(
-          bezel->isVisible() ? static_cast<quintptr>(bezel->winId()) : 0, bezel->optionsWinId(), bezelNative,
-          optionsNative, activeDesktopWindow()
-      );
+      const auto again = sampleHelperGroup(activeDesktopWindow());
       if (phoneBezelInteractionActive(
               again.pointerInBezel, again.pointerInOptions, again.buttonPressedOnBezel, again.bezelOrChildFocused,
               again.activeWindowIsBezelOrChild, bezel->optionsOpen()
-          )) {
+          ) ||
+          command.popupOpen ||
+          phoneFocusRestoreGraceActive(QDateTime::currentMSecsSinceEpoch(), m_popupClosedAt.value(it.key(), 0))) {
         continue;
       }
       bezel->hide();
@@ -335,13 +377,23 @@ private:
       event.autoHideDelayMs = delayMs;
       writeEvent(event);
     });
-    connect(bezel, &PhoneBezel::optionsOpenChanged, this, [phoneId](const QString &, bool open) {
+    connect(bezel, &PhoneBezel::optionsOpenChanged, this, [this, phoneId](const QString &, bool open) {
       BezelHelperEvent event;
       event.event = QStringLiteral("action");
       event.phoneId = phoneId;
       event.action = QStringLiteral("options_open");
       event.flag = open;
       writeEvent(event);
+      if (!open) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        m_shownAt.insert(phoneId, now);
+        m_popupClosedAt.insert(phoneId, now);
+        BezelHelperEvent restore;
+        restore.event = QStringLiteral("action");
+        restore.phoneId = phoneId;
+        restore.action = QStringLiteral("focus_phone");
+        writeEvent(restore);
+      }
     });
     connect(bezel, &PhoneBezel::pinToggled, this, [phoneId](const QString &, bool pinned) {
       BezelHelperEvent event;
@@ -420,6 +472,7 @@ private:
   QHash<QString, BezelHelperCommand> m_commands;
   QHash<QString, QString> m_titles;
   QHash<QString, qint64> m_shownAt;
+  QHash<QString, qint64> m_popupClosedAt;
   QHash<QString, QRect> m_bezelNative;
   QHash<QString, int> m_pointerOutsideMs;
   QSet<QString> m_wanted;
@@ -432,6 +485,7 @@ int runPhoneBezelHelper()
 #if !defined(Q_OS_UNIX)
   return 1;
 #else
+  QApplication::setQuitOnLastWindowClosed(false);
   BezelHelperSession session;
   return QApplication::exec();
 #endif

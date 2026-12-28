@@ -36,6 +36,7 @@ struct BezelHelperCommand
   bool batteryCharging = false;
   QString hideMode = QStringLiteral("focus_loss");
   int autoHideDelayMs = 3000;
+  bool popupOpen = false;
   QList<PhoneApp> apps;
 };
 

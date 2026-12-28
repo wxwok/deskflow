@@ -531,6 +531,14 @@ bool phoneBezelInteractionActive(
     bool pointerInBezel, bool pointerInOptions, bool buttonPressedOnBezel, bool bezelOrChildFocused,
     bool activeWindowIsBezelOrChild, bool optionsOpen
 );
+//! True while a phone or bezel popup is open, including main-GUI dialogs the X11 helper cannot see.
+bool phonePopupKeepsFocus(bool popupOpen);
+//! True during the short window after a popup closes, while focus is restored to scrcpy.
+bool phoneFocusRestoreGraceActive(qint64 nowMs, qint64 closedAtMs, int graceMs = 800);
+//! Unexpected helper exits inside this window count toward giving up.
+int phoneBezelHelperCrashCount(int previousCount, qint64 previousCrashAtMs, qint64 nowMs, int windowMs = 10000);
+//! Give up restarting only after a start failure or repeated rapid crashes.
+bool phoneBezelHelperShouldGiveUp(bool failedToStart, int crashCount, int limit = 3);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

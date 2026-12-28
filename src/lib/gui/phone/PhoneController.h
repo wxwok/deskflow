@@ -80,6 +80,8 @@ private:
     bool batteryCharging = false;
     bool phoneMapped = false;
     bool optionsOpen = false;
+    int popupCount = 0;
+    qint64 popupClosedAt = 0;
     QString hideMode = QStringLiteral("focus_loss");
     QString hideModeBeforePin = QStringLiteral("focus_loss");
     int autoHideDelayMs = 3000;
@@ -127,6 +129,10 @@ private:
   void handleBezelHelperEvent(const BezelHelperEvent &event);
   void stopBezelHelper();
   BezelHelperCommand bezelHelperCommand(const QString &id, const QString &cmd) const;
+  void beginPhonePopup(const QString &id);
+  void endPhonePopup(const QString &id);
+  void restorePhoneFocus(const QString &id);
+  void restartBezelHelperIfNeeded();
   void watchLeave();
   void watchBezelFocus();
   void sendKey(const QString &id, PhoneKey key);
@@ -174,6 +180,10 @@ private:
   QList<QByteArray> m_bezelHelperQueue;
   bool m_bezelHelperReady = false;
   bool m_bezelHelperFailed = false;
+  bool m_bezelHelperStopping = false;
+  int m_bezelHelperCrashes = 0;
+  qint64 m_bezelHelperCrashAt = 0;
+  bool m_editorPopupHeld = false;
   QPointer<MonitorLayoutDialog> m_layoutDialog;
   QPointer<ClipboardEditor> m_editor;
   QString m_editorPhone;

@@ -1363,6 +1363,29 @@ bool phoneBezelInteractionActive(
          activeWindowIsBezelOrChild;
 }
 
+bool phonePopupKeepsFocus(bool popupOpen)
+{
+  return popupOpen;
+}
+
+bool phoneFocusRestoreGraceActive(qint64 nowMs, qint64 closedAtMs, int graceMs)
+{
+  return closedAtMs > 0 && nowMs >= closedAtMs && nowMs - closedAtMs < std::max(0, graceMs);
+}
+
+int phoneBezelHelperCrashCount(int previousCount, qint64 previousCrashAtMs, qint64 nowMs, int windowMs)
+{
+  if (previousCrashAtMs <= 0 || nowMs - previousCrashAtMs > std::max(0, windowMs)) {
+    return 1;
+  }
+  return std::max(0, previousCount) + 1;
+}
+
+bool phoneBezelHelperShouldGiveUp(bool failedToStart, int crashCount, int limit)
+{
+  return failedToStart || crashCount >= std::max(1, limit);
+}
+
 bool phoneDesktopPrefersDark(
     Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
 )
