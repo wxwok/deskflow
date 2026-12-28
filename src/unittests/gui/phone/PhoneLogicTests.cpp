@@ -22,6 +22,8 @@
 #include <QLabel>
 #include <QPalette>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -145,6 +147,7 @@ private Q_SLOTS:
   void pinnedVisiblePhoneSkipsHotEdgeAndUnpinKeepsFocusGrace();
   void staleXwaylandPointerDoesNotKeepFocusAndBlurCanResend();
   void pinnedAppButtonsFitAboveHideAndScrcpyAppsKeepDisplayNames();
+  void pinnedAppsGrowTheBezelAndScrollWhenCapped();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1577,6 +1580,60 @@ void PhoneLogicTests::pinnedAppButtonsFitAboveHideAndScrcpyAppsKeepDisplayNames(
   QCOMPARE(pinned.size(), 1);
   QCOMPARE(pinned.first().label, QStringLiteral("比亚迪"));
   QCOMPARE(pinned.first().packageName, QStringLiteral("com.byd.aeri.caranywhere"));
+}
+
+void PhoneLogicTests::pinnedAppsGrowTheBezelAndScrollWhenCapped()
+{
+  const auto makeApps = [](int count) {
+    QList<PhoneApp> apps;
+    for (int index = 0; index < count; ++index) {
+      apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+    }
+    return apps;
+  };
+  const auto checkButtons = [](PhoneBezel &bezel) {
+    const int need = bezel.fontMetrics().height() + 8;
+    for (auto *button : bezel.findChildren<QPushButton *>()) {
+      QVERIFY2(button->height() >= need, qPrintable(button->objectName() + QLatin1Char(' ') + button->text()));
+    }
+  };
+
+  PhoneBezel roomy(QStringLiteral("R3CM4006YGJ"));
+  roomy.setMaximumBezelHeight(1728);
+  roomy.setApps(makeApps(7));
+  roomy.show();
+  QApplication::processEvents();
+  roomy.resize(roomy.compactSize());
+  QApplication::processEvents();
+  QVERIFY(roomy.compactSize().height() <= 1728);
+  QVERIFY(roomy.height() == roomy.compactSize().height());
+  checkButtons(roomy);
+  auto *hide = roomy.findChild<QPushButton *>(QStringLiteral("phone-hide"));
+  auto *drop = roomy.findChild<QLabel *>();
+  QVERIFY(hide != nullptr);
+  QVERIFY(hide->isVisible());
+  QVERIFY(roomy.appsScrollArea() != nullptr);
+  QCOMPARE(roomy.appsScrollArea()->verticalScrollBar()->maximum(), 0);
+  QCOMPARE(roomy.findChildren<QPushButton *>(QStringLiteral("phone-app")).size(), 7);
+  Q_UNUSED(drop);
+
+  PhoneBezel capped(QStringLiteral("R3CM4006YGJ"));
+  capped.setMaximumBezelHeight(900);
+  capped.setApps(makeApps(20));
+  capped.show();
+  QApplication::processEvents();
+  capped.resize(capped.compactSize());
+  QApplication::processEvents();
+  QCOMPARE(capped.compactSize().height(), 900);
+  QCOMPARE(capped.height(), 900);
+  checkButtons(capped);
+  auto *cappedHide = capped.findChild<QPushButton *>(QStringLiteral("phone-hide"));
+  QVERIFY(cappedHide != nullptr);
+  QVERIFY(cappedHide->isVisible());
+  QVERIFY(cappedHide->height() >= capped.fontMetrics().height() + 8);
+  QVERIFY(capped.appsScrollArea() != nullptr);
+  QVERIFY(capped.appsScrollArea()->verticalScrollBar()->maximum() > 0);
+  QVERIFY(capped.appsScrollArea()->isVisible());
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()

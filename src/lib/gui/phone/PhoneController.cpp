@@ -1830,7 +1830,9 @@ void PhoneController::present(const QString &id)
     runtime.bezel->setApps(record->apps);
   }
   runtime.bezel->applyTheme(phoneBezelPalette(desktopPrefersDark(), QApplication::palette()));
-  runtime.dock = fitBezelToContent(runtime.dock, runtime.bezel->compactSize(), workAreaForMonitor(runtime.monitor));
+  const QRect work = workAreaForMonitor(runtime.monitor);
+  runtime.bezel->setMaximumBezelHeight(std::min(runtime.dock.video.height(), work.height()));
+  runtime.dock = fitBezelToContent(runtime.dock, runtime.bezel->compactSize(), work);
   runtime.bezelShownAt = QDateTime::currentMSecsSinceEpoch();
   const bool helperShown = ensureBezelHelper();
   if (helperShown) {

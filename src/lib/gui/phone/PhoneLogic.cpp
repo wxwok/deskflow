@@ -1349,7 +1349,9 @@ DockGeometry fitBezelToContent(DockGeometry dock, const QSize &content, const QR
     return dock;
   }
   const int width = std::max(32, content.width());
-  const int height = std::clamp(content.height(), 1, std::max(1, dock.video.height()));
+  const int phoneHeight = std::max(1, dock.video.height());
+  const int workHeight = available.isValid() ? std::max(1, available.height()) : phoneHeight;
+  const int height = std::clamp(content.height(), 1, std::min(phoneHeight, workHeight));
   dock.bezel = QRect(dock.bezel.x(), dock.video.top(), width, height);
   return placeBezelBesideVideo(dock, available.isValid() ? available : dock.video);
 }

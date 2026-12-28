@@ -14,6 +14,8 @@
 #include <QWidget>
 
 class QDialog;
+class QScrollArea;
+class QWheelEvent;
 
 class QHBoxLayout;
 class QLabel;
@@ -62,6 +64,16 @@ public:
   void setApps(const QList<PhoneApp> &apps);
   void applyTheme(const QPalette &palette);
   QSize compactSize() const;
+  //! Cap the bezel height. Extra pinned apps scroll instead of shrinking buttons.
+  void setMaximumBezelHeight(int height);
+  int maximumBezelHeight() const
+  {
+    return m_maximumBezelHeight;
+  }
+  QScrollArea *appsScrollArea() const
+  {
+    return m_appsScroll;
+  }
   bool dragActive() const
   {
     return m_dragActive;
@@ -87,12 +99,16 @@ protected:
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dragLeaveEvent(QDragLeaveEvent *event) override;
   void dropEvent(QDropEvent *event) override;
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
   QPushButton *addButton(const QString &text, const QString &tip, PhoneKey key);
   void rebuildApps();
   void applyChrome();
   void openOptions();
+  int desiredHeight() const;
+  int buttonHeight() const;
+  void syncAppsScrollHeight();
 
   QString m_phoneId;
   bool m_userPlaced = false;
@@ -110,6 +126,9 @@ private:
   QDialog *m_optionsDialog = nullptr;
   QPushButton *m_mute = nullptr;
   QVBoxLayout *m_appsLayout = nullptr;
+  QScrollArea *m_appsScroll = nullptr;
+  QWidget *m_appsHost = nullptr;
+  int m_maximumBezelHeight = 0;
   QList<PhoneApp> m_apps;
 };
 

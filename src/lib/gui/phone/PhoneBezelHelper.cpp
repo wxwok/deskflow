@@ -95,6 +95,7 @@ QRect compactHelperGeometry(PhoneBezel *bezel, const BezelHelperCommand &command
     const auto &screen = screens.at(screenIndex);
     available = QRect(screen.topLeft, screen.logicalSize);
   }
+  bezel->setMaximumBezelHeight(std::min(video.height(), available.height()));
   const QRect fitted = fitBezelToContent(dock, bezel->compactSize(), available).bezel;
   return fitted.isValid() ? fitted : mappedBezel;
 }

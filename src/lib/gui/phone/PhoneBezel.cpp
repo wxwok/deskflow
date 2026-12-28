@@ -6,6 +6,7 @@
 
 #include "gui/phone/PhoneBezel.h"
 
+#include <QApplication>
 #include <QCloseEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -15,6 +16,7 @@
 #include <QDropEvent>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -23,8 +25,11 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSizePolicy>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -172,8 +177,21 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   apps->setToolTip(tr("Pin apps"));
   layout->addWidget(apps);
   connect(apps, &QPushButton::clicked, this, [this]() { Q_EMIT appsRequested(m_phoneId); });
-  m_appsLayout = new QVBoxLayout();
-  layout->addLayout(m_appsLayout);
+  m_appsScroll = new QScrollArea(this);
+  m_appsScroll->setObjectName(QStringLiteral("phone-apps-scroll"));
+  m_appsScroll->setWidgetResizable(true);
+  m_appsScroll->setFrameShape(QFrame::NoFrame);
+  m_appsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_appsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  m_appsScroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_appsScroll->setFocusPolicy(Qt::NoFocus);
+  m_appsHost = new QWidget(m_appsScroll);
+  m_appsHost->setObjectName(QStringLiteral("phone-apps-host"));
+  m_appsLayout = new QVBoxLayout(m_appsHost);
+  m_appsLayout->setContentsMargins(0, 0, 0, 0);
+  m_appsLayout->setSpacing(3);
+  m_appsScroll->setWidget(m_appsHost);
+  layout->addWidget(m_appsScroll);
   auto *hide = new QPushButton(tr("Hide"), this);
   hide->setObjectName(QStringLiteral("phone-hide"));
   hide->setToolTip(tr("Hide the phone window"));
@@ -195,12 +213,90 @@ void PhoneBezel::applyChrome()
       " border: 1px solid palette(mid); padding: 2px 8px; font-size: 25px; }"
       "QPushButton:hover { background: palette(midlight); }"
       "QPushButton:pressed { background: palette(dark); }"
+      "QScrollArea { background: transparent; border: none; }"
+      "QScrollBar:vertical { width: 6px; background: transparent; margin: 0; }"
+      "QScrollBar::handle:vertical { background: palette(mid); border-radius: 3px; min-height: 24px; }"
+      "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+      "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
   ));
-  const int buttonHeight = fontMetrics().height() + 8;
+  const int height = buttonHeight();
   for (auto *button : findChildren<QPushButton *>()) {
-    button->setMinimumHeight(buttonHeight);
+    button->setMinimumHeight(height);
+    button->setMaximumHeight(height);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   }
+  syncAppsScrollHeight();
+}
+
+int PhoneBezel::buttonHeight() const
+{
+  return fontMetrics().height() + 8;
+}
+
+int PhoneBezel::desiredHeight() const
+{
+  const auto *root = layout();
+  if (root == nullptr) {
+    return 1;
+  }
+  const QMargins margins = root->contentsMargins();
+  int height = margins.top() + margins.bottom();
+  int visibleItems = 0;
+  for (int index = 0; index < root->count(); ++index) {
+    const auto *item = root->itemAt(index);
+    if (item == nullptr) {
+      continue;
+    }
+    int itemHeight = 0;
+    if (item->widget() == m_appsScroll) {
+      const int apps = m_apps.size();
+      if (apps <= 0) {
+        continue;
+      }
+      itemHeight = apps * buttonHeight() + std::max(0, apps - 1) * m_appsLayout->spacing();
+    } else if (item->widget() != nullptr) {
+      itemHeight = std::max(item->widget()->sizeHint().height(), item->widget()->minimumHeight());
+    } else if (auto *nested = const_cast<QLayoutItem *>(item)->layout()) {
+      itemHeight = nested->sizeHint().height();
+    }
+    if (itemHeight <= 0) {
+      continue;
+    }
+    if (visibleItems > 0) {
+      height += root->spacing();
+    }
+    height += itemHeight;
+    ++visibleItems;
+  }
+  return std::max(1, height);
+}
+
+void PhoneBezel::syncAppsScrollHeight()
+{
+  if (m_appsScroll == nullptr) {
+    return;
+  }
+  const int apps = m_apps.size();
+  const int content = apps <= 0 ? 0 : apps * buttonHeight() + std::max(0, apps - 1) * m_appsLayout->spacing();
+  m_appsScroll->setVisible(apps > 0);
+  if (apps <= 0) {
+    m_appsScroll->setFixedHeight(0);
+    return;
+  }
+  const int desired = desiredHeight();
+  if (m_maximumBezelHeight > 0 && desired > m_maximumBezelHeight) {
+    const int reserved = desired - content;
+    m_appsScroll->setFixedHeight(std::max(buttonHeight(), m_maximumBezelHeight - reserved));
+  } else {
+    m_appsScroll->setFixedHeight(content);
+  }
+}
+
+void PhoneBezel::setMaximumBezelHeight(int height)
+{
+  m_maximumBezelHeight = std::max(0, height);
+  syncAppsScrollHeight();
+  updateGeometry();
 }
 
 void PhoneBezel::applyTheme(const QPalette &palette)
@@ -217,11 +313,17 @@ void PhoneBezel::applyTheme(const QPalette &palette)
 
 QSize PhoneBezel::compactSize() const
 {
-  if (auto *root = const_cast<PhoneBezel *>(this)->layout()) {
+  auto *self = const_cast<PhoneBezel *>(this);
+  self->syncAppsScrollHeight();
+  if (auto *root = self->layout()) {
     root->activate();
   }
   const QSize hint = sizeHint();
-  return QSize(std::max(32, hint.width()), std::max(1, hint.height()));
+  int height = desiredHeight();
+  if (m_maximumBezelHeight > 0) {
+    height = std::min(height, m_maximumBezelHeight);
+  }
+  return QSize(std::max(32, hint.width()), std::max(1, height));
 }
 
 QPushButton *PhoneBezel::addButton(const QString &text, const QString &tip, PhoneKey key)
@@ -378,6 +480,9 @@ void PhoneBezel::setApps(const QList<PhoneApp> &apps)
 {
   m_apps = apps;
   rebuildApps();
+  if (!m_userPlaced && isVisible()) {
+    resize(compactSize());
+  }
 }
 
 void PhoneBezel::rebuildApps()
@@ -396,8 +501,11 @@ void PhoneBezel::rebuildApps()
     auto *button = new QPushButton(this);
     button->setObjectName(QStringLiteral("phone-app"));
     button->ensurePolished();
-    button->setMinimumHeight(fontMetrics().height() + 8);
+    button->setMinimumHeight(buttonHeight());
+    button->setMaximumHeight(buttonHeight());
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     button->setMaximumWidth(kAppButtonWidth);
+    button->installEventFilter(this);
     button->setText(button->fontMetrics().elidedText(label, Qt::ElideRight, kAppButtonWidth - 20));
     button->setToolTip(label == app.packageName ? app.packageName : label + QLatin1Char('\n') + app.packageName);
     const auto package = app.packageName;
@@ -411,7 +519,18 @@ void PhoneBezel::rebuildApps()
     root->invalidate();
     root->activate();
   }
+  syncAppsScrollHeight();
   updateGeometry();
+}
+
+bool PhoneBezel::eventFilter(QObject *watched, QEvent *event)
+{
+  if (event->type() == QEvent::Wheel && m_appsScroll != nullptr) {
+    auto *wheel = static_cast<QWheelEvent *>(event);
+    QApplication::sendEvent(m_appsScroll->viewport(), wheel);
+    return true;
+  }
+  return QWidget::eventFilter(watched, event);
 }
 
 void PhoneBezel::closeEvent(QCloseEvent *event)
