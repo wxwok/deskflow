@@ -1198,6 +1198,81 @@ bool phoneBezelHelperWanted(const QString &platformName, const QString &display)
   return platformName.trimmed().toLower().startsWith(QLatin1String("wayland")) && !display.trimmed().isEmpty();
 }
 
+namespace {
+
+qreal usablePixelRatio(qreal devicePixelRatio)
+{
+  return devicePixelRatio > 0.0 ? devicePixelRatio : 1.0;
+}
+
+qint64 squaredDistance(const QPoint &a, const QPoint &b)
+{
+  const qint64 dx = static_cast<qint64>(a.x()) - b.x();
+  const qint64 dy = static_cast<qint64>(a.y()) - b.y();
+  return dx * dx + dy * dy;
+}
+
+} // namespace
+
+QRect xcbNativeScreenRect(const XcbScreenScale &screen)
+{
+  const qreal dpr = usablePixelRatio(screen.devicePixelRatio);
+  return QRect(
+      screen.topLeft, QSize(qRound(screen.logicalSize.width() * dpr), qRound(screen.logicalSize.height() * dpr))
+  );
+}
+
+int xcbScreenIndexForNativeRect(const QRect &nativeRect, const QList<XcbScreenScale> &screens)
+{
+  if (screens.isEmpty() || !nativeRect.isValid()) {
+    return -1;
+  }
+  const QPoint center = nativeRect.center();
+  for (int index = 0; index < screens.size(); ++index) {
+    if (xcbNativeScreenRect(screens.at(index)).contains(center)) {
+      return index;
+    }
+  }
+  int best = -1;
+  int bestArea = 0;
+  for (int index = 0; index < screens.size(); ++index) {
+    const QRect overlap = xcbNativeScreenRect(screens.at(index)).intersected(nativeRect);
+    const int area = overlap.isValid() ? overlap.width() * overlap.height() : 0;
+    if (area > bestArea) {
+      bestArea = area;
+      best = index;
+    }
+  }
+  if (best >= 0) {
+    return best;
+  }
+  best = 0;
+  qint64 bestDistance = squaredDistance(center, xcbNativeScreenRect(screens.first()).center());
+  for (int index = 1; index < screens.size(); ++index) {
+    const qint64 distance = squaredDistance(center, xcbNativeScreenRect(screens.at(index)).center());
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  }
+  return best;
+}
+
+QRect mapXwaylandNativeRectToQtLogical(const QRect &nativeRect, const QList<XcbScreenScale> &screens)
+{
+  const int index = xcbScreenIndexForNativeRect(nativeRect, screens);
+  if (index < 0) {
+    return nativeRect;
+  }
+  const auto &screen = screens.at(index);
+  const qreal dpr = usablePixelRatio(screen.devicePixelRatio);
+  return QRect(
+      screen.topLeft.x() + qRound((nativeRect.x() - screen.topLeft.x()) / dpr),
+      screen.topLeft.y() + qRound((nativeRect.y() - screen.topLeft.y()) / dpr),
+      qMax(1, qRound(nativeRect.width() / dpr)), qMax(1, qRound(nativeRect.height() / dpr))
+  );
+}
+
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow)
 {
   return sessionVisible && (autoShow || userOpened);

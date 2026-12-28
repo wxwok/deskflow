@@ -10,9 +10,12 @@
 #include "gui/phone/PhoneBezelProtocol.h"
 
 #include <QApplication>
+#include <QGuiApplication>
 #include <QHash>
+#include <QScreen>
 #include <QSocketNotifier>
 #include <QTextStream>
+#include <QWindow>
 
 #if defined(Q_OS_UNIX)
 #include <unistd.h>
@@ -29,18 +32,50 @@ void writeEvent(const BezelHelperEvent &event)
   QTextStream(stdout).flush();
 }
 
-void placeHelperBezel(PhoneBezel *bezel, const QRect &geometry)
+QList<XcbScreenScale> currentXcbScreens()
 {
-  if (bezel == nullptr || !geometry.isValid()) {
+  QList<XcbScreenScale> screens;
+  for (auto *screen : QGuiApplication::screens()) {
+    if (screen == nullptr) {
+      continue;
+    }
+    XcbScreenScale item;
+    item.topLeft = screen->geometry().topLeft();
+    item.logicalSize = screen->geometry().size();
+    item.devicePixelRatio = screen->devicePixelRatio();
+    screens.append(item);
+  }
+  return screens;
+}
+
+void placeHelperBezel(PhoneBezel *bezel, const QRect &nativeRect)
+{
+  if (bezel == nullptr || !nativeRect.isValid()) {
     return;
   }
+  const auto screens = currentXcbScreens();
+  const QRect logical = mapXwaylandNativeRectToQtLogical(nativeRect, screens);
+  const int screenIndex = xcbScreenIndexForNativeRect(nativeRect, screens);
+  bezel->setMinimumSize(1, 1);
   bezel->setAttribute(Qt::WA_NativeWindow, true);
   bezel->winId();
-  bezel->setGeometry(geometry);
-  bezel->move(geometry.topLeft());
+  if (screenIndex >= 0) {
+    const auto liveScreens = QGuiApplication::screens();
+    if (screenIndex < liveScreens.size() && bezel->windowHandle() != nullptr) {
+      bezel->windowHandle()->setScreen(liveScreens.at(screenIndex));
+    }
+  }
+  bezel->setGeometry(logical);
+  bezel->move(logical.topLeft());
   bezel->show();
-  bezel->setGeometry(geometry);
-  bezel->move(geometry.topLeft());
+  if (screenIndex >= 0) {
+    const auto liveScreens = QGuiApplication::screens();
+    if (screenIndex < liveScreens.size() && bezel->windowHandle() != nullptr) {
+      bezel->windowHandle()->setScreen(liveScreens.at(screenIndex));
+    }
+  }
+  bezel->setGeometry(logical);
+  bezel->move(logical.topLeft());
   bezel->raise();
 }
 

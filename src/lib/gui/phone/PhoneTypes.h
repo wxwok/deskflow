@@ -486,6 +486,21 @@ bool phoneBezelAutoShows(const QString &platformName);
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
 //! Native Wayland can host the toolbar in an XWayland helper when DISPLAY is set.
 bool phoneBezelHelperWanted(const QString &platformName, const QString &display);
+
+//! One Qt XCB screen. topLeft is the native X11 origin Qt reports, logicalSize is QScreen::geometry().size().
+struct XcbScreenScale
+{
+  QPoint topLeft;
+  QSize logicalSize;
+  qreal devicePixelRatio = 1.0;
+};
+
+//! Native X11 rectangle covered by a Qt XCB screen.
+QRect xcbNativeScreenRect(const XcbScreenScale &screen);
+//! Convert an XWayland native rectangle into the logical geometry Qt XCB expects.
+QRect mapXwaylandNativeRectToQtLogical(const QRect &nativeRect, const QList<XcbScreenScale> &screens);
+//! Screen index chosen for that native rectangle, or -1 when no screen was given.
+int xcbScreenIndexForNativeRect(const QRect &nativeRect, const QList<XcbScreenScale> &screens);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

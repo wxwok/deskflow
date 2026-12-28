@@ -127,6 +127,7 @@ private Q_SLOTS:
   void phoneRenamePersistsAndKeepsAStableWindowMatch();
   void waylandTopRightTriggerDocksFlushAndKeepsTheBezelInside();
   void bezelHelperProtocolRoundTripsShowHideUpdateAndAction();
+  void xwaylandNativeBezelMapsBackToQtLogicalGeometry();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -1114,6 +1115,51 @@ void PhoneLogicTests::bezelHelperProtocolRoundTripsShowHideUpdateAndAction()
   QVERIFY(phoneBezelHelperWanted(QStringLiteral("wayland"), QStringLiteral(":0")));
   QVERIFY(!phoneBezelHelperWanted(QStringLiteral("wayland"), QString()));
   QVERIFY(!phoneBezelHelperWanted(QStringLiteral("xcb"), QStringLiteral(":0")));
+}
+
+void PhoneLogicTests::xwaylandNativeBezelMapsBackToQtLogicalGeometry()
+{
+  const QList<XcbScreenScale> screens = {
+      {QPoint(0, 0), QSize(1080, 1920), 2.0},
+      {QPoint(2160, 384), QSize(3072, 1728), 2.0},
+      {QPoint(3418, 3840), QSize(1920, 1080), 2.0},
+      {QPoint(8304, 1680), QSize(1920, 1080), 2.0},
+  };
+  const QRect native(6370, 384, 296, 3456);
+  QCOMPARE(xcbScreenIndexForNativeRect(native, screens), 1);
+  const QRect logical = mapXwaylandNativeRectToQtLogical(native, screens);
+  QCOMPARE(logical, QRect(4265, 384, 148, 1728));
+  const QPoint topLeft = screens.at(1).topLeft;
+  const qreal dpr = screens.at(1).devicePixelRatio;
+  const QRect roundTrip(
+      topLeft.x() + qRound((logical.x() - topLeft.x()) * dpr), topLeft.y() + qRound((logical.y() - topLeft.y()) * dpr),
+      qRound(logical.width() * dpr), qRound(logical.height() * dpr)
+  );
+  QCOMPARE(roundTrip, native);
+  QVERIFY(logical.x() >= 2160);
+  QVERIFY(logical.x() < 5232);
+
+  const QList<XcbScreenScale> unscaled = {{QPoint(0, 0), QSize(1920, 1080), 1.0}};
+  const QRect plain(100, 40, 148, 640);
+  QCOMPARE(mapXwaylandNativeRectToQtLogical(plain, unscaled), plain);
+
+  const QList<XcbScreenScale> mixed = {
+      {QPoint(0, 0), QSize(1920, 1080), 1.0},
+      {QPoint(1920, 0), QSize(1920, 1080), 2.0},
+  };
+  const QRect onScaled(1920 + 200, 80, 296, 400);
+  QCOMPARE(xcbScreenIndexForNativeRect(onScaled, mixed), 1);
+  QCOMPARE(mapXwaylandNativeRectToQtLogical(onScaled, mixed), QRect(1920 + 100, 40, 148, 200));
+
+  const QRect slightlyOutside(1920 + 3840 + 8, 40, 40, 40);
+  QCOMPARE(xcbScreenIndexForNativeRect(slightlyOutside, mixed), 1);
+  const QRect fallback = mapXwaylandNativeRectToQtLogical(slightlyOutside, mixed);
+  QCOMPARE(fallback.x(), 1920 + qRound((slightlyOutside.x() - 1920) / 2.0));
+
+  PhoneBezel bezel(QStringLiteral("ABC123"));
+  bezel.resize(148, 1728);
+  QVERIFY(bezel.minimumWidth() <= 148);
+  QVERIFY(bezel.minimumHeight() <= 1728);
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()
