@@ -26,8 +26,6 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
-#include <QDBusInterface>
-#include <QDBusReply>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -57,6 +55,11 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+#include <QDBusInterface>
+#include <QDBusReply>
+#endif
 
 namespace deskflow::phone {
 
@@ -162,6 +165,7 @@ QString resolvedProgram(const QString &configured, const QString &name, const QS
 
 QString readGsettings(const QString &key)
 {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
   QProcess process;
   process.start(
       QStringLiteral("gsettings"), {QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), key}
@@ -171,10 +175,15 @@ QString readGsettings(const QString &key)
     return {};
   }
   return QString::fromUtf8(process.readAllStandardOutput()).trimmed().remove(QLatin1Char('\''));
+#else
+  Q_UNUSED(key);
+  return {};
+#endif
 }
 
 uint readPortalColorScheme()
 {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
   QDBusInterface settings(
       QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
       QStringLiteral("org.freedesktop.portal.Settings")
@@ -193,6 +202,9 @@ uint readPortalColorScheme()
     return value.value<QDBusVariant>().variant().toUInt();
   }
   return value.toUInt();
+#else
+  return 0;
+#endif
 }
 
 bool desktopPrefersDark()
