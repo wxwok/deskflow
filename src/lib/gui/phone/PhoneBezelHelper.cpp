@@ -242,7 +242,11 @@ private:
     bezel->setMuted(command->muted);
     bezel->setBattery(command->battery, command->batteryCharging);
     bezel->setHideMode(command->hideMode, command->autoHideDelayMs);
-    bezel->setWindowFlag(Qt::WindowStaysOnTopHint, phoneHideModeKeepsVisible(command->hideMode));
+    const bool wasVisible = bezel->isVisible();
+    const bool wantOnTop = phoneHideModeKeepsVisible(command->hideMode);
+    if (bezel->windowFlags().testFlag(Qt::WindowStaysOnTopHint) != wantOnTop) {
+      bezel->setWindowFlag(Qt::WindowStaysOnTopHint, wantOnTop);
+    }
     bezel->setApps(command->apps);
     m_titles.insert(command->phoneId, command->phoneTitle);
     const bool popupClosed = m_commands.value(command->phoneId).popupOpen && !command->popupOpen;
@@ -256,7 +260,8 @@ private:
       m_shownAt.insert(command->phoneId, now);
       m_popupClosedAt.insert(command->phoneId, now);
     }
-    if (m_wanted.contains(command->phoneId) && (command->cmd == QLatin1String("show") || bezel->isVisible())) {
+    if (m_wanted.contains(command->phoneId) &&
+        phoneHelperUpdateKeepsBezelVisible(command->cmd == QLatin1String("show"), wasVisible)) {
       const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
       const auto screens = currentXcbScreens();
       const QRect logical = compactHelperGeometry(bezel, *command, screens);

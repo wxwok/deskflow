@@ -68,6 +68,9 @@ int main(int argc, char *argv[])
   QGuiApplication::setDesktopFileName(kRevFqdnName);
 
   QApplication app(argc, argv);
+  // Phone popups can be the only visible top-level window while MainWindow sits in the tray.
+  // Real exit still goes through MainWindow::closeEvent, which calls QApplication::quit().
+  QApplication::setQuitOnLastWindowClosed(false);
 
   const bool bezelHelper = QCoreApplication::arguments().contains(QStringLiteral("--phone-bezel-helper"));
   if (bezelHelper) {

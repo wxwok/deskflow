@@ -141,6 +141,7 @@ private Q_SLOTS:
   void phoneHideModesDecideFocusPointerLeaveAndOptionsPause();
   void bezelClicksAndOptionsStayActiveDuringFocusLoss();
   void phonePopupsKeepFocusAndHelperRestartsAfterASingleExit();
+  void pinAndOptionsPersistHideModeAndHelperUpdateKeepsTheBezelVisible();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1400,6 +1401,49 @@ void PhoneLogicTests::phonePopupsKeepFocusAndHelperRestartsAfterASingleExit()
   QVERIFY(phoneBezelHelperShouldGiveUp(true, 1));
   QCOMPARE(phoneBezelHelperCrashCount(3, 7000, 20000), 1);
   QVERIFY(!phoneBezelHelperShouldGiveUp(false, 1));
+}
+
+void PhoneLogicTests::pinAndOptionsPersistHideModeAndHelperUpdateKeepsTheBezelVisible()
+{
+  PhoneRecord record;
+  record.hideMode = QStringLiteral("pointer_leave");
+  record.hideModeBeforePin = QStringLiteral("pointer_leave");
+  record = applyPhonePinButton(record, true);
+  QVERIFY(record.pinned);
+  QCOMPARE(record.hideMode, QStringLiteral("pin"));
+  QCOMPARE(record.hideModeBeforePin, QStringLiteral("pointer_leave"));
+
+  record = applyPhonePinButton(record, false);
+  QVERIFY(!record.pinned);
+  QCOMPARE(record.hideMode, QStringLiteral("pointer_leave"));
+  QCOMPARE(record.hideModeBeforePin, QStringLiteral("pointer_leave"));
+
+  record = applyPhoneHideModeChoice(record, QStringLiteral("pin"), 3000);
+  QVERIFY(record.pinned);
+  QCOMPARE(record.hideMode, QStringLiteral("pin"));
+  QCOMPARE(record.hideModeBeforePin, QStringLiteral("pointer_leave"));
+
+  record = applyPhoneHideModeChoice(record, QStringLiteral("focus_loss"), 4500);
+  QVERIFY(!record.pinned);
+  QCOMPARE(record.hideMode, QStringLiteral("focus_loss"));
+  QCOMPARE(record.hideModeBeforePin, QStringLiteral("focus_loss"));
+  QCOMPARE(record.autoHideDelayMs, 4500);
+
+  QVERIFY(phoneHelperUpdateKeepsBezelVisible(false, true));
+  QVERIFY(phoneHelperUpdateKeepsBezelVisible(true, false));
+  QVERIFY(!phoneHelperUpdateKeepsBezelVisible(false, false));
+
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  bezel.show();
+  QVERIFY(bezel.isVisible());
+  const bool wasVisible = bezel.isVisible();
+  if (bezel.windowFlags().testFlag(Qt::WindowStaysOnTopHint) != true) {
+    bezel.setWindowFlag(Qt::WindowStaysOnTopHint, true);
+  }
+  if (phoneHelperUpdateKeepsBezelVisible(false, wasVisible)) {
+    bezel.show();
+  }
+  QVERIFY(bezel.isVisible());
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()

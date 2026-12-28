@@ -539,6 +539,12 @@ bool phoneFocusRestoreGraceActive(qint64 nowMs, qint64 closedAtMs, int graceMs =
 int phoneBezelHelperCrashCount(int previousCount, qint64 previousCrashAtMs, qint64 nowMs, int windowMs = 10000);
 //! Give up restarting only after a start failure or repeated rapid crashes.
 bool phoneBezelHelperShouldGiveUp(bool failedToStart, int crashCount, int limit = 3);
+//! Pin keeps the previous non-pin hide mode so Unpin can restore it.
+PhoneRecord applyPhonePinButton(PhoneRecord record, bool pinned);
+//! Options writes pin, focus_loss, or pointer_leave and keeps hideModeBeforePin in sync.
+PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, int autoHideDelayMs);
+//! A helper update must re-show a bezel that setWindowFlag hid.
+bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

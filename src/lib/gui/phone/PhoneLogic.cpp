@@ -1386,6 +1386,42 @@ bool phoneBezelHelperShouldGiveUp(bool failedToStart, int crashCount, int limit)
   return failedToStart || crashCount >= std::max(1, limit);
 }
 
+PhoneRecord applyPhonePinButton(PhoneRecord record, bool pinned)
+{
+  record.pinned = pinned;
+  if (pinned) {
+    if (record.hideMode != QLatin1String("pin")) {
+      record.hideModeBeforePin = normalizePhoneHideMode(record.hideMode);
+    }
+    record.hideMode = QStringLiteral("pin");
+  } else {
+    record.hideMode = normalizePhoneHideMode(record.hideModeBeforePin);
+    if (record.hideMode == QLatin1String("pin")) {
+      record.hideMode = QStringLiteral("focus_loss");
+    }
+    record.hideModeBeforePin = record.hideMode;
+  }
+  return record;
+}
+
+PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, int autoHideDelayMs)
+{
+  record.hideMode = normalizePhoneHideMode(mode);
+  record.autoHideDelayMs = clampPhoneAutoHideDelayMs(autoHideDelayMs);
+  record.pinned = phoneHideModeKeepsVisible(record.hideMode);
+  if (!record.pinned) {
+    record.hideModeBeforePin = record.hideMode;
+  } else if (record.hideModeBeforePin == QLatin1String("pin") || record.hideModeBeforePin.isEmpty()) {
+    record.hideModeBeforePin = QStringLiteral("focus_loss");
+  }
+  return record;
+}
+
+bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible)
+{
+  return showCommand || wasVisible;
+}
+
 bool phoneDesktopPrefersDark(
     Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
 )

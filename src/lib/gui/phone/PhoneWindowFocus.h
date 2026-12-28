@@ -30,6 +30,8 @@ quintptr desktopFocusWindow();
 bool desktopPointerButtonsDown();
 //! Outer rectangle of a mapped window, in desktop pixels.
 QRect desktopWindowRect(quintptr window);
+//! Add or remove always-on-top for the first window whose title contains \p needle.
+bool setDesktopWindowAboveByTitle(const QString &needle, bool above);
 
 struct BezelDesktopSample
 {

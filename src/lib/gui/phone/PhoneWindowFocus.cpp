@@ -384,6 +384,46 @@ QRect desktopWindowRect(quintptr window)
 #endif
 }
 
+bool setDesktopWindowAboveByTitle(const QString &needle, bool above)
+{
+  const quintptr window = findDesktopWindowByTitle(needle);
+  if (window == 0) {
+    return false;
+  }
+#if defined(Q_OS_WIN)
+  return SetWindowPos(
+             reinterpret_cast<HWND>(window), above ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+         ) != FALSE;
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return false;
+  }
+  const Atom state = XInternAtom(display, "_NET_WM_STATE", False);
+  const Atom aboveAtom = XInternAtom(display, "_NET_WM_STATE_ABOVE", False);
+  XEvent event{};
+  event.xclient.type = ClientMessage;
+  event.xclient.window = static_cast<Window>(window);
+  event.xclient.message_type = state;
+  event.xclient.format = 32;
+  event.xclient.data.l[0] = above ? 1 : 0;
+  event.xclient.data.l[1] = static_cast<long>(aboveAtom);
+  event.xclient.data.l[2] = 0;
+  event.xclient.data.l[3] = 1;
+  const bool sent =
+      XSendEvent(
+          display, DefaultRootWindow(display), False, SubstructureRedirectMask | SubstructureNotifyMask, &event
+      ) != 0;
+  XFlush(display);
+  XCloseDisplay(display);
+  return sent;
+#else
+  Q_UNUSED(above);
+  return false;
+#endif
+}
+
 BezelDesktopSample sampleBezelDesktop(
     quintptr bezelWindow, quintptr optionsWindow, const QRect &bezelRect, const QRect &optionsRect,
     quintptr activeWindow

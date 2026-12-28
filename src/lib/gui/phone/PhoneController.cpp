@@ -469,16 +469,22 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
   if (event.action == QLatin1String("pin")) {
     PhoneStore store(Settings::store());
     auto record = store.phone(event.phoneId);
+    auto &runtime = runtimeFor(event.phoneId);
+    PhoneRecord mode = record.value_or(PhoneRecord{});
+    mode.hideMode = runtime.hideMode;
+    mode.hideModeBeforePin = runtime.hideModeBeforePin;
+    mode.pinned = runtime.state.pinned;
+    mode = applyPhonePinButton(mode, event.flag);
+    runtime.state.pinned = mode.pinned;
+    runtime.hideMode = mode.hideMode;
+    runtime.hideModeBeforePin = mode.hideModeBeforePin;
     if (record.has_value()) {
-      record->pinned = event.flag;
+      record->pinned = mode.pinned;
+      record->hideMode = mode.hideMode;
+      record->hideModeBeforePin = mode.hideModeBeforePin;
       store.save(*record);
     }
-    auto &runtime = runtimeFor(event.phoneId);
-    runtime.state.pinned = event.flag;
-    runtime.hideMode = event.flag ? QStringLiteral("pin") : runtime.hideModeBeforePin;
-    if (event.flag && runtime.hideModeBeforePin == QLatin1String("pin")) {
-      runtime.hideModeBeforePin = QStringLiteral("focus_loss");
-    }
+    applyPhoneWindowAbove(event.phoneId);
     if (m_bezelHelperReady) {
       sendBezelHelper(bezelHelperCommand(event.phoneId, QStringLiteral("update")));
     }
@@ -486,30 +492,26 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
   }
   if (event.action == QLatin1String("options")) {
     auto &runtime = runtimeFor(event.phoneId);
-    runtime.hideMode = normalizePhoneHideMode(event.hideMode);
-    runtime.autoHideDelayMs = clampPhoneAutoHideDelayMs(event.autoHideDelayMs);
-    runtime.state.pinned = phoneHideModeKeepsVisible(runtime.hideMode);
-    if (!runtime.state.pinned) {
-      runtime.hideModeBeforePin = runtime.hideMode;
-    }
+    PhoneRecord mode;
+    mode.hideMode = runtime.hideMode;
+    mode.hideModeBeforePin = runtime.hideModeBeforePin;
+    mode.pinned = runtime.state.pinned;
+    mode.autoHideDelayMs = runtime.autoHideDelayMs;
+    mode = applyPhoneHideModeChoice(mode, event.hideMode, event.autoHideDelayMs);
+    runtime.hideMode = mode.hideMode;
+    runtime.autoHideDelayMs = mode.autoHideDelayMs;
+    runtime.state.pinned = mode.pinned;
+    runtime.hideModeBeforePin = mode.hideModeBeforePin;
     PhoneStore store(Settings::store());
     auto record = store.phone(event.phoneId);
     if (record.has_value()) {
-      record->hideMode = runtime.hideMode;
-      record->hideModeBeforePin = runtime.hideModeBeforePin;
-      record->autoHideDelayMs = runtime.autoHideDelayMs;
-      record->pinned = runtime.state.pinned;
+      record->hideMode = mode.hideMode;
+      record->hideModeBeforePin = mode.hideModeBeforePin;
+      record->autoHideDelayMs = mode.autoHideDelayMs;
+      record->pinned = mode.pinned;
       store.save(*record);
     }
-    if (m_control.findWindow) {
-      runToolAsync(
-          QStringLiteral("xdotool"),
-          {QStringLiteral("search"), QStringLiteral("--name"), scrcpyWindowMatch(event.phoneId),
-           QStringLiteral("windowstate"), runtime.state.pinned ? QStringLiteral("--add") : QStringLiteral("--remove"),
-           QStringLiteral("ABOVE")},
-          1500, [](int, const QString &) {}
-      );
-    }
+    applyPhoneWindowAbove(event.phoneId);
     if (m_bezelHelperReady) {
       sendBezelHelper(bezelHelperCommand(event.phoneId, QStringLiteral("update")));
     }
@@ -712,6 +714,16 @@ void PhoneController::restorePhoneFocus(const QString &id)
        QStringLiteral("windowactivate")},
       1500, [](int, const QString &) {}
   );
+}
+
+void PhoneController::applyPhoneWindowAbove(const QString &id)
+{
+  if (id.isEmpty() || !m_runtimes.contains(id)) {
+    return;
+  }
+  const auto runtime = m_runtimes.value(id);
+  const bool above = runtime.state.pinned || phoneHideModeKeepsVisible(runtime.hideMode);
+  setDesktopWindowAboveByTitle(scrcpyWindowMatch(id), above);
 }
 
 void PhoneController::restartBezelHelperIfNeeded()
@@ -1691,18 +1703,13 @@ void PhoneController::positionForeign(const QString &id)
       runtime.bezel != nullptr && runtime.bezel->isVisible() && static_cast<quintptr>(runtime.bezel->winId()) == active;
   if (!phonePresentNeedsRemap(mapped, phoneActive, bezelActive, phoneHideModeKeepsVisible(runtime.hideMode))) {
     runtime.phoneMapped = true;
+    applyPhoneWindowAbove(id);
     return;
   }
-  moveForeignWindow(scrcpyWindowMatch(id), mapDockRectToWindowSystem(runtime.dock.video), true);
+  moveForeignWindow(scrcpyWindowMatch(id), mapDockRectToWindowSystem(runtime.dock.video), true, [this, id](bool) {
+    applyPhoneWindowAbove(id);
+  });
   runtime.phoneMapped = true;
-  if (runtime.state.pinned && m_control.findWindow) {
-    runToolAsync(
-        QStringLiteral("xdotool"),
-        {QStringLiteral("search"), QStringLiteral("--name"), scrcpyWindowMatch(id), QStringLiteral("windowstate"),
-         QStringLiteral("--add"), QStringLiteral("ABOVE")},
-        1500, [](int, const QString &) {}
-    );
-  }
   if (m_control.warpPointer) {
     runToolAsync(
         QStringLiteral("xdotool"),
@@ -1753,38 +1760,24 @@ void PhoneController::present(const QString &id)
       }
     });
     connect(runtime.bezel, &PhoneBezel::pinToggled, this, [this](const QString &phoneId, bool pinned) {
-      PhoneStore store(Settings::store());
-      auto record = store.phone(phoneId);
-      if (record.has_value()) {
-        record->pinned = pinned;
-        store.save(*record);
-      }
       auto &runtime = runtimeFor(phoneId);
-      runtime.state.pinned = pinned;
-      if (pinned) {
-        if (runtime.hideMode != QLatin1String("pin")) {
-          runtime.hideModeBeforePin = runtime.hideMode;
-        }
-        runtime.hideMode = QStringLiteral("pin");
-      } else {
-        runtime.hideMode = runtime.hideModeBeforePin;
-      }
+      PhoneRecord mode;
+      mode.hideMode = runtime.hideMode;
+      mode.hideModeBeforePin = runtime.hideModeBeforePin;
+      mode.pinned = runtime.state.pinned;
+      mode = applyPhonePinButton(mode, pinned);
+      runtime.state.pinned = mode.pinned;
+      runtime.hideMode = mode.hideMode;
+      runtime.hideModeBeforePin = mode.hideModeBeforePin;
       PhoneStore modeStore(Settings::store());
       auto modeRecord = modeStore.phone(phoneId);
       if (modeRecord.has_value()) {
-        modeRecord->pinned = pinned;
-        modeRecord->hideMode = runtime.hideMode;
-        modeRecord->hideModeBeforePin = runtime.hideModeBeforePin;
+        modeRecord->pinned = mode.pinned;
+        modeRecord->hideMode = mode.hideMode;
+        modeRecord->hideModeBeforePin = mode.hideModeBeforePin;
         modeStore.save(*modeRecord);
       }
-      if (!pinned && m_control.findWindow) {
-        runToolAsync(
-            QStringLiteral("xdotool"),
-            {QStringLiteral("search"), QStringLiteral("--name"), scrcpyWindowMatch(phoneId),
-             QStringLiteral("windowstate"), QStringLiteral("--remove"), QStringLiteral("ABOVE")},
-            1500, [](int, const QString &) {}
-        );
-      }
+      applyPhoneWindowAbove(phoneId);
       if (m_bezelHelperReady) {
         sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
       }

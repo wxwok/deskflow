@@ -133,6 +133,7 @@ private:
   void endPhonePopup(const QString &id);
   void restorePhoneFocus(const QString &id);
   void restartBezelHelperIfNeeded();
+  void applyPhoneWindowAbove(const QString &id);
   void watchLeave();
   void watchBezelFocus();
   void sendKey(const QString &id, PhoneKey key);
