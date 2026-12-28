@@ -57,6 +57,46 @@ QString readWindowTitle(Display *display, Window window)
   return {};
 }
 
+Window readTransientFor(Display *display, Window window)
+{
+  Window transient = 0;
+  if (display == nullptr || window == 0) {
+    return 0;
+  }
+  if (XGetTransientForHint(display, window, &transient) == 0) {
+    return 0;
+  }
+  return transient;
+}
+
+bool windowBelongsTo(Display *display, Window window, Window ancestor)
+{
+  if (display == nullptr || window == 0 || ancestor == 0) {
+    return false;
+  }
+  const Window root = DefaultRootWindow(display);
+  for (int depth = 0; depth < 32 && window != 0 && window != root; ++depth) {
+    if (window == ancestor || readTransientFor(display, window) == ancestor) {
+      return true;
+    }
+    Window queryRoot = 0;
+    Window parent = 0;
+    Window *children = nullptr;
+    unsigned int childCount = 0;
+    if (XQueryTree(display, window, &queryRoot, &parent, &children, &childCount) == 0) {
+      break;
+    }
+    if (children != nullptr) {
+      XFree(children);
+    }
+    if (parent == 0 || parent == window) {
+      break;
+    }
+    window = parent;
+  }
+  return window == ancestor;
+}
+
 Window readActiveWindow(Display *display)
 {
   const Atom active = XInternAtom(display, "_NET_ACTIVE_WINDOW", True);
@@ -233,6 +273,133 @@ bool desktopWindowMapped(quintptr window)
 #else
   return false;
 #endif
+}
+
+bool desktopWindowBelongsTo(quintptr window, quintptr ancestor)
+{
+  if (window == 0 || ancestor == 0) {
+    return false;
+  }
+  if (window == ancestor) {
+    return true;
+  }
+#if defined(Q_OS_WIN)
+  const HWND child = reinterpret_cast<HWND>(window);
+  const HWND root = reinterpret_cast<HWND>(ancestor);
+  return IsChild(root, child) != FALSE || GetAncestor(child, GA_ROOTOWNER) == root ||
+         GetWindow(child, GW_OWNER) == root;
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return false;
+  }
+  const bool belongs = windowBelongsTo(display, static_cast<Window>(window), static_cast<Window>(ancestor));
+  XCloseDisplay(display);
+  return belongs;
+#else
+  return false;
+#endif
+}
+
+quintptr desktopFocusWindow()
+{
+#if defined(Q_OS_WIN)
+  const HWND focus = GetFocus();
+  return reinterpret_cast<quintptr>(focus != nullptr ? focus : GetForegroundWindow());
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return 0;
+  }
+  Window focus = 0;
+  int revert = 0;
+  XGetInputFocus(display, &focus, &revert);
+  XCloseDisplay(display);
+  if (focus == PointerRoot || focus == None) {
+    return 0;
+  }
+  return static_cast<quintptr>(focus);
+#else
+  return 0;
+#endif
+}
+
+bool desktopPointerButtonsDown()
+{
+#if defined(Q_OS_WIN)
+  return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 || (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0 ||
+         (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return false;
+  }
+  Window root = 0;
+  Window child = 0;
+  int rootX = 0;
+  int rootY = 0;
+  int winX = 0;
+  int winY = 0;
+  unsigned int mask = 0;
+  const Bool ok =
+      XQueryPointer(display, DefaultRootWindow(display), &root, &child, &rootX, &rootY, &winX, &winY, &mask);
+  XCloseDisplay(display);
+  return ok && (mask & (Button1Mask | Button2Mask | Button3Mask | Button4Mask | Button5Mask)) != 0;
+#else
+  return false;
+#endif
+}
+
+QRect desktopWindowRect(quintptr window)
+{
+  if (window == 0) {
+    return {};
+  }
+#if defined(Q_OS_WIN)
+  RECT rect{};
+  if (!GetWindowRect(reinterpret_cast<HWND>(window), &rect)) {
+    return {};
+  }
+  return QRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return {};
+  }
+  XWindowAttributes attributes{};
+  QRect rect;
+  if (XGetWindowAttributes(display, static_cast<Window>(window), &attributes) != 0) {
+    int x = 0;
+    int y = 0;
+    Window child = 0;
+    if (XTranslateCoordinates(display, static_cast<Window>(window), DefaultRootWindow(display), 0, 0, &x, &y, &child) !=
+        0) {
+      rect = QRect(x, y, attributes.width, attributes.height);
+    }
+  }
+  XCloseDisplay(display);
+  return rect;
+#else
+  return {};
+#endif
+}
+
+BezelDesktopSample sampleBezelDesktop(
+    quintptr bezelWindow, quintptr optionsWindow, const QRect &bezelRect, const QRect &optionsRect,
+    quintptr activeWindow
+)
+{
+  BezelDesktopSample sample;
+  const QPoint pointer = desktopPointerPosition();
+  sample.pointerInBezel = bezelRect.isValid() && bezelRect.contains(pointer);
+  sample.pointerInOptions = optionsRect.isValid() && optionsRect.contains(pointer);
+  sample.buttonPressedOnBezel = desktopPointerButtonsDown() && (sample.pointerInBezel || sample.pointerInOptions);
+  const quintptr focus = desktopFocusWindow();
+  sample.bezelOrChildFocused =
+      desktopWindowBelongsTo(focus, bezelWindow) || desktopWindowBelongsTo(focus, optionsWindow);
+  sample.activeWindowIsBezelOrChild =
+      desktopWindowBelongsTo(activeWindow, bezelWindow) || desktopWindowBelongsTo(activeWindow, optionsWindow);
+  return sample;
 }
 
 } // namespace deskflow::phone

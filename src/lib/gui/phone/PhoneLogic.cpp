@@ -1354,6 +1354,15 @@ bool phoneFocusLossShouldHide(
   return true;
 }
 
+bool phoneBezelInteractionActive(
+    bool pointerInBezel, bool pointerInOptions, bool buttonPressedOnBezel, bool bezelOrChildFocused,
+    bool activeWindowIsBezelOrChild, bool optionsOpen
+)
+{
+  return optionsOpen || pointerInBezel || pointerInOptions || buttonPressedOnBezel || bezelOrChildFocused ||
+         activeWindowIsBezelOrChild;
+}
+
 bool phoneDesktopPrefersDark(
     Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
 )

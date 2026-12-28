@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QPoint>
+#include <QRect>
 #include <QString>
 
 namespace deskflow::phone {
@@ -21,5 +22,28 @@ quintptr findDesktopWindowByTitle(const QString &needle);
 QPoint desktopPointerPosition();
 //! True when the window exists and is mapped/visible.
 bool desktopWindowMapped(quintptr window);
+//! True when \p window is \p ancestor or a child/transient of it.
+bool desktopWindowBelongsTo(quintptr window, quintptr ancestor);
+//! Focused window id, or 0.
+quintptr desktopFocusWindow();
+//! True when any mouse button is currently held.
+bool desktopPointerButtonsDown();
+//! Outer rectangle of a mapped window, in desktop pixels.
+QRect desktopWindowRect(quintptr window);
+
+struct BezelDesktopSample
+{
+  bool pointerInBezel = false;
+  bool pointerInOptions = false;
+  bool buttonPressedOnBezel = false;
+  bool bezelOrChildFocused = false;
+  bool activeWindowIsBezelOrChild = false;
+};
+
+//! Sample pointer, buttons, focus, and the active window against the bezel and Options dialog.
+BezelDesktopSample sampleBezelDesktop(
+    quintptr bezelWindow, quintptr optionsWindow, const QRect &bezelRect, const QRect &optionsRect,
+    quintptr activeWindow
+);
 
 } // namespace deskflow::phone

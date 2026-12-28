@@ -139,6 +139,7 @@ private Q_SLOTS:
   void xwaylandDisplayEnablesScrcpyMapAndUnmap();
   void alreadyVisiblePhoneDoesNotRemapOnTheNextHotEdge();
   void phoneHideModesDecideFocusPointerLeaveAndOptionsPause();
+  void bezelClicksAndOptionsStayActiveDuringFocusLoss();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1339,6 +1340,35 @@ void PhoneLogicTests::phoneHideModesDecideFocusPointerLeaveAndOptionsPause()
   QVERIFY(advancePhonePointerLeave(false, false, 3000, 1000, outsideMs));
   QCOMPARE(clampPhoneAutoHideDelayMs(100), 500);
   QCOMPARE(clampPhoneAutoHideDelayMs(90000), 60000);
+}
+
+void PhoneLogicTests::bezelClicksAndOptionsStayActiveDuringFocusLoss()
+{
+  const bool pointerInBezel = phoneBezelInteractionActive(true, false, false, false, false, false);
+  QVERIFY(pointerInBezel);
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, pointerInBezel, false));
+
+  const bool clickOnBezel = phoneBezelInteractionActive(true, false, true, false, false, false);
+  QVERIFY(clickOnBezel);
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, clickOnBezel, false));
+
+  const bool optionsOpen = phoneBezelInteractionActive(false, false, false, false, false, true);
+  QVERIFY(optionsOpen);
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, false, optionsOpen));
+
+  const bool pointerInOptions = phoneBezelInteractionActive(false, true, false, false, false, false);
+  QVERIFY(pointerInOptions);
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, pointerInOptions, false));
+
+  const bool otherWindow = phoneBezelInteractionActive(false, false, false, false, false, false);
+  QVERIFY(!otherWindow);
+  QVERIFY(phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, otherWindow, false));
+
+  int outsideMs = 0;
+  QVERIFY(!advancePhonePointerLeave(true, false, 3000, 4000, outsideMs));
+  QCOMPARE(outsideMs, 0);
+  QVERIFY(!advancePhonePointerLeave(pointerInOptions, false, 3000, 4000, outsideMs));
+  QCOMPARE(outsideMs, 0);
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()

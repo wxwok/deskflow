@@ -526,6 +526,11 @@ bool advancePhonePointerLeave(bool pointerInside, bool optionsOpen, int delayMs,
 bool phoneFocusLossShouldHide(
     const QString &mode, bool graceActive, bool phoneActive, bool bezelActive, bool optionsActive
 );
+//! True when the pointer, a pressed button, or focus is still on the bezel or its Options dialog.
+bool phoneBezelInteractionActive(
+    bool pointerInBezel, bool pointerInOptions, bool buttonPressedOnBezel, bool bezelOrChildFocused,
+    bool activeWindowIsBezelOrChild, bool optionsOpen
+);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

@@ -495,6 +495,19 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
   }
   if (event.action == QLatin1String("blur")) {
     auto &runtime = runtimeFor(event.phoneId);
+    if (runtime.optionsOpen) {
+      return;
+    }
+    const QPoint pointer = desktopPointerPosition();
+    const QRect bezelRect = mapDockRectToWindowSystem(runtime.dock.bezel);
+    const QRect video = mapDockRectToWindowSystem(runtime.dock.video);
+    if (bezelRect.contains(pointer) ||
+        (phoneHideModeHidesOnPointerLeave(runtime.hideMode) && video.contains(pointer))) {
+      return;
+    }
+    if (desktopPointerButtonsDown() && bezelRect.contains(pointer)) {
+      return;
+    }
     if (!runtime.optionsOpen && phoneHideModeHidesOnFocusLoss(runtime.hideMode) &&
         runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
@@ -1862,31 +1875,64 @@ void PhoneController::watchBezelFocus()
       continue;
     }
     const bool grace = now - runtime.bezelShownAt < 500;
-    const bool bezelActive = runtime.bezel->isVisible() && static_cast<quintptr>(runtime.bezel->winId()) == active;
     const bool phoneActive = active != 0 && desktopWindowTitleContains(active, scrcpyWindowMatch(id));
     const bool optionsActive = runtime.optionsOpen || (runtime.bezel != nullptr && runtime.bezel->optionsOpen());
+    const QRect video = mapDockRectToWindowSystem(runtime.dock.video);
+    const QRect bezelRect = mapDockRectToWindowSystem(runtime.dock.bezel);
+    QRect optionsRect;
+    if (optionsActive && runtime.bezel->optionsFrameGeometry().isValid()) {
+      optionsRect = mapDockRectToWindowSystem(runtime.bezel->optionsFrameGeometry());
+    }
+    const quintptr bezelWin = runtime.bezel->isVisible() ? static_cast<quintptr>(runtime.bezel->winId()) : 0;
+    const auto sample = sampleBezelDesktop(bezelWin, runtime.bezel->optionsWinId(), bezelRect, optionsRect, active);
+    const bool interaction = phoneBezelInteractionActive(
+        sample.pointerInBezel, sample.pointerInOptions, sample.buttonPressedOnBezel, sample.bezelOrChildFocused,
+        sample.activeWindowIsBezelOrChild, optionsActive
+    );
+    const bool bezelActive = interaction || (runtime.bezel->isVisible() && bezelWin == active);
+    if (optionsActive && !runtime.bezel->isVisible()) {
+      runtime.bezel->setGeometry(runtime.dock.bezel);
+      runtime.bezel->show();
+      runtime.bezel->raise();
+    }
     if (phoneHideModeKeepsVisible(runtime.hideMode) ||
         (phoneHideModeHidesOnPointerLeave(runtime.hideMode) && !optionsActive) ||
         phoneBezelKeepsFocus(grace, bezelActive, phoneActive || optionsActive)) {
       if (phoneHideModeHidesOnPointerLeave(runtime.hideMode)) {
         const QPoint pointer = desktopPointerPosition();
-        const QRect video = mapDockRectToWindowSystem(runtime.dock.video);
-        const QRect bezel = mapDockRectToWindowSystem(runtime.dock.bezel);
-        const bool inside = video.contains(pointer) || bezel.contains(pointer);
+        const bool inside = video.contains(pointer) || sample.pointerInBezel || sample.pointerInOptions ||
+                            bezelRect.contains(pointer) || (optionsRect.isValid() && optionsRect.contains(pointer));
         if (advancePhonePointerLeave(inside, optionsActive, runtime.autoHideDelayMs, 50, runtime.pointerOutsideMs)) {
-          runtime.bezel->hide();
-          if (m_control.hideWindow) {
-            moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
+          const auto again =
+              sampleBezelDesktop(bezelWin, runtime.bezel->optionsWinId(), bezelRect, optionsRect, active);
+          const QPoint latest = desktopPointerPosition();
+          const bool stillInside =
+              video.contains(latest) || again.pointerInBezel || again.pointerInOptions || runtime.bezel->optionsOpen();
+          if (!stillInside) {
+            runtime.bezel->hide();
+            if (m_control.hideWindow) {
+              moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
+            }
+            runtime.phoneMapped = false;
           }
-          runtime.phoneMapped = false;
         }
       }
-      if (!runtime.bezel->isVisible() && phoneActive) {
+      if (!runtime.bezel->isVisible() && (phoneActive || interaction)) {
         runtime.bezelShownAt = now;
         runtime.bezel->setGeometry(runtime.dock.bezel);
         runtime.bezel->show();
         runtime.bezel->raise();
       }
+      continue;
+    }
+    const auto again = sampleBezelDesktop(
+        runtime.bezel->isVisible() ? static_cast<quintptr>(runtime.bezel->winId()) : 0, runtime.bezel->optionsWinId(),
+        bezelRect, optionsRect, activeDesktopWindow()
+    );
+    if (phoneBezelInteractionActive(
+            again.pointerInBezel, again.pointerInOptions, again.buttonPressedOnBezel, again.bezelOrChildFocused,
+            again.activeWindowIsBezelOrChild, runtime.bezel->optionsOpen()
+        )) {
       continue;
     }
     runtime.bezel->hide();

@@ -14,12 +14,14 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScreen>
 #include <QSizePolicy>
 #include <QVBoxLayout>
 
@@ -250,10 +252,35 @@ void PhoneBezel::setHideMode(const QString &mode, int autoHideDelayMs)
   setPinned(m_hideMode == QLatin1String("pin"));
 }
 
+QRect PhoneBezel::optionsFrameGeometry() const
+{
+  if (m_optionsDialog == nullptr || !m_optionsDialog->isVisible()) {
+    return {};
+  }
+  return m_optionsDialog->frameGeometry();
+}
+
+quintptr PhoneBezel::optionsWinId() const
+{
+  if (m_optionsDialog == nullptr) {
+    return 0;
+  }
+  return static_cast<quintptr>(m_optionsDialog->winId());
+}
+
 void PhoneBezel::openOptions()
 {
-  QDialog dialog(this);
+  if (m_optionsOpen) {
+    if (m_optionsDialog != nullptr) {
+      m_optionsDialog->raise();
+      m_optionsDialog->activateWindow();
+    }
+    return;
+  }
+  QDialog dialog;
   dialog.setWindowTitle(tr("Phone options"));
+  dialog.setWindowFlags(Qt::Dialog | Qt::WindowStaysOnTopHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
+  dialog.setWindowModality(Qt::ApplicationModal);
   dialog.setPalette(palette());
   dialog.setFont(font());
   auto *layout = new QVBoxLayout(&dialog);
@@ -276,9 +303,31 @@ void PhoneBezel::openOptions()
   layout->addWidget(buttons);
   connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  dialog.adjustSize();
+  const QRect bezelRect = frameGeometry();
+  QPoint topLeft(bezelRect.left() - dialog.width() - 12, bezelRect.top());
+  if (QScreen *currentScreen = screen() != nullptr ? screen() : QGuiApplication::primaryScreen();
+      currentScreen != nullptr) {
+    const QRect available = currentScreen->availableGeometry();
+    if (topLeft.x() < available.left()) {
+      topLeft.setX(bezelRect.right() + 12);
+    }
+    topLeft.setX(
+        std::clamp(topLeft.x(), available.left(), std::max(available.left(), available.right() - dialog.width()))
+    );
+    topLeft.setY(
+        std::clamp(topLeft.y(), available.top(), std::max(available.top(), available.bottom() - dialog.height()))
+    );
+  }
+  dialog.move(topLeft);
+  m_optionsDialog = &dialog;
   m_optionsOpen = true;
   Q_EMIT optionsOpenChanged(m_phoneId, true);
+  dialog.show();
+  dialog.raise();
+  dialog.activateWindow();
   const int result = dialog.exec();
+  m_optionsDialog = nullptr;
   m_optionsOpen = false;
   Q_EMIT optionsOpenChanged(m_phoneId, false);
   if (result != QDialog::Accepted) {

@@ -9,8 +9,11 @@
 #include "gui/phone/PhoneTypes.h"
 
 #include <QPalette>
+#include <QRect>
 #include <QSize>
 #include <QWidget>
+
+class QDialog;
 
 class QHBoxLayout;
 class QLabel;
@@ -51,6 +54,8 @@ public:
   {
     return m_optionsOpen;
   }
+  QRect optionsFrameGeometry() const;
+  quintptr optionsWinId() const;
   void setBattery(int percent, bool charging = false);
   void setMuted(bool muted);
   void setDisplayName(const QString &name);
@@ -102,6 +107,7 @@ private:
   QString m_hideModeBeforePin = QStringLiteral("focus_loss");
   int m_autoHideDelayMs = 3000;
   bool m_optionsOpen = false;
+  QDialog *m_optionsDialog = nullptr;
   QPushButton *m_mute = nullptr;
   QVBoxLayout *m_appsLayout = nullptr;
   QList<PhoneApp> m_apps;
