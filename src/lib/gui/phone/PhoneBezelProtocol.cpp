@@ -152,6 +152,8 @@ QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command)
   object.insert(QStringLiteral("muted"), command.muted);
   object.insert(QStringLiteral("battery"), command.battery);
   object.insert(QStringLiteral("batteryCharging"), command.batteryCharging);
+  object.insert(QStringLiteral("hideMode"), command.hideMode);
+  object.insert(QStringLiteral("autoHideDelayMs"), command.autoHideDelayMs);
   object.insert(QStringLiteral("apps"), appsToJson(command.apps));
   return compactLine(object);
 }
@@ -189,6 +191,8 @@ std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &lin
   command.muted = object->value(QStringLiteral("muted")).toBool();
   command.battery = object->value(QStringLiteral("battery")).toInt(-1);
   command.batteryCharging = object->value(QStringLiteral("batteryCharging")).toBool();
+  command.hideMode = normalizePhoneHideMode(object->value(QStringLiteral("hideMode")).toString());
+  command.autoHideDelayMs = clampPhoneAutoHideDelayMs(object->value(QStringLiteral("autoHideDelayMs")).toInt(3000));
   command.apps = appsFromJson(object->value(QStringLiteral("apps")).toArray());
   return command;
 }
@@ -202,6 +206,8 @@ QByteArray encodeBezelHelperEvent(const BezelHelperEvent &event)
   object.insert(QStringLiteral("key"), event.key);
   object.insert(QStringLiteral("package"), event.packageName);
   object.insert(QStringLiteral("flag"), event.flag);
+  object.insert(QStringLiteral("hideMode"), event.hideMode);
+  object.insert(QStringLiteral("autoHideDelayMs"), event.autoHideDelayMs);
   QJsonArray paths;
   for (const auto &path : event.paths) {
     paths.append(path);
@@ -226,6 +232,8 @@ std::optional<BezelHelperEvent> decodeBezelHelperEvent(const QByteArray &line)
   event.key = object->value(QStringLiteral("key")).toString();
   event.packageName = object->value(QStringLiteral("package")).toString();
   event.flag = object->value(QStringLiteral("flag")).toBool();
+  event.hideMode = object->value(QStringLiteral("hideMode")).toString();
+  event.autoHideDelayMs = object->value(QStringLiteral("autoHideDelayMs")).toInt();
   for (const auto &path : object->value(QStringLiteral("paths")).toArray()) {
     event.paths.append(path.toString());
   }

@@ -94,6 +94,9 @@ void PhoneStore::mirrorToProxy()
     proxy.setValue(QStringLiteral("height"), record.height);
     proxy.setValue(QStringLiteral("displayId"), record.displayId);
     proxy.setValue(QStringLiteral("pinned"), record.pinned);
+    proxy.setValue(QStringLiteral("hideMode"), record.hideMode);
+    proxy.setValue(QStringLiteral("hideModeBeforePin"), record.hideModeBeforePin);
+    proxy.setValue(QStringLiteral("autoHideDelayMs"), record.autoHideDelayMs);
     proxy.setValue(QStringLiteral("keyboardHintSeen"), record.keyboardHintSeen);
     proxy.setValue(QStringLiteral("audioMuted"), record.audioMuted);
     proxy.beginWriteArray(QStringLiteral("apps"), record.apps.size());
@@ -155,6 +158,17 @@ PhoneRecord PhoneStore::readGroup(const QString &id)
   record.height = m_settings.value(QStringLiteral("height"), 2640).toInt();
   record.displayId = m_settings.value(QStringLiteral("displayId"), -1).toInt();
   record.pinned = m_settings.value(QStringLiteral("pinned"), false).toBool();
+  record.hideMode = normalizePhoneHideMode(m_settings.value(QStringLiteral("hideMode")).toString());
+  record.hideModeBeforePin = normalizePhoneHideMode(m_settings.value(QStringLiteral("hideModeBeforePin")).toString());
+  if (record.hideModeBeforePin == QLatin1String("pin")) {
+    record.hideModeBeforePin = QStringLiteral("focus_loss");
+  }
+  record.autoHideDelayMs = clampPhoneAutoHideDelayMs(m_settings.value(QStringLiteral("autoHideDelayMs"), 3000).toInt());
+  if (record.pinned) {
+    record.hideMode = QStringLiteral("pin");
+  } else if (record.hideMode == QLatin1String("pin")) {
+    record.hideMode = record.hideModeBeforePin;
+  }
   record.keyboardHintSeen = m_settings.value(QStringLiteral("keyboardHintSeen"), false).toBool();
   record.audioMuted = m_settings.value(QStringLiteral("audioMuted"), false).toBool();
   const int count = m_settings.beginReadArray(QStringLiteral("apps"));
@@ -214,7 +228,10 @@ void PhoneStore::save(const PhoneRecord &record)
   m_settings.setValue(QStringLiteral("width"), record.width);
   m_settings.setValue(QStringLiteral("height"), record.height);
   m_settings.setValue(QStringLiteral("displayId"), record.displayId);
-  m_settings.setValue(QStringLiteral("pinned"), record.pinned);
+  m_settings.setValue(QStringLiteral("pinned"), record.pinned || record.hideMode == QLatin1String("pin"));
+  m_settings.setValue(QStringLiteral("hideMode"), normalizePhoneHideMode(record.hideMode));
+  m_settings.setValue(QStringLiteral("hideModeBeforePin"), normalizePhoneHideMode(record.hideModeBeforePin));
+  m_settings.setValue(QStringLiteral("autoHideDelayMs"), clampPhoneAutoHideDelayMs(record.autoHideDelayMs));
   m_settings.setValue(QStringLiteral("keyboardHintSeen"), record.keyboardHintSeen);
   m_settings.setValue(QStringLiteral("audioMuted"), record.audioMuted);
   m_settings.beginWriteArray(QStringLiteral("apps"), record.apps.size());

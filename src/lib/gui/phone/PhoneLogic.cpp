@@ -1296,6 +1296,64 @@ bool phoneBezelKeepsFocus(bool graceActive, bool bezelActive, bool phoneActive)
   return graceActive || bezelActive || phoneActive;
 }
 
+bool phonePresentNeedsRemap(bool mapped, bool phoneActive, bool bezelActive, bool pinned)
+{
+  if (!mapped) {
+    return true;
+  }
+  return !(pinned || phoneActive || bezelActive);
+}
+
+QString normalizePhoneHideMode(const QString &mode)
+{
+  const auto trimmed = mode.trimmed().toLower();
+  if (trimmed == QLatin1String("pin") || trimmed == QLatin1String("focus_loss") ||
+      trimmed == QLatin1String("pointer_leave")) {
+    return trimmed;
+  }
+  return QStringLiteral("focus_loss");
+}
+
+bool phoneHideModeKeepsVisible(const QString &mode)
+{
+  return normalizePhoneHideMode(mode) == QLatin1String("pin");
+}
+
+bool phoneHideModeHidesOnFocusLoss(const QString &mode)
+{
+  return normalizePhoneHideMode(mode) == QLatin1String("focus_loss");
+}
+
+bool phoneHideModeHidesOnPointerLeave(const QString &mode)
+{
+  return normalizePhoneHideMode(mode) == QLatin1String("pointer_leave");
+}
+
+int clampPhoneAutoHideDelayMs(int delayMs)
+{
+  return std::clamp(delayMs, 500, 60000);
+}
+
+bool advancePhonePointerLeave(bool pointerInside, bool optionsOpen, int delayMs, int dtMs, int &outsideMs)
+{
+  if (pointerInside || optionsOpen) {
+    outsideMs = 0;
+    return false;
+  }
+  outsideMs += std::max(0, dtMs);
+  return outsideMs >= clampPhoneAutoHideDelayMs(delayMs);
+}
+
+bool phoneFocusLossShouldHide(
+    const QString &mode, bool graceActive, bool phoneActive, bool bezelActive, bool optionsActive
+)
+{
+  if (!phoneHideModeHidesOnFocusLoss(mode) || graceActive || phoneActive || bezelActive || optionsActive) {
+    return false;
+  }
+  return true;
+}
+
 bool phoneDesktopPrefersDark(
     Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
 )

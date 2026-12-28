@@ -34,6 +34,8 @@ struct BezelHelperCommand
   bool muted = false;
   int battery = -1;
   bool batteryCharging = false;
+  QString hideMode = QStringLiteral("focus_loss");
+  int autoHideDelayMs = 3000;
   QList<PhoneApp> apps;
 };
 
@@ -46,6 +48,8 @@ struct BezelHelperEvent
   QString packageName;
   QStringList paths;
   bool flag = false;
+  QString hideMode;
+  int autoHideDelayMs = 0;
 };
 
 QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command);

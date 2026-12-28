@@ -97,6 +97,21 @@ QRect compactHelperGeometry(PhoneBezel *bezel, const BezelHelperCommand &command
   return fitted.isValid() ? fitted : mappedBezel;
 }
 
+QRect qtLogicalRectToXwaylandNative(
+    const QRect &logical, const QList<XcbScreenScale> &screens, const QRect &nativeAnchor
+)
+{
+  const int index = xcbScreenIndexForNativeRect(nativeAnchor.isValid() ? nativeAnchor : logical, screens);
+  if (index < 0) {
+    return logical;
+  }
+  const auto &screen = screens.at(index);
+  const qreal dpr = screen.devicePixelRatio > 0.0 ? screen.devicePixelRatio : 1.0;
+  const int x = screen.topLeft.x() + qRound((logical.x() - screen.topLeft.x()) * dpr);
+  const int y = screen.topLeft.y() + qRound((logical.y() - screen.topLeft.y()) * dpr);
+  return QRect(x, y, qMax(1, qRound(logical.width() * dpr)), qMax(1, qRound(logical.height() * dpr)));
+}
+
 void placeHelperBezel(PhoneBezel *bezel, const QRect &logical, const QRect &nativeAnchor)
 {
   if (bezel == nullptr || !logical.isValid()) {
@@ -201,7 +216,8 @@ private:
     bezel->setPinned(command->pinned);
     bezel->setMuted(command->muted);
     bezel->setBattery(command->battery, command->batteryCharging);
-    bezel->setWindowFlag(Qt::WindowStaysOnTopHint, command->pinned);
+    bezel->setHideMode(command->hideMode, command->autoHideDelayMs);
+    bezel->setWindowFlag(Qt::WindowStaysOnTopHint, phoneHideModeKeepsVisible(command->hideMode));
     bezel->setApps(command->apps);
     m_titles.insert(command->phoneId, command->phoneTitle);
     m_commands.insert(command->phoneId, *command);
@@ -211,7 +227,10 @@ private:
     }
     if (m_wanted.contains(command->phoneId) && (command->cmd == QLatin1String("show") || bezel->isVisible())) {
       const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
-      placeHelperBezel(bezel, compactHelperGeometry(bezel, *command, currentXcbScreens()), nativeAnchor);
+      const auto screens = currentXcbScreens();
+      const QRect logical = compactHelperGeometry(bezel, *command, screens);
+      m_bezelNative.insert(command->phoneId, qtLogicalRectToXwaylandNative(logical, screens, nativeAnchor));
+      placeHelperBezel(bezel, logical, nativeAnchor);
     }
   }
 
@@ -228,13 +247,36 @@ private:
       const bool bezelActive = bezel->isVisible() && static_cast<quintptr>(bezel->winId()) == active;
       const QString needle = m_titles.value(it.key(), scrcpyWindowMatch(it.key()));
       const bool phoneActive = active != 0 && desktopWindowTitleContains(active, needle);
-      const bool pinned = m_commands.value(it.key()).pinned;
-      if (pinned || phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
+      const auto command = m_commands.value(it.key());
+      const bool optionsOpen = bezel->optionsOpen();
+      if (phoneHideModeKeepsVisible(command.hideMode) || optionsOpen) {
+        continue;
+      }
+      if (phoneHideModeHidesOnPointerLeave(command.hideMode)) {
+        const QPoint pointer = desktopPointerPosition();
+        const QRect bezelNative = m_bezelNative.value(it.key(), command.geometry);
+        const bool inside = command.video.contains(pointer) || bezelNative.contains(pointer);
+        int outsideMs = m_pointerOutsideMs.value(it.key(), 0);
+        if (advancePhonePointerLeave(inside, optionsOpen, command.autoHideDelayMs, 120, outsideMs)) {
+          bezel->hide();
+          BezelHelperEvent blur;
+          blur.event = QStringLiteral("action");
+          blur.phoneId = it.key();
+          blur.action = QStringLiteral("blur");
+          writeEvent(blur);
+          outsideMs = 0;
+        }
+        m_pointerOutsideMs.insert(it.key(), outsideMs);
+        continue;
+      }
+      if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
         if (!bezel->isVisible() && phoneActive) {
           m_shownAt.insert(it.key(), now);
-          const auto command = m_commands.value(it.key());
           const QRect nativeAnchor = command.video.isValid() ? command.video : command.geometry;
-          placeHelperBezel(bezel, compactHelperGeometry(bezel, command, currentXcbScreens()), nativeAnchor);
+          const auto screens = currentXcbScreens();
+          const QRect logical = compactHelperGeometry(bezel, command, screens);
+          m_bezelNative.insert(it.key(), qtLogicalRectToXwaylandNative(logical, screens, nativeAnchor));
+          placeHelperBezel(bezel, logical, nativeAnchor);
         }
         continue;
       }
@@ -250,6 +292,23 @@ private:
   void wire(PhoneBezel *bezel)
   {
     const auto phoneId = bezel->phoneId();
+    connect(bezel, &PhoneBezel::hideOptionsChanged, this, [phoneId](const QString &, const QString &mode, int delayMs) {
+      BezelHelperEvent event;
+      event.event = QStringLiteral("action");
+      event.phoneId = phoneId;
+      event.action = QStringLiteral("options");
+      event.hideMode = mode;
+      event.autoHideDelayMs = delayMs;
+      writeEvent(event);
+    });
+    connect(bezel, &PhoneBezel::optionsOpenChanged, this, [phoneId](const QString &, bool open) {
+      BezelHelperEvent event;
+      event.event = QStringLiteral("action");
+      event.phoneId = phoneId;
+      event.action = QStringLiteral("options_open");
+      event.flag = open;
+      writeEvent(event);
+    });
     connect(bezel, &PhoneBezel::pinToggled, this, [phoneId](const QString &, bool pinned) {
       BezelHelperEvent event;
       event.event = QStringLiteral("action");
@@ -327,6 +386,8 @@ private:
   QHash<QString, BezelHelperCommand> m_commands;
   QHash<QString, QString> m_titles;
   QHash<QString, qint64> m_shownAt;
+  QHash<QString, QRect> m_bezelNative;
+  QHash<QString, int> m_pointerOutsideMs;
   QSet<QString> m_wanted;
 };
 

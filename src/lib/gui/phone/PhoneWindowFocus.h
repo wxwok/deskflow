@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <QPoint>
 #include <QString>
 
 namespace deskflow::phone {
@@ -16,5 +17,9 @@ quintptr activeDesktopWindow();
 bool desktopWindowTitleContains(quintptr window, const QString &needle);
 //! First visible top-level window whose title contains \p needle, or 0.
 quintptr findDesktopWindowByTitle(const QString &needle);
+//! Pointer position in the same pixel space as X11/XWayland window coordinates.
+QPoint desktopPointerPosition();
+//! True when the window exists and is mapped/visible.
+bool desktopWindowMapped(quintptr window);
 
 } // namespace deskflow::phone

@@ -78,6 +78,12 @@ private:
     bool chromeSeen = false;
     int battery = -1;
     bool batteryCharging = false;
+    bool phoneMapped = false;
+    bool optionsOpen = false;
+    QString hideMode = QStringLiteral("focus_loss");
+    QString hideModeBeforePin = QStringLiteral("focus_loss");
+    int autoHideDelayMs = 3000;
+    int pointerOutsideMs = 0;
     qint64 bezelShownAt = 0;
   };
 

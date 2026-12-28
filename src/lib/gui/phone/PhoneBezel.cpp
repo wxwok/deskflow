@@ -7,6 +7,9 @@
 #include "gui/phone/PhoneBezel.h"
 
 #include <QCloseEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
@@ -16,10 +19,12 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSizePolicy>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 namespace deskflow::phone {
 
@@ -112,8 +117,22 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   connect(m_pin, &QPushButton::toggled, this, [this](bool pinned) {
     m_pinned = pinned;
     m_pin->setText(pinned ? tr("Unpin") : tr("Pin"));
+    if (pinned) {
+      if (m_hideMode != QLatin1String("pin")) {
+        m_hideModeBeforePin = m_hideMode;
+      }
+      m_hideMode = QStringLiteral("pin");
+    } else {
+      m_hideMode = m_hideModeBeforePin;
+    }
     Q_EMIT pinToggled(m_phoneId, pinned);
+    Q_EMIT hideOptionsChanged(m_phoneId, m_hideMode, m_autoHideDelayMs);
   });
+  m_options = new QPushButton(tr("Options"), this);
+  m_options->setObjectName(QStringLiteral("phone-options"));
+  m_options->setToolTip(tr("Phone visibility options"));
+  layout->addWidget(m_options);
+  connect(m_options, &QPushButton::clicked, this, [this]() { openOptions(); });
   layout->addWidget(addButton(tr("Back"), tr("Back"), PhoneKey::Back));
   layout->addWidget(addButton(tr("Home"), tr("Home"), PhoneKey::Home));
   layout->addWidget(addButton(tr("Recents"), tr("Recents"), PhoneKey::Recents));
@@ -214,6 +233,65 @@ void PhoneBezel::setPinned(bool pinned)
   m_pin->setChecked(pinned);
   m_pin->setText(pinned ? tr("Unpin") : tr("Pin"));
   m_pin->blockSignals(false);
+  if (pinned) {
+    m_hideMode = QStringLiteral("pin");
+  } else if (m_hideMode == QLatin1String("pin")) {
+    m_hideMode = m_hideModeBeforePin;
+  }
+}
+
+void PhoneBezel::setHideMode(const QString &mode, int autoHideDelayMs)
+{
+  m_hideMode = normalizePhoneHideMode(mode);
+  m_autoHideDelayMs = clampPhoneAutoHideDelayMs(autoHideDelayMs);
+  if (m_hideMode != QLatin1String("pin")) {
+    m_hideModeBeforePin = m_hideMode;
+  }
+  setPinned(m_hideMode == QLatin1String("pin"));
+}
+
+void PhoneBezel::openOptions()
+{
+  QDialog dialog(this);
+  dialog.setWindowTitle(tr("Phone options"));
+  dialog.setPalette(palette());
+  dialog.setFont(font());
+  auto *layout = new QVBoxLayout(&dialog);
+  auto *pin = new QRadioButton(tr("Pin: always on top"), &dialog);
+  auto *focus = new QRadioButton(tr("Hide after focus loss"), &dialog);
+  auto *leave = new QRadioButton(tr("Hide after the pointer leaves"), &dialog);
+  pin->setChecked(m_hideMode == QLatin1String("pin"));
+  focus->setChecked(m_hideMode == QLatin1String("focus_loss"));
+  leave->setChecked(m_hideMode == QLatin1String("pointer_leave"));
+  layout->addWidget(pin);
+  layout->addWidget(focus);
+  layout->addWidget(leave);
+  auto *delay = new QDoubleSpinBox(&dialog);
+  delay->setRange(0.5, 60.0);
+  delay->setSingleStep(0.5);
+  delay->setSuffix(tr(" s"));
+  delay->setValue(m_autoHideDelayMs / 1000.0);
+  layout->addWidget(delay);
+  auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+  layout->addWidget(buttons);
+  connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  m_optionsOpen = true;
+  Q_EMIT optionsOpenChanged(m_phoneId, true);
+  const int result = dialog.exec();
+  m_optionsOpen = false;
+  Q_EMIT optionsOpenChanged(m_phoneId, false);
+  if (result != QDialog::Accepted) {
+    return;
+  }
+  QString mode = QStringLiteral("focus_loss");
+  if (pin->isChecked()) {
+    mode = QStringLiteral("pin");
+  } else if (leave->isChecked()) {
+    mode = QStringLiteral("pointer_leave");
+  }
+  setHideMode(mode, static_cast<int>(std::lround(delay->value() * 1000.0)));
+  Q_EMIT hideOptionsChanged(m_phoneId, m_hideMode, m_autoHideDelayMs);
 }
 
 void PhoneBezel::setBattery(int percent, bool charging)

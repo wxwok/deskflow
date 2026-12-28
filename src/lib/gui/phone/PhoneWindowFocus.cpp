@@ -184,4 +184,55 @@ quintptr findDesktopWindowByTitle(const QString &needle)
 #endif
 }
 
+QPoint desktopPointerPosition()
+{
+#if defined(Q_OS_WIN)
+  POINT point{};
+  if (GetCursorPos(&point)) {
+    return QPoint(point.x, point.y);
+  }
+  return {};
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return {};
+  }
+  Window root = 0;
+  Window child = 0;
+  int rootX = 0;
+  int rootY = 0;
+  int winX = 0;
+  int winY = 0;
+  unsigned int mask = 0;
+  const Bool ok =
+      XQueryPointer(display, DefaultRootWindow(display), &root, &child, &rootX, &rootY, &winX, &winY, &mask);
+  XCloseDisplay(display);
+  return ok ? QPoint(rootX, rootY) : QPoint();
+#else
+  return {};
+#endif
+}
+
+bool desktopWindowMapped(quintptr window)
+{
+  if (window == 0) {
+    return false;
+  }
+#if defined(Q_OS_WIN)
+  return IsWindowVisible(reinterpret_cast<HWND>(window)) != FALSE;
+#elif defined(Q_OS_LINUX)
+  Display *display = XOpenDisplay(nullptr);
+  if (display == nullptr) {
+    return false;
+  }
+  XWindowAttributes attributes{};
+  const bool mapped = XGetWindowAttributes(display, static_cast<Window>(window), &attributes) != 0 &&
+                      attributes.map_state == IsViewable;
+  XCloseDisplay(display);
+  return mapped;
+#else
+  return false;
+#endif
+}
+
 } // namespace deskflow::phone

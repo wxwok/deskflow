@@ -1826,6 +1826,34 @@ Enabling this setting will disable the server config GUI.</source>
         <source>Battery unknown</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Options</source>
+        <translation>选项</translation>
+    </message>
+    <message>
+        <source>Phone visibility options</source>
+        <translation>手机显示选项</translation>
+    </message>
+    <message>
+        <source>Phone options</source>
+        <translation>手机选项</translation>
+    </message>
+    <message>
+        <source>Pin: always on top</source>
+        <translation>钉住：始终置顶显示</translation>
+    </message>
+    <message>
+        <source>Hide after focus loss</source>
+        <translation>失焦后隐藏</translation>
+    </message>
+    <message>
+        <source>Hide after the pointer leaves</source>
+        <translation>移出后自动隐藏</translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation> 秒</translation>
+    </message>
 </context>
 <context>
     <name>deskflow::phone::PhoneController</name>

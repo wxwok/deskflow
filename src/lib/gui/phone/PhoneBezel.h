@@ -38,6 +38,19 @@ public:
     return m_userPlaced;
   }
   void setPinned(bool pinned);
+  void setHideMode(const QString &mode, int autoHideDelayMs);
+  QString hideMode() const
+  {
+    return m_hideMode;
+  }
+  int autoHideDelayMs() const
+  {
+    return m_autoHideDelayMs;
+  }
+  bool optionsOpen() const
+  {
+    return m_optionsOpen;
+  }
   void setBattery(int percent, bool charging = false);
   void setMuted(bool muted);
   void setDisplayName(const QString &name);
@@ -51,6 +64,8 @@ public:
 
 Q_SIGNALS:
   void pinToggled(const QString &phoneId, bool pinned);
+  void hideOptionsChanged(const QString &phoneId, const QString &hideMode, int autoHideDelayMs);
+  void optionsOpenChanged(const QString &phoneId, bool open);
   void keyRequested(const QString &phoneId, deskflow::phone::PhoneKey key);
   void clipboardRequested(const QString &phoneId);
   void pasteRequested(const QString &phoneId);
@@ -72,6 +87,7 @@ private:
   QPushButton *addButton(const QString &text, const QString &tip, PhoneKey key);
   void rebuildApps();
   void applyChrome();
+  void openOptions();
 
   QString m_phoneId;
   bool m_userPlaced = false;
@@ -81,6 +97,11 @@ private:
   QLabel *m_battery = nullptr;
   PhoneBatteryIcon *m_batteryIcon = nullptr;
   QPushButton *m_pin = nullptr;
+  QPushButton *m_options = nullptr;
+  QString m_hideMode = QStringLiteral("focus_loss");
+  QString m_hideModeBeforePin = QStringLiteral("focus_loss");
+  int m_autoHideDelayMs = 3000;
+  bool m_optionsOpen = false;
   QPushButton *m_mute = nullptr;
   QVBoxLayout *m_appsLayout = nullptr;
   QList<PhoneApp> m_apps;

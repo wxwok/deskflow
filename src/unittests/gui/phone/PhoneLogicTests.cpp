@@ -137,6 +137,9 @@ private Q_SLOTS:
   void compactBezelUsesTheMonitorAreaAndDoesNotCoverThePhone();
   void darkThemeReplacesALightPaletteAndBatteryIconPaints();
   void xwaylandDisplayEnablesScrcpyMapAndUnmap();
+  void alreadyVisiblePhoneDoesNotRemapOnTheNextHotEdge();
+  void phoneHideModesDecideFocusPointerLeaveAndOptionsPause();
+  void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -1302,6 +1305,83 @@ void PhoneLogicTests::xwaylandDisplayEnablesScrcpyMapAndUnmap()
 
   QVERIFY(!phoneBezelKeepsFocus(false, false, false));
   QVERIFY(phoneBezelKeepsFocus(false, false, true));
+}
+
+void PhoneLogicTests::alreadyVisiblePhoneDoesNotRemapOnTheNextHotEdge()
+{
+  QVERIFY(!phonePresentNeedsRemap(true, true, false, false));
+  QVERIFY(!phonePresentNeedsRemap(true, false, true, false));
+  QVERIFY(!phonePresentNeedsRemap(true, false, false, true));
+  QVERIFY(phonePresentNeedsRemap(false, true, false, false));
+  QVERIFY(phonePresentNeedsRemap(true, false, false, false));
+}
+
+void PhoneLogicTests::phoneHideModesDecideFocusPointerLeaveAndOptionsPause()
+{
+  QVERIFY(phoneHideModeKeepsVisible(QStringLiteral("pin")));
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("pin"), false, false, false, false));
+  QVERIFY(phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, false, false));
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, true, false, false));
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, true, false));
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, false, true));
+  QVERIFY(!phoneFocusLossShouldHide(QStringLiteral("pointer_leave"), false, false, false, false));
+
+  int outsideMs = 0;
+  QVERIFY(!advancePhonePointerLeave(true, false, 3000, 1000, outsideMs));
+  QCOMPARE(outsideMs, 0);
+  QVERIFY(!advancePhonePointerLeave(false, false, 3000, 1000, outsideMs));
+  QCOMPARE(outsideMs, 1000);
+  QVERIFY(!advancePhonePointerLeave(true, false, 3000, 1000, outsideMs));
+  QCOMPARE(outsideMs, 0);
+  QVERIFY(!advancePhonePointerLeave(false, true, 3000, 4000, outsideMs));
+  QCOMPARE(outsideMs, 0);
+  QVERIFY(!advancePhonePointerLeave(false, false, 3000, 2000, outsideMs));
+  QVERIFY(advancePhonePointerLeave(false, false, 3000, 1000, outsideMs));
+  QCOMPARE(clampPhoneAutoHideDelayMs(100), 500);
+  QCOMPARE(clampPhoneAutoHideDelayMs(90000), 60000);
+}
+
+void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()
+{
+  BezelHelperCommand show;
+  show.cmd = QStringLiteral("show");
+  show.phoneId = QStringLiteral("R3CM4006YGJ");
+  show.hideMode = QStringLiteral("pointer_leave");
+  show.autoHideDelayMs = 4500;
+  show.video = QRect(6666, 384, 1638, 3456);
+  const auto decoded = decodeBezelHelperCommand(encodeBezelHelperCommand(show));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->hideMode, QStringLiteral("pointer_leave"));
+  QCOMPARE(decoded->autoHideDelayMs, 4500);
+  QCOMPARE(decoded->video, show.video);
+
+  BezelHelperEvent event;
+  event.event = QStringLiteral("action");
+  event.phoneId = show.phoneId;
+  event.action = QStringLiteral("options");
+  event.hideMode = QStringLiteral("pin");
+  event.autoHideDelayMs = 3000;
+  const auto decodedEvent = decodeBezelHelperEvent(encodeBezelHelperEvent(event));
+  QVERIFY(decodedEvent.has_value());
+  QCOMPARE(decodedEvent->hideMode, QStringLiteral("pin"));
+  QCOMPARE(decodedEvent->autoHideDelayMs, 3000);
+
+  QTemporaryFile file;
+  QVERIFY(file.open());
+  QSettings settings(file.fileName(), QSettings::IniFormat);
+  PhoneRecord record;
+  record.id = QStringLiteral("R3CM4006YGJ");
+  record.hideMode = QStringLiteral("pointer_leave");
+  record.hideModeBeforePin = QStringLiteral("pointer_leave");
+  record.autoHideDelayMs = 4500;
+  PhoneStore store(settings);
+  store.save(record);
+  QSettings again(file.fileName(), QSettings::IniFormat);
+  PhoneStore loaded(again);
+  const auto saved = loaded.phone(record.id);
+  QVERIFY(saved.has_value());
+  QCOMPARE(saved->hideMode, QStringLiteral("pointer_leave"));
+  QCOMPARE(saved->autoHideDelayMs, 4500);
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

@@ -148,6 +148,11 @@ struct PhoneRecord
   int height = 2640;
   int displayId = -1;
   bool pinned = false;
+  //! pin, focus_loss, or pointer_leave. Pin is the same state as pinned.
+  QString hideMode = QStringLiteral("focus_loss");
+  //! Last mode that was not Pin, restored when the Pin button is turned off.
+  QString hideModeBeforePin = QStringLiteral("focus_loss");
+  int autoHideDelayMs = 3000;
   bool keyboardHintSeen = false;
   bool audioMuted = false;
   QList<PhoneApp> apps;
@@ -509,6 +514,18 @@ QString phoneBatteryLabel(int percent);
 DockGeometry fitBezelToContent(DockGeometry dock, const QSize &content, const QRect &available);
 //! After the show grace period, keep the bezel only while the bezel or the phone window is active.
 bool phoneBezelKeepsFocus(bool graceActive, bool bezelActive, bool phoneActive);
+//! True when a hot-edge hit must unmap and map the phone again.
+bool phonePresentNeedsRemap(bool mapped, bool phoneActive, bool bezelActive, bool pinned);
+QString normalizePhoneHideMode(const QString &mode);
+bool phoneHideModeKeepsVisible(const QString &mode);
+bool phoneHideModeHidesOnFocusLoss(const QString &mode);
+bool phoneHideModeHidesOnPointerLeave(const QString &mode);
+int clampPhoneAutoHideDelayMs(int delayMs);
+//! Advance the pointer-leave countdown. Returns true when the phone should hide.
+bool advancePhonePointerLeave(bool pointerInside, bool optionsOpen, int delayMs, int dtMs, int &outsideMs);
+bool phoneFocusLossShouldHide(
+    const QString &mode, bool graceActive, bool phoneActive, bool bezelActive, bool optionsActive
+);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);
