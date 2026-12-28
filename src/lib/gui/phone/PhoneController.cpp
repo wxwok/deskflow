@@ -582,36 +582,7 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     return;
   }
   if (event.action == QLatin1String("apps")) {
-    const auto serial = runtimeFor(event.phoneId).scrcpySerial;
-    runToolAsync(
-        adbProgram(),
-        {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
-         QStringLiteral("packages"), QStringLiteral("-3")},
-        4000,
-        [this, phoneId = event.phoneId](int code, const QString &listed) {
-          PhoneStore store(Settings::store());
-          const auto record = store.phone(phoneId);
-          const auto apps = parseLauncherPackages(listed);
-          QString error;
-          if (code != 0) {
-            error = tr("The phone app list could not be read. %1").arg(briefOutput(listed));
-            noteStatus(error);
-          } else if (apps.isEmpty()) {
-            error = tr("The phone returned no launchable third-party apps.");
-          }
-          beginPhonePopup(phoneId);
-          PinnedAppsDialog dialog(apps, record.has_value() ? record->apps : QList<PhoneApp>{}, nullptr, error);
-          const int accepted = dialog.exec();
-          endPhonePopup(phoneId);
-          if (accepted != QDialog::Accepted) {
-            return;
-          }
-          store.setApps(phoneId, dialog.selected());
-          if (m_bezelHelperReady) {
-            sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
-          }
-        }
-    );
+    openPinnedApps(event.phoneId, nullptr);
     return;
   }
   if (event.action == QLatin1String("launch")) {
@@ -1827,38 +1798,7 @@ void PhoneController::present(const QString &id)
       toggleMute(phoneId, muted);
     });
     connect(runtime.bezel, &PhoneBezel::appsRequested, this, [this](const QString &phoneId) {
-      const auto serial = runtimeFor(phoneId).scrcpySerial;
-      runToolAsync(
-          adbProgram(),
-          {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
-           QStringLiteral("packages"), QStringLiteral("-3")},
-          4000,
-          [this, phoneId](int code, const QString &listed) {
-            PhoneStore store(Settings::store());
-            const auto record = store.phone(phoneId);
-            const auto apps = parseLauncherPackages(listed);
-            QString error;
-            if (code != 0) {
-              error = tr("The phone app list could not be read. %1").arg(briefOutput(listed));
-              noteStatus(error);
-            } else if (apps.isEmpty()) {
-              error = tr("The phone returned no launchable third-party apps.");
-            }
-            beginPhonePopup(phoneId);
-            PinnedAppsDialog dialog(
-                apps, record.has_value() ? record->apps : QList<PhoneApp>{}, runtimeFor(phoneId).bezel, error
-            );
-            const int accepted = dialog.exec();
-            endPhonePopup(phoneId);
-            if (accepted != QDialog::Accepted) {
-              return;
-            }
-            store.setApps(phoneId, dialog.selected());
-            if (auto *bezel = runtimeFor(phoneId).bezel) {
-              bezel->setApps(dialog.selected());
-            }
-          }
-      );
+      openPinnedApps(phoneId, runtimeFor(phoneId).bezel);
     });
     connect(
         runtime.bezel, &PhoneBezel::appLaunchRequested, this,
@@ -2295,6 +2235,69 @@ void PhoneController::openClipboardEditor(const QString &phoneId)
   m_editor->show();
   m_editor->raise();
   m_editor->activateWindow();
+}
+
+void PhoneController::openPinnedApps(const QString &phoneId, QWidget *dialogParent)
+{
+  const auto serial = runtimeFor(phoneId).scrcpySerial;
+  beginPhonePopup(phoneId);
+  const auto finish = [this, phoneId, dialogParent](const QList<PhoneApp> &apps, const QString &error) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(phoneId);
+    QList<PhoneApp> pinned = record.has_value() ? record->apps : QList<PhoneApp>{};
+    const auto upgraded = upgradePinnedAppLabels(pinned, apps);
+    if (record.has_value() && upgraded != pinned) {
+      record->apps = upgraded;
+      store.save(*record);
+      pinned = upgraded;
+      if (auto *bezel = runtimeFor(phoneId).bezel) {
+        bezel->setApps(pinned);
+      }
+      if (m_bezelHelperReady) {
+        sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
+      }
+    }
+    PinnedAppsDialog dialog(apps, pinned, dialogParent, error);
+    const int accepted = dialog.exec();
+    endPhonePopup(phoneId);
+    if (accepted != QDialog::Accepted) {
+      return;
+    }
+    store.setApps(phoneId, dialog.selected());
+    if (auto *bezel = runtimeFor(phoneId).bezel) {
+      bezel->setApps(dialog.selected());
+    }
+    if (m_bezelHelperReady) {
+      sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
+    }
+  };
+  runToolAsync(
+      scrcpyProgram(), {QStringLiteral("-s"), serial, QStringLiteral("--list-apps")}, 6000,
+      [this, phoneId, serial, finish](int code, const QString &listed) {
+        const auto apps = parseScrcpyApps(listed);
+        if (code == 0 && !apps.isEmpty()) {
+          finish(apps, {});
+          return;
+        }
+        runToolAsync(
+            adbProgram(),
+            {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
+             QStringLiteral("packages"), QStringLiteral("-3")},
+            4000,
+            [this, finish](int fallbackCode, const QString &fallbackListed) {
+              const auto fallbackApps = parseLauncherPackages(fallbackListed);
+              QString error;
+              if (fallbackCode != 0) {
+                error = tr("The phone app list could not be read. %1").arg(briefOutput(fallbackListed));
+                noteStatus(error);
+              } else if (fallbackApps.isEmpty()) {
+                error = tr("The phone returned no launchable third-party apps.");
+              }
+              finish(fallbackApps, error);
+            }
+        );
+      }
+  );
 }
 
 void PhoneController::launchApp(const QString &id, const QString &packageName)

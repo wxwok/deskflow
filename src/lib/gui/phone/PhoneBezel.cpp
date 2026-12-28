@@ -14,6 +14,7 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -216,6 +217,9 @@ void PhoneBezel::applyTheme(const QPalette &palette)
 
 QSize PhoneBezel::compactSize() const
 {
+  if (auto *root = const_cast<PhoneBezel *>(this)->layout()) {
+    root->activate();
+  }
   const QSize hint = sizeHint();
   return QSize(std::max(32, hint.width()), std::max(1, hint.height()));
 }
@@ -380,19 +384,34 @@ void PhoneBezel::rebuildApps()
 {
   while (QLayoutItem *item = m_appsLayout->takeAt(0)) {
     if (auto *widget = item->widget()) {
+      widget->hide();
+      widget->setParent(nullptr);
       widget->deleteLater();
     }
     delete item;
   }
+  constexpr int kAppButtonWidth = 220;
   for (const auto &app : m_apps) {
-    auto *button = new QPushButton(app.label.isEmpty() ? app.packageName : app.label, this);
+    const QString label = app.label.isEmpty() ? app.packageName : app.label;
+    auto *button = new QPushButton(this);
+    button->setObjectName(QStringLiteral("phone-app"));
+    button->ensurePolished();
     button->setMinimumHeight(fontMetrics().height() + 8);
-    button->setToolTip(app.packageName);
+    button->setMaximumWidth(kAppButtonWidth);
+    button->setText(button->fontMetrics().elidedText(label, Qt::ElideRight, kAppButtonWidth - 20));
+    button->setToolTip(label == app.packageName ? app.packageName : label + QLatin1Char('\n') + app.packageName);
     const auto package = app.packageName;
     connect(button, &QPushButton::clicked, this, [this, package]() { Q_EMIT appLaunchRequested(m_phoneId, package); });
     m_appsLayout->addWidget(button);
   }
   applyChrome();
+  m_appsLayout->invalidate();
+  m_appsLayout->activate();
+  if (auto *root = layout()) {
+    root->invalidate();
+    root->activate();
+  }
+  updateGeometry();
 }
 
 void PhoneBezel::closeEvent(QCloseEvent *event)

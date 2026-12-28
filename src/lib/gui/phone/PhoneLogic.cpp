@@ -506,6 +506,69 @@ QList<PhoneApp> parseLauncherPackages(const QString &text)
   return apps;
 }
 
+QList<PhoneApp> parseScrcpyApps(const QString &text)
+{
+  QList<PhoneApp> userApps;
+  QList<PhoneApp> systemApps;
+  const auto rows = text.split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
+  for (const auto &row : rows) {
+    const auto trimmed = row.trimmed();
+    const bool userApp = trimmed.startsWith(QLatin1String("- "));
+    const bool systemApp = trimmed.startsWith(QLatin1String("* "));
+    if (!userApp && !systemApp) {
+      continue;
+    }
+    const auto body = trimmed.mid(2).trimmed();
+    const int split = body.lastIndexOf(QLatin1Char(' '));
+    if (split <= 0) {
+      continue;
+    }
+    PhoneApp app;
+    app.packageName = body.mid(split + 1).trimmed();
+    app.label = body.left(split).trimmed();
+    if (!packageNameOk(app.packageName) || !app.packageName.contains(QLatin1Char('.'))) {
+      continue;
+    }
+    if (app.label.isEmpty()) {
+      app.label = app.packageName;
+    }
+    auto &target = userApp ? userApps : systemApps;
+    bool duplicate = false;
+    for (const auto &existing : target) {
+      if (existing.packageName == app.packageName) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (!duplicate) {
+      target.append(app);
+    }
+  }
+  const auto byLabel = [](const PhoneApp &left, const PhoneApp &right) {
+    return left.label.localeAwareCompare(right.label) < 0;
+  };
+  std::sort(userApps.begin(), userApps.end(), byLabel);
+  std::sort(systemApps.begin(), systemApps.end(), byLabel);
+  userApps.append(systemApps);
+  return userApps;
+}
+
+QList<PhoneApp> upgradePinnedAppLabels(QList<PhoneApp> pinned, const QList<PhoneApp> &available)
+{
+  for (auto &pin : pinned) {
+    for (const auto &app : available) {
+      if (app.packageName != pin.packageName || app.label.isEmpty()) {
+        continue;
+      }
+      if (pin.label.isEmpty() || pin.label == pin.packageName || pin.label != app.label) {
+        pin.label = app.label;
+      }
+      break;
+    }
+  }
+  return pinned;
+}
+
 PlacedOrigin placeBelowExisting(const QList<QRect> &existing, int width, int height, int gap)
 {
   PlacedOrigin origin;

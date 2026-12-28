@@ -445,6 +445,10 @@ QSize parseWmSize(const QString &text);
 SizeUpdate applySizeInPlace(int originX, int originY, int width, int height, const QSize &next);
 int parseBatteryPercent(const QString &dumpsys);
 QList<PhoneApp> parseLauncherPackages(const QString &text);
+//! Parse `scrcpy --list-apps` lines into display labels and package names.
+QList<PhoneApp> parseScrcpyApps(const QString &text);
+//! Replace saved package-name labels with display names from a fresh app list.
+QList<PhoneApp> upgradePinnedAppLabels(QList<PhoneApp> pinned, const QList<PhoneApp> &available);
 
 PlacedOrigin placeBelowExisting(const QList<QRect> &existing, int width, int height, int gap = 240);
 QRect layoutScreenRect(const LayoutScreen &screen);

@@ -144,6 +144,7 @@ private Q_SLOTS:
   void pinAndOptionsPersistHideModeAndHelperUpdateKeepsTheBezelVisible();
   void pinnedVisiblePhoneSkipsHotEdgeAndUnpinKeepsFocusGrace();
   void staleXwaylandPointerDoesNotKeepFocusAndBlurCanResend();
+  void pinnedAppButtonsFitAboveHideAndScrcpyAppsKeepDisplayNames();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1493,6 +1494,89 @@ void PhoneLogicTests::staleXwaylandPointerDoesNotKeepFocusAndBlurCanResend()
   QVERIFY(!phoneBlurMayResend(1000, 800));
   QVERIFY(phoneBlurMayResend(1200, 800));
   QVERIFY(phoneBlurMayResend(1300, 800));
+}
+
+void PhoneLogicTests::pinnedAppButtonsFitAboveHideAndScrcpyAppsKeepDisplayNames()
+{
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  bezel.show();
+  QApplication::processEvents();
+  bezel.resize(bezel.compactSize());
+  QApplication::processEvents();
+  const int emptyHeight = bezel.compactSize().height();
+
+  bezel.setApps({PhoneApp{QStringLiteral("com.byd.aeri.caranywhere"), QStringLiteral("比亚迪")}});
+  QApplication::processEvents();
+  bezel.resize(bezel.compactSize());
+  QApplication::processEvents();
+  QVERIFY(bezel.compactSize().height() > emptyHeight);
+
+  QPushButton *appButton = nullptr;
+  QPushButton *hideButton = nullptr;
+  for (auto *button : bezel.findChildren<QPushButton *>()) {
+    if (button->objectName() == QLatin1String("phone-app")) {
+      appButton = button;
+    } else if (button->objectName() == QLatin1String("phone-hide")) {
+      hideButton = button;
+    }
+  }
+  QVERIFY(appButton != nullptr);
+  QVERIFY(hideButton != nullptr);
+  QVERIFY(appButton->isVisible());
+  QVERIFY(hideButton->isVisible());
+  QVERIFY(!appButton->geometry().intersects(hideButton->geometry()));
+  QVERIFY(appButton->geometry().bottom() <= hideButton->geometry().top());
+
+  const QString listed = QStringLiteral(
+      "INFO: Device: [samsung] SM-F731U\n"
+      " * Chrome                         com.android.chrome\n"
+      " - 抖音                             com.ss.android.ugc.aweme\n"
+      " - 比亚迪                            com.byd.aeri.caranywhere\n"
+      " - 招商银行                           cmb.pb\n"
+      " - Android Switch                 com.google.android.apps.restore\n"
+      " - Private Share                  com.samsung.android.privateshare\n"
+      "scrcpy 5.0.1 <https://github.com/Genymobile/scrcpy>\n"
+  );
+  const auto apps = parseScrcpyApps(listed);
+  QCOMPARE(apps.size(), 6);
+  bool sawDouyin = false;
+  bool sawByd = false;
+  bool sawBank = false;
+  bool sawSwitch = false;
+  bool sawShare = false;
+  bool sawChrome = false;
+  int chromeIndex = -1;
+  for (int index = 0; index < apps.size(); ++index) {
+    const auto &app = apps.at(index);
+    sawDouyin = sawDouyin ||
+                (app.label == QStringLiteral("抖音") && app.packageName == QLatin1String("com.ss.android.ugc.aweme"));
+    sawByd = sawByd ||
+             (app.label == QStringLiteral("比亚迪") && app.packageName == QLatin1String("com.byd.aeri.caranywhere"));
+    sawBank = sawBank || (app.label == QStringLiteral("招商银行") && app.packageName == QLatin1String("cmb.pb"));
+    sawSwitch = sawSwitch || (app.label == QStringLiteral("Android Switch") &&
+                              app.packageName == QLatin1String("com.google.android.apps.restore"));
+    sawShare = sawShare || (app.label == QStringLiteral("Private Share") &&
+                            app.packageName == QLatin1String("com.samsung.android.privateshare"));
+    if (app.label == QStringLiteral("Chrome") && app.packageName == QLatin1String("com.android.chrome")) {
+      sawChrome = true;
+      chromeIndex = index;
+    }
+  }
+  QVERIFY(sawDouyin);
+  QVERIFY(sawByd);
+  QVERIFY(sawBank);
+  QVERIFY(sawSwitch);
+  QVERIFY(sawShare);
+  QVERIFY(sawChrome);
+  QCOMPARE(chromeIndex, apps.size() - 1);
+
+  QList<PhoneApp> pinned = {
+      PhoneApp{QStringLiteral("com.byd.aeri.caranywhere"), QStringLiteral("com.byd.aeri.caranywhere")}
+  };
+  pinned = upgradePinnedAppLabels(pinned, apps);
+  QCOMPARE(pinned.size(), 1);
+  QCOMPARE(pinned.first().label, QStringLiteral("比亚迪"));
+  QCOMPARE(pinned.first().packageName, QStringLiteral("com.byd.aeri.caranywhere"));
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()

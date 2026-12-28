@@ -245,9 +245,10 @@ private:
     if (!bezel->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
       bezel->setWindowFlag(Qt::WindowStaysOnTopHint, true);
     }
+    const auto previous = m_commands.value(command->phoneId);
+    const bool appsChanged = previous.apps != command->apps;
     bezel->setApps(command->apps);
     m_titles.insert(command->phoneId, command->phoneTitle);
-    const auto previous = m_commands.value(command->phoneId);
     const bool popupClosed = previous.popupOpen && !command->popupOpen;
     const bool leftPin = phoneHideModeLeftPin(previous.hideMode, command->hideMode);
     m_commands.insert(command->phoneId, *command);
@@ -264,7 +265,7 @@ private:
       m_blurSentAt.remove(command->phoneId);
     }
     if (m_wanted.contains(command->phoneId) &&
-        phoneHelperUpdateKeepsBezelVisible(command->cmd == QLatin1String("show"), wasVisible)) {
+        (appsChanged || phoneHelperUpdateKeepsBezelVisible(command->cmd == QLatin1String("show"), wasVisible))) {
       const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
       const auto screens = currentXcbScreens();
       const QRect logical = compactHelperGeometry(bezel, *command, screens);

@@ -141,6 +141,7 @@ private:
   void sendKey(const QString &id, PhoneKey key);
   void executeClipboard(const QString &id, ClipboardIntent intent, const QString &text);
   void launchApp(const QString &id, const QString &packageName);
+  void openPinnedApps(const QString &phoneId, QWidget *dialogParent);
   void toggleMute(const QString &id, bool muted);
   void registerPhone(const QString &id);
   void unregisterPhone(const QString &id);
