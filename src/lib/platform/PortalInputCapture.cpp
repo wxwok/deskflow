@@ -11,6 +11,7 @@
 #include "base/Event.h"
 #include "base/Log.h"
 #include "base/TMethodJob.h"
+#include "common/PhoneEdgeLink.h"
 #include "common/Settings.h"
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/MonitorGeometry.h"
@@ -220,6 +221,7 @@ void PortalInputCapture::setSwitchEdges(std::vector<deskflow::EdgeSpan> edges)
           self->m_rebuildIdle = 0;
         }
         if (self->m_portalAlive.load() && self->m_session != nullptr) {
+          self->recoverStaleHold();
           self->handleZonesChanged(self->m_session, nullptr);
         }
         return G_SOURCE_REMOVE;
@@ -729,6 +731,23 @@ void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y
       matched = true;
       inner = inner || span.inner;
     }
+    // Phone edges are not computer switches. A 960px inset would throw the
+    // pointer into the middle of the monitor after a phone-edge hit.
+    if (!matched) {
+      const auto phoneEdges = PhoneEdgeHub::instance().edges();
+      for (const auto &phone : phoneEdges) {
+        const bool sameSide =
+            (phone.side == 0 && side == Direction::Left) || (phone.side == 1 && side == Direction::Right) ||
+            (phone.side == 2 && side == Direction::Top) || (phone.side == 3 && side == Direction::Bottom);
+        if (!sameSide || std::abs(phone.position - position) > kPositionTolerance) {
+          continue;
+        }
+        if (phone.end < std::min(alongBegin, alongEnd) || phone.begin > std::max(alongBegin, alongEnd)) {
+          continue;
+        }
+        return 24;
+      }
+    }
     // Unknown edges keep the old protective inset.
     return (!matched || inner) ? kPortalReleaseMargin : kPortalOuterReleaseMargin;
   };
@@ -834,47 +853,64 @@ void PortalInputCapture::nudgeMappedReleaseAwayFromBarriers(double &x, double &y
 
   const double beforeX = x;
   const double beforeY = y;
+  std::vector<deskflow::ReleaseBarrierSegment> segments;
+  segments.reserve(m_barrierInfo.size());
   for (const auto &info : m_barrierInfo) {
-    deskflow::ReleaseSwitchEdge edge;
-    edge.zoneLeft = info.x;
-    edge.zoneTop = info.y;
-    edge.zoneRight = info.x + static_cast<gint>(info.width) - 1;
-    edge.zoneBottom = info.y + static_cast<gint>(info.height) - 1;
+    deskflow::ReleaseBarrierSegment segment;
+    segment.zoneLeft = info.x;
+    segment.zoneTop = info.y;
+    segment.zoneRight = info.x + static_cast<gint>(info.width) - 1;
+    segment.zoneBottom = info.y + static_cast<gint>(info.height) - 1;
     Direction spanSide = Direction::NoDirection;
     using enum BarrierSide;
     switch (info.side) {
     case Left:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Left;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Left;
       spanSide = Direction::Left;
+      segment.segBegin = info.y1;
+      segment.segEnd = info.y2;
       break;
     case Right:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Right;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Right;
       spanSide = Direction::Right;
+      segment.segBegin = info.y1;
+      segment.segEnd = info.y2;
       break;
     case Top:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Top;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Top;
       spanSide = Direction::Top;
+      segment.segBegin = info.x1;
+      segment.segEnd = info.x2;
       break;
     case Bottom:
-      edge.side = deskflow::ReleaseSwitchEdge::Side::Bottom;
+      segment.side = deskflow::ReleaseSwitchEdge::Side::Bottom;
       spanSide = Direction::Bottom;
+      segment.segBegin = info.x1;
+      segment.segEnd = info.x2;
       break;
     }
-    int32_t position = 0;
-    int32_t alongBegin = 0;
-    int32_t alongEnd = 0;
-    if (spanSide == Direction::Left || spanSide == Direction::Right) {
-      position = toComputerX(spanSide == Direction::Left ? edge.zoneLeft : edge.zoneRight);
-      alongBegin = toComputerY(edge.zoneTop);
-      alongEnd = toComputerY(edge.zoneBottom);
+    const bool phoneBarrier =
+        std::find(m_phoneBarrierIds.begin(), m_phoneBarrierIds.end(), info.id) != m_phoneBarrierIds.end();
+    if (phoneBarrier) {
+      segment.margin = 24;
     } else {
-      position = toComputerY(spanSide == Direction::Top ? edge.zoneTop : edge.zoneBottom);
-      alongBegin = toComputerX(edge.zoneLeft);
-      alongEnd = toComputerX(edge.zoneRight);
+      int32_t position = 0;
+      int32_t alongBegin = segment.segBegin;
+      int32_t alongEnd = segment.segEnd;
+      if (spanSide == Direction::Left || spanSide == Direction::Right) {
+        position = toComputerX(spanSide == Direction::Left ? segment.zoneLeft : segment.zoneRight);
+        alongBegin = toComputerY(segment.segBegin);
+        alongEnd = toComputerY(segment.segEnd);
+      } else {
+        position = toComputerY(spanSide == Direction::Top ? segment.zoneTop : segment.zoneBottom);
+        alongBegin = toComputerX(segment.segBegin);
+        alongEnd = toComputerX(segment.segEnd);
+      }
+      segment.margin = marginFor(spanSide, position, alongBegin, alongEnd);
     }
-    // One barrier at a time so each edge uses its own margin.
-    deskflow::nudgeReleaseAwayFromSwitchEdges(x, y, &edge, 1, marginFor(spanSide, position, alongBegin, alongEnd));
+    segments.push_back(segment);
   }
+  deskflow::nudgeReleaseAwayFromBarrierSegments(x, y, segments.data(), segments.size());
   if (x != beforeX || y != beforeY) {
     LOG_DEBUG("nudged portal release from %.1f,%.1f to %.1f,%.1f (away from switch barriers)", beforeX, beforeY, x, y);
   }
@@ -1193,6 +1229,15 @@ void PortalInputCapture::noteStoppedEmulating()
   }
 }
 
+void PortalInputCapture::recoverStaleHold()
+{
+  if (!m_recovery.finishStaleHold()) {
+    return;
+  }
+  LOG_INFO("input capture was marked held with no device emulating; applying pending pointer barriers");
+  onCaptureBecameIdle();
+}
+
 void PortalInputCapture::onCaptureBecameIdle()
 {
   if (!m_portalAlive.load()) {
@@ -1459,6 +1504,53 @@ void PortalInputCapture::handleActivated(
         LOG_DEBUG("portal activation barrier id is zero, using raw cursor position");
       }
 
+      const auto phoneEdges = PhoneEdgeHub::instance().edges();
+      const auto switchSpans = switchEdges();
+      constexpr int kPhoneTolerance = 8;
+      const PhonePortalEdge *phoneHit = nullptr;
+      for (const auto &edge : phoneEdges) {
+        if (!phoneEdgeContains(edge, warpX, warpY, kPhoneTolerance)) {
+          continue;
+        }
+        bool computerOwnsEdge = false;
+        const auto direction = edge.side == 0   ? Direction::Left
+                               : edge.side == 1 ? Direction::Right
+                               : edge.side == 2 ? Direction::Top
+                                                : Direction::Bottom;
+        const int along = (edge.side == 0 || edge.side == 1) ? warpY : warpX;
+        for (const auto &span : switchSpans) {
+          if (span.side == direction && std::abs(span.position - edge.position) <= kPhoneTolerance &&
+              span.contains(along)) {
+            computerOwnsEdge = true;
+            break;
+          }
+        }
+        if (!computerOwnsEdge) {
+          phoneHit = &edge;
+          break;
+        }
+      }
+      if (phoneHit != nullptr) {
+        int releaseX = warpX;
+        int releaseY = warpY;
+        constexpr int kInset = 24;
+        if (phoneHit->side == 0) {
+          releaseX += kInset;
+        } else if (phoneHit->side == 1) {
+          releaseX -= kInset;
+        } else if (phoneHit->side == 2) {
+          releaseY += kInset;
+        } else {
+          releaseY -= kInset;
+        }
+        m_activationId = activationId;
+        m_recovery.setActivated(activationId);
+        release(releaseX, releaseY);
+        PhoneEdgeHub::instance().notifyHit({phoneHit->phoneId, phoneHit->side, warpX, warpY});
+        LOG_INFO("phone edge released input capture for %s", phoneHit->phoneId.toUtf8().constData());
+        return;
+      }
+
       m_computer->warpCursor(warpX, warpY);
       m_events->addEvent(Event(
           EventTypes::PrimaryComputerMotionOnPrimary, m_computer->getEventTarget(),
@@ -1520,6 +1612,7 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
     g_object_unref(b);
   m_barriers.clear();
   m_barrierInfo.clear();
+  m_phoneBarrierIds.clear();
 
   const auto activeSides = m_computer->activeSides();
   using enum DirectionMask;
@@ -1767,6 +1860,115 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
     if (placeFree(true) == 0 && !edges.empty()) {
       LOG_WARN("monitor switch edges did not match portal zones; capturing every free monitor edge");
       placeFree(false);
+    }
+  }
+
+  const auto phoneEdges = PhoneEdgeHub::instance().edges();
+  if (!phoneEdges.empty() && !zoneList.empty()) {
+    std::int32_t computerX = 0;
+    std::int32_t computerY = 0;
+    std::int32_t computerW = 0;
+    std::int32_t computerH = 0;
+    m_computer->getShape(computerX, computerY, computerW, computerH);
+    const int computerRight = computerX + std::max(computerW, 1) - 1;
+    const int computerBottom = computerY + std::max(computerH, 1) - 1;
+    const int portalLeft = unionLeft;
+    const int portalTop = unionTop;
+    const int portalRight = std::max(unionLeft, unionRight - 1);
+    const int portalBottom = std::max(unionTop, unionBottom - 1);
+    const auto switchSpans = switchEdges();
+    constexpr int kPhoneTolerance = 8;
+    const auto toComputerX = [&](double value) {
+      return scaleCoordinateBetweenRanges(value, portalLeft, portalRight, computerX, computerRight);
+    };
+    const auto toComputerY = [&](double value) {
+      return scaleCoordinateBetweenRanges(value, portalTop, portalBottom, computerY, computerBottom);
+    };
+    const auto toPortalX = [&](double value) {
+      return scaleCoordinateBetweenRanges(value, computerX, computerRight, portalLeft, portalRight);
+    };
+    const auto toPortalY = [&](double value) {
+      return scaleCoordinateBetweenRanges(value, computerY, computerBottom, portalTop, portalBottom);
+    };
+    const auto occupiedByComputer = [&](Direction direction, int position, int begin, int end) {
+      for (const auto &edge : switchSpans) {
+        if (edge.side != direction || std::abs(edge.position - position) > kPhoneTolerance) {
+          continue;
+        }
+        if (end >= edge.begin && begin <= edge.end) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (const auto &zone : zoneList) {
+      const struct Side
+      {
+        BarrierSide barrier;
+        Direction direction;
+        int phoneSide;
+        bool vertical;
+        gint inclusive;
+        gint alongBegin;
+        gint alongEnd;
+      } sides[] = {
+          {BarrierSide::Left, Direction::Left, 0, true, zone.x, zone.y, zone.bottom()},
+          {BarrierSide::Right, Direction::Right, 1, true, zone.right(), zone.y, zone.bottom()},
+          {BarrierSide::Top, Direction::Top, 2, false, zone.y, zone.x, zone.right()},
+          {BarrierSide::Bottom, Direction::Bottom, 3, false, zone.bottom(), zone.x, zone.right()},
+      };
+      for (const auto &side : sides) {
+        const auto free = freeAlong(side.alongBegin, side.alongEnd, blockedIntervals(zone, side.barrier));
+        for (const auto &interval : free) {
+          if (interval.end <= interval.begin) {
+            continue;
+          }
+          const int computerPosition = side.vertical ? toComputerX(side.inclusive) : toComputerY(side.inclusive);
+          const int scaledBegin = side.vertical ? toComputerY(interval.begin) : toComputerX(interval.begin);
+          const int scaledEnd = side.vertical ? toComputerY(interval.end - 1) : toComputerX(interval.end - 1);
+          const int alongMin = std::min(scaledBegin, scaledEnd);
+          const int alongMax = std::max(scaledBegin, scaledEnd);
+          for (const auto &edge : phoneEdges) {
+            if (edge.side != side.phoneSide || std::abs(edge.position - computerPosition) > kPhoneTolerance) {
+              continue;
+            }
+            const int overlapBegin = std::max(edge.begin, alongMin);
+            const int overlapEnd = std::min(edge.end, alongMax);
+            if (overlapEnd < overlapBegin ||
+                occupiedByComputer(side.direction, computerPosition, overlapBegin, overlapEnd)) {
+              continue;
+            }
+            gint portalBegin = 0;
+            gint portalEnd = 0;
+            if (side.vertical) {
+              portalBegin = std::clamp(toPortalY(overlapBegin), interval.begin, interval.end - 1);
+              portalEnd = std::clamp(toPortalY(overlapEnd), interval.begin, interval.end - 1);
+            } else {
+              portalBegin = std::clamp(toPortalX(overlapBegin), interval.begin, interval.end - 1);
+              portalEnd = std::clamp(toPortalX(overlapEnd), interval.begin, interval.end - 1);
+            }
+            if (portalEnd < portalBegin) {
+              std::swap(portalBegin, portalEnd);
+            }
+            gint x1 = 0;
+            gint y1 = 0;
+            gint x2 = 0;
+            gint y2 = 0;
+            if (side.vertical) {
+              x1 = x2 = side.barrier == BarrierSide::Left ? zone.x : zone.right();
+              y1 = portalBegin;
+              y2 = portalEnd;
+            } else {
+              y1 = y2 = side.barrier == BarrierSide::Top ? zone.y : zone.bottom();
+              x1 = portalBegin;
+              x2 = portalEnd;
+            }
+            addBarrierSegment(++id, side.barrier, zone.x, zone.y, zone.width, zone.height, x1, y1, x2, y2);
+            m_phoneBarrierIds.push_back(id);
+          }
+        }
+      }
     }
   }
 

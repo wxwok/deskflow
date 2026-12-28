@@ -13,8 +13,10 @@
 #include "base/Log.h"
 #include "common/Constants.h"
 #include "common/ExitCodes.h"
+#include "common/PhoneEdgeLink.h"
 #include "deskflow/ClientApp.h"
 #include "deskflow/ServerApp.h"
+#include "deskflow/ipc/CoreIpc.h"
 #include "deskflow/ipc/CoreIpcServer.h"
 
 #if defined(Q_OS_WIN)
@@ -126,6 +128,9 @@ int main(int argc, char **argv)
       ipcServer, &deskflow::core::ipc::IpcServer::stopProcessRequested, coreApp, &App::quit, Qt::DirectConnection
   );
   ipcServer->listen();
+  deskflow::PhoneEdgeHub::instance().setHitHandler([](const deskflow::PhonePortalHit &hit) {
+    ipcSendToClient(QStringLiteral("phoneEdge"), deskflow::encodePhoneHit(hit));
+  });
 
   QThread coreThread;
   QObject::connect(&coreThread, &QThread::finished, &app, &QApplication::quit);

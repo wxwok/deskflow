@@ -132,6 +132,18 @@ public:
     deactivateUnlocked(activationId);
   }
 
+  /// The portal still says captured, but no EIS device is emulating. The grab
+  /// is stale, so a deferred barrier update must not wait for another release.
+  bool finishStaleHold()
+  {
+    std::lock_guard lock(m_mutex);
+    if (m_phase == CapturePhase::Idle || m_emulatingDevices > 0) {
+      return false;
+    }
+    deactivateUnlocked(m_activationId);
+    return true;
+  }
+
   void setDisabled()
   {
     std::lock_guard lock(m_mutex);
@@ -443,6 +455,62 @@ nudgeReleaseAwayFromSwitchEdges(double &x, double &y, const ReleaseSwitchEdge *e
       }
       break;
     }
+  }
+}
+
+//! One pointer barrier segment. The release nudge uses the segment, not the whole monitor.
+struct ReleaseBarrierSegment
+{
+  ReleaseSwitchEdge::Side side = ReleaseSwitchEdge::Side::Left;
+  int zoneLeft = 0;
+  int zoneTop = 0;
+  int zoneRight = 0;
+  int zoneBottom = 0;
+  //! Inclusive coordinates along the edge, in the same space as the release point.
+  int segBegin = 0;
+  int segEnd = 0;
+  int margin = 1;
+};
+
+//! True when the release point is beside this barrier segment, not merely on the same monitor edge.
+inline bool releasePointNearBarrierSegment(double x, double y, const ReleaseBarrierSegment &barrier, int tolerance)
+{
+  if (x < barrier.zoneLeft || x > barrier.zoneRight || y < barrier.zoneTop || y > barrier.zoneBottom) {
+    return false;
+  }
+  const int begin = (std::min)(barrier.segBegin, barrier.segEnd) - tolerance;
+  const int end = (std::max)(barrier.segBegin, barrier.segEnd) + tolerance;
+  switch (barrier.side) {
+  case ReleaseSwitchEdge::Side::Left:
+  case ReleaseSwitchEdge::Side::Right:
+    return y >= begin && y <= end;
+  case ReleaseSwitchEdge::Side::Top:
+  case ReleaseSwitchEdge::Side::Bottom:
+    return x >= begin && x <= end;
+  }
+  return false;
+}
+
+//! Nudge a release point away from barrier segments that actually contain it.
+inline void nudgeReleaseAwayFromBarrierSegments(
+    double &x, double &y, const ReleaseBarrierSegment *barriers, std::size_t count, int tolerance = 8
+)
+{
+  if (barriers == nullptr || count == 0) {
+    return;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto &barrier = barriers[i];
+    if (!releasePointNearBarrierSegment(x, y, barrier, tolerance)) {
+      continue;
+    }
+    ReleaseSwitchEdge edge;
+    edge.side = barrier.side;
+    edge.zoneLeft = barrier.zoneLeft;
+    edge.zoneTop = barrier.zoneTop;
+    edge.zoneRight = barrier.zoneRight;
+    edge.zoneBottom = barrier.zoneBottom;
+    nudgeReleaseAwayFromSwitchEdges(x, y, &edge, 1, barrier.margin);
   }
 }
 

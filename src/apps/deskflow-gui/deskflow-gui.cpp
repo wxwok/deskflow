@@ -16,6 +16,7 @@
 #include "gui/MainWindow.h"
 #include "gui/Messages.h"
 #include "gui/StyleUtils.h"
+#include "gui/phone/PhoneBezelHelper.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -67,6 +68,14 @@ int main(int argc, char *argv[])
   QGuiApplication::setDesktopFileName(kRevFqdnName);
 
   QApplication app(argc, argv);
+  // Phone popups can be the only visible top-level window while MainWindow sits in the tray.
+  // Real exit still goes through MainWindow::closeEvent, which calls QApplication::quit().
+  QApplication::setQuitOnLastWindowClosed(false);
+
+  const bool bezelHelper = QCoreApplication::arguments().contains(QStringLiteral("--phone-bezel-helper"));
+  if (bezelHelper) {
+    return deskflow::phone::runPhoneBezelHelper();
+  }
 
   // Ensure the I18N object is made before strings
   QTextStream(stdout) << "initial language: " << I18N::currentLanguage() << '\n';

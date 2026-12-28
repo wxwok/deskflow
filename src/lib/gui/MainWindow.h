@@ -34,6 +34,10 @@ class LogDock;
 class MonitorLayoutDialog;
 class StatusBar;
 
+namespace deskflow::phone {
+class PhoneController;
+}
+
 namespace Ui {
 class MainWindow;
 }
@@ -207,6 +211,7 @@ private:
   QAction *m_actionMonitorLayout = nullptr;
   MonitorLayoutDialog *m_monitorLayoutDialog = nullptr;
   bool m_monitorLayoutSaved = false;
+  deskflow::phone::PhoneController *m_phoneController = nullptr;
 
   // Network monitoring
   NetworkMonitor *m_networkMonitor = nullptr;

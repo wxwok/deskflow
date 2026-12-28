@@ -18,6 +18,8 @@ private Q_SLOTS:
   void movingAComputerSavesTheInternalLayout();
   void unlockingAClientSavesSeparatePlaces();
   void externalMoveWritesTheConfigFile();
+  void draggingAPhoneCommitsOnlyOnRelease();
+  void layoutHelpAndEmptyClientListStayCollapsed();
 
 private:
   inline static const QString m_settingsPath = QStringLiteral("tmp/monitor-layout-dialog");

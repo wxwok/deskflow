@@ -73,6 +73,28 @@ add_library(${target} STATIC
   dialogs/SettingsDialog.cpp
   dialogs/SettingsDialog.h
   dialogs/SettingsDialog.ui
+  phone/ClipboardEditor.cpp
+  phone/ClipboardEditor.h
+  phone/HotEdgeBar.cpp
+  phone/HotEdgeBar.h
+  phone/PairingDialog.cpp
+  phone/PairingDialog.h
+  phone/PhoneBezel.cpp
+  phone/PhoneBezel.h
+  phone/PhoneBezelHelper.cpp
+  phone/PhoneBezelHelper.h
+  phone/PhoneBezelProtocol.cpp
+  phone/PhoneBezelProtocol.h
+  phone/PhoneWindowFocus.cpp
+  phone/PhoneWindowFocus.h
+  phone/PhoneController.cpp
+  phone/PhoneController.h
+  phone/PhoneLogic.cpp
+  phone/PhoneTypes.h
+  phone/PhoneStore.cpp
+  phone/PhoneStore.h
+  phone/PinnedAppsDialog.cpp
+  phone/PinnedAppsDialog.h
   ipc/IpcClient.cpp
   ipc/IpcClient.h
   ipc/DaemonIpcClient.cpp
@@ -130,3 +152,7 @@ target_link_libraries(${target}
     net
     Qt6::Widgets
 )
+
+if(UNIX AND NOT APPLE)
+  target_link_libraries(${target} PUBLIC Qt6::DBus)
+endif()

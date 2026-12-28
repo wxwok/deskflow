@@ -8,6 +8,7 @@
 
 #include "base/Log.h"
 #include "common/Constants.h"
+#include "common/PhoneEdgeLink.h"
 
 #include <QLocalSocket>
 
@@ -29,12 +30,17 @@ CoreIpcServer &CoreIpcServer::instance()
 
 void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &command, const QStringList &parts)
 {
-  Q_UNUSED(parts)
   if (command == QStringLiteral("stop")) {
     LOG_DEBUG("core ipc server got stop message");
     writeToClientSocket(clientSocket, QStringLiteral("ok"));
     broadcastCommand(QStringLiteral("bye"));
     Q_EMIT stopProcessRequested();
+    return;
+  }
+  if (command == QStringLiteral("phoneEdges")) {
+    const auto payload = parts.size() >= 2 ? parts.mid(1).join(QLatin1Char('=')) : QString();
+    deskflow::PhoneEdgeHub::instance().setEdges(deskflow::decodePhoneEdges(payload));
+    writeToClientSocket(clientSocket, QStringLiteral("ok"));
     return;
   }
   LOG_WARN("core ipc server got unknown command: %s", command.toUtf8().constData());

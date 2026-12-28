@@ -245,7 +245,7 @@ void Settings::cleanSettings()
   for (const QString &key : keys) {
     if (m_oldServerConfigKeys.contains(key) || key.startsWith("screen_"))
       m_settings->remove(key);
-    if (key.startsWith(QStringLiteral("internalConfig")))
+    if (key.startsWith(QStringLiteral("internalConfig")) || key.startsWith(QStringLiteral("androidPhones")))
       continue;
     if (const auto group = key.mid(0, key.indexOf('/')); !m_validKeys.contains(key) && m_validGroup.contains(group))
       m_settings->remove(key);
@@ -377,6 +377,12 @@ QVariant Settings::defaultValue(const QString &key)
 
   if (key == Server::ClipboardSize)
     return 3; // 3 MiB
+
+  if (key == Gui::PhoneClipboardShortcut)
+    return QStringLiteral("Ctrl+Alt+E");
+
+  if (key == Gui::ScrcpyExecutable || key == Gui::AdbExecutable)
+    return QString();
 
   return QVariant();
 }

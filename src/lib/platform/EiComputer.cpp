@@ -11,6 +11,7 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "common/Constants.h"
+#include "common/PhoneEdgeLink.h"
 #include "common/Settings.h"
 #include "deskflow/App.h"
 #include "deskflow/IComputer.h"
@@ -66,6 +67,11 @@ EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
       });
       // Portal input capture manages its own clipboard
       m_portalInputCapture = new PortalInputCapture(this, m_events);
+      PhoneEdgeHub::instance().setChangedHandler([this] {
+        if (m_portalInputCapture != nullptr) {
+          m_portalInputCapture->setSwitchEdges(m_switchEdges);
+        }
+      });
 #ifdef HAVE_LIBPORTAL_SHORTCUTS
       m_portalGlobalShortcuts = new PortalGlobalShortcuts(this, m_events);
 #endif
@@ -113,6 +119,7 @@ EiComputer::~EiComputer()
 #ifdef HAVE_LIBPORTAL_SHORTCUTS
   delete m_portalGlobalShortcuts;
 #endif
+  PhoneEdgeHub::instance().setChangedHandler({});
   delete m_portalInputCapture;
   delete m_portalRemoteDesktop;
 }
@@ -556,6 +563,7 @@ void EiComputer::onCaptureReleaseWatch()
   // are not on the EIS socket anymore, so leave that connection up.
   if (!m_portalInputCapture->isEmulating()) {
     LOG_INFO("input capture is marked held after returning, but no device is emulating; leaving the eis connection up");
+    m_portalInputCapture->recoverStaleHold();
     return;
   }
   // The return already asked for a Release. If that id is still held, one

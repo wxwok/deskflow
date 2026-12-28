@@ -20,6 +20,8 @@
 #include "dialogs/MonitorLayoutDialog.h"
 #include "dialogs/ServerConfigDialog.h"
 #include "dialogs/SettingsDialog.h"
+#include "gui/phone/PhoneController.h"
+#include "gui/widgets/MonitorLayoutWidget.h"
 
 #include "common/PlatformInfo.h"
 #include "common/Settings.h"
@@ -83,6 +85,8 @@ MainWindow::MainWindow()
       m_actionMonitorLayout{new QAction(this)},
       m_networkMonitor{new NetworkMonitor(this)}
 {
+  m_phoneController = new deskflow::phone::PhoneController(m_serverConfig, this);
+  m_phoneController->bindCore(&m_coreProcess);
   ui->setupUi(this);
 
   setWindowIcon(QIcon::fromTheme(kRevFqdnName));
@@ -1098,6 +1102,9 @@ void MainWindow::showConfigureServer(const QString &message)
 {
   ServerConfigDialog dialog(this, serverConfig());
   dialog.message(message);
+  if (auto *layout = dialog.findChild<MonitorLayoutWidget *>()) {
+    m_phoneController->bind(layout);
+  }
   connect(&m_coreProcess, &CoreProcess::monitorGeometryChanged, &dialog, &ServerConfigDialog::applyReportedGeometry);
   connect(&m_coreProcess, &CoreProcess::connectedClientsChanged, &dialog, &ServerConfigDialog::refreshMonitorDiscovery);
   if ((dialog.exec() == QDialog::Accepted) && m_coreProcess.isStarted()) {
@@ -1110,6 +1117,7 @@ void MainWindow::showMonitorLayout()
   if (m_monitorLayoutDialog == nullptr) {
     m_monitorLayoutDialog = new MonitorLayoutDialog(m_serverConfig, this);
     m_monitorLayoutDialog->setAttribute(Qt::WA_DeleteOnClose);
+    m_phoneController->bind(m_monitorLayoutDialog->layoutWidget());
     connect(m_monitorLayoutDialog, &QObject::destroyed, this, [this]() { m_monitorLayoutDialog = nullptr; });
     connect(
         &m_coreProcess, &CoreProcess::monitorGeometryChanged, m_monitorLayoutDialog,
