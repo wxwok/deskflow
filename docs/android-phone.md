@@ -44,6 +44,8 @@ On Wayland those actions are not available to a normal client. There is no prewa
 
 Native Wayland, including GNOME, cannot place a normal top-level window on a screen edge. Deskflow does not create a HotEdgeBar there. The server's existing input-capture barriers include each free phone edge. Hitting that edge releases the pointer and opens the phone. A phone that touches two monitors arms both edges, and each edge opens only its own span. On X11, Windows, and macOS the edge bar stays invisible until the pointer enters it, then hides again when the pointer leaves.
 
+When the phone sits between this computer and another online, enabled computer, the first hit still opens the phone. Hitting the same edge again, while the phone is showing, switches to that computer. Holding Shift and hitting the edge skips the phone and switches straight through. An unpinned phone hides when the pointer leaves for the other computer. A pinned phone stays visible, and its edge stays armed so the second hit can still pass through. The other computer can move back across the phone to this one. If that computer is offline or disabled, the edge behaves like a phone-only edge.
+
 The phone picture opens on the hot edge where the pointer arrived, inside the monitor work area, and the controls sit on the inner side of that picture. On native Wayland, Deskflow starts `deskflow --phone-bezel-helper` with `QT_QPA_PLATFORM=xcb` when `DISPLAY` is set, so the controls can be placed beside the XWayland scrcpy window. The main window stays on native Wayland. If that helper cannot start, the controls stay closed until **Controls** is pressed. Monitor layout also has a Controls button for an online registered phone. scrcpy is started with `SDL_VIDEODRIVER=x11` when `DISPLAY` is set, so the phone picture can still use XWayland window coordinates.
 
 Prewarm or show failures are reported as status text. They do not grab the desktop pointer.
@@ -107,6 +109,8 @@ X11 上装了 `xdotool` 时，可以预热并藏起 scrcpy，再移动、置前�
 Wayland 做不到这些。不能预热一个藏起来的窗口，否则它会一直露在外面。指针到达边缘才启动，离开就结束进程。关屏、开屏、键盘布局和粘贴需要在 scrcpy 窗口里按 Alt+O、Alt+Shift+O、Alt+K 和 Alt+V。合成器也可能不理会窗口位置。
 
 原生 Wayland（包括 GNOME）不能把普通顶层窗口放到屏幕边缘，所以这里不创建 HotEdgeBar。服务器已有的输入捕获屏障会包含每条空闲的手机边缘。碰到这条边会释放指针并打开手机。手机同时贴着两块屏幕时，两条边各自生效。在 X11、Windows 和 macOS 上，边缘条平时不可见，指针进入后才显示，离开后再次隐藏。
+
+手机夹在这台电脑和另一台在线且未禁用的电脑之间时，第一次碰边仍会弹出手机。手机已经显示时再碰同一条边，会切换到对面那台电脑。按住 Shift 再碰边，则不弹出手机，直接穿过去。未钉住的手机在指针去到另一台电脑时会收起。钉住的手机保持显示，热边也保持有效，这样还可以再碰边穿过去。对面那台电脑可以再穿过手机回到这台电脑。那台电脑离线或被禁用时，这条边仍只当作手机边。
 
 手机画面开在指针碰到的热边附近，并落在显示器工作区内，控件贴在画面内侧。原生 Wayland 在设置了 `DISPLAY` 时，会另起 `deskflow --phone-bezel-helper`，并只给这个进程设置 `QT_QPA_PLATFORM=xcb`，这样控件可以贴在 XWayland 的 scrcpy 窗口旁边。主窗口仍走原生 Wayland。helper 起不来时，控件保持关闭，直到按下“控件”。显示器布局里，在线且已注册的手机还有“控件”按钮。设置了 `DISPLAY` 时，scrcpy 以 `SDL_VIDEODRIVER=x11` 启动，手机画面仍可用 XWayland 坐标。
 

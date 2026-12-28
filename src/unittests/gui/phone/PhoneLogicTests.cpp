@@ -153,6 +153,9 @@ private Q_SLOTS:
   void pinnedAppButtonsFitAboveHideAndScrcpyAppsKeepDisplayNames();
   void pinnedAppsGrowTheBezelAndScrollWhenCapped();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
+  void phoneBridgeDetectsComputersOnOppositeSides();
+  void phoneEdgeHitPopsThenPassesThroughOrHonorsShift();
+  void pinnedBridgedPhoneKeepsItsHotEdgeArmed();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -893,6 +896,16 @@ void PhoneLogicTests::phoneEdgePayloadRoundTripAndClientEdgesWin()
   QCOMPARE(decoded.size(), 1);
   QCOMPARE(decoded.front().phoneId, edge.phoneId);
   QCOMPARE(decoded.front().side, 1);
+  QVERIFY(decoded.front().bridgeTarget.isEmpty());
+  QVERIFY(!decoded.front().visible);
+  edge.bridgeTarget = QStringLiteral("sp7");
+  edge.visible = true;
+  edge.pinned = true;
+  const auto encodedBridge = deskflow::decodePhoneEdges(deskflow::encodePhoneEdges({edge}));
+  QCOMPARE(encodedBridge.size(), 1);
+  QCOMPARE(encodedBridge.front().bridgeTarget, QStringLiteral("sp7"));
+  QVERIFY(encodedBridge.front().visible);
+  QVERIFY(encodedBridge.front().pinned);
   QVERIFY(deskflow::phoneEdgeContains(decoded.front(), 1919, 400, 2));
   QVERIFY(!deskflow::phoneEdgeContains(decoded.front(), 1800, 400, 2));
 
@@ -1787,6 +1800,99 @@ void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()
   );
   QCOMPARE(xwayland.limit, WindowLimit::None);
   QVERIFY(xwayland.hideWindow);
+}
+
+void PhoneLogicTests::phoneBridgeDetectsComputersOnOppositeSides()
+{
+  const auto work = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("work"), QRect(0, 0, 1920, 1080), QRect(0, 0, 1920, 1080)
+  );
+  auto sp7 = layoutScreenFromMonitor(
+      QStringLiteral("sp7"), false, 3000, 0, QStringLiteral("sp7"), QRect(0, 0, 1920, 1080), QRect(3000, 0, 1920, 1080)
+  );
+  const auto phone = phoneAt(QStringLiteral("G977N"), 1920, 0, 1080, 1080);
+
+  const auto horizontal = phoneBridges({work, sp7}, {phone});
+  QCOMPARE(horizontal.size(), 1);
+  QCOMPARE(horizontal.first().computerB, QStringLiteral("sp7"));
+  QCOMPARE(horizontal.first().sideOnA, ScreenEdge::Right);
+  QCOMPARE(horizontal.first().sideOnB, ScreenEdge::Left);
+
+  auto offline = sp7;
+  offline.online = false;
+  QVERIFY(phoneBridges({work, offline}, {phone}).isEmpty());
+  auto disabled = sp7;
+  disabled.disabled = true;
+  QVERIFY(phoneBridges({work, disabled}, {phone}).isEmpty());
+
+  auto below = layoutScreenFromMonitor(
+      QStringLiteral("sp7"), false, 0, 2160, QStringLiteral("sp7"), QRect(0, 0, 1920, 1080), QRect(0, 2160, 1920, 1080)
+  );
+  const auto tallPhone = phoneAt(QStringLiteral("G977N"), 0, 1080, 1920, 1080);
+  const auto vertical = phoneBridges({work, below}, {tallPhone});
+  QCOMPARE(vertical.size(), 1);
+  QCOMPARE(vertical.first().sideOnA, ScreenEdge::Bottom);
+  QCOMPARE(vertical.first().sideOnB, ScreenEdge::Top);
+
+  auto left = layoutScreenFromMonitor(
+      QStringLiteral("sp7"), false, -3000, 0, QStringLiteral("sp7"), QRect(0, 0, 1920, 1080),
+      QRect(-3000, 0, 1920, 1080)
+  );
+  const auto leftPhone = phoneAt(QStringLiteral("G977N"), -1080, 0, 1080, 1080);
+  const auto reverse = phoneBridges({work, left}, {leftPhone});
+  QCOMPARE(reverse.size(), 1);
+  QCOMPARE(reverse.first().sideOnA, ScreenEdge::Left);
+  QCOMPARE(reverse.first().sideOnB, ScreenEdge::Right);
+}
+
+void PhoneLogicTests::phoneEdgeHitPopsThenPassesThroughOrHonorsShift()
+{
+  PhoneEdgeHit first;
+  first.hasBridge = true;
+  const auto popup = decidePhoneEdgeHit(first);
+  QCOMPARE(popup.intent, PhoneEdgeIntent::Popup);
+  QVERIFY(!popup.concealPhone);
+
+  PhoneEdgeHit second = first;
+  second.phoneVisible = true;
+  const auto pass = decidePhoneEdgeHit(second);
+  QCOMPARE(pass.intent, PhoneEdgeIntent::PassThrough);
+  QVERIFY(pass.concealPhone);
+  QVERIFY(!pass.keepPhoneVisible);
+
+  PhoneEdgeHit pinned = second;
+  pinned.pinned = true;
+  const auto keep = decidePhoneEdgeHit(pinned);
+  QCOMPARE(keep.intent, PhoneEdgeIntent::PassThrough);
+  QVERIFY(!keep.concealPhone);
+  QVERIFY(keep.keepPhoneVisible);
+
+  PhoneEdgeHit shiftHidden = first;
+  shiftHidden.shiftHeld = true;
+  const auto skip = decidePhoneEdgeHit(shiftHidden);
+  QCOMPARE(skip.intent, PhoneEdgeIntent::PassThrough);
+  QVERIFY(!skip.concealPhone);
+
+  PhoneEdgeHit grace = second;
+  grace.graceActive = true;
+  QCOMPARE(decidePhoneEdgeHit(grace).intent, PhoneEdgeIntent::Ignore);
+
+  PhoneEdgeHit phoneOnly;
+  QCOMPARE(decidePhoneEdgeHit(phoneOnly).intent, PhoneEdgeIntent::Popup);
+  phoneOnly.phoneVisible = true;
+  phoneOnly.pinned = true;
+  QCOMPARE(decidePhoneEdgeHit(phoneOnly).intent, PhoneEdgeIntent::Ignore);
+}
+
+void PhoneLogicTests::pinnedBridgedPhoneKeepsItsHotEdgeArmed()
+{
+  QVERIFY(phonePinnedSessionIgnoresHotEdge(true, QStringLiteral("pin")));
+  QVERIFY(!phoneHotEdgeStaysArmed(true, QStringLiteral("pin"), false));
+  QVERIFY(phoneHotEdgeStaysArmed(true, QStringLiteral("pin"), true));
+  QVERIFY(phoneHotEdgeStaysArmed(true, QStringLiteral("focus_loss"), false));
+  QVERIFY(phonePassThroughGraceMs() >= 400);
+  QVERIFY(phonePassThroughGraceActive(1000, 800));
+  QVERIFY(!phonePassThroughGraceActive(1300, 800));
 }
 
 QTEST_MAIN(PhoneLogicTests)

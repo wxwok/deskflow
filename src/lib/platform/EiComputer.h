@@ -91,6 +91,9 @@ public:
   void setOptions(const OptionsList &options) override;
   void setSequenceNumber(std::uint32_t) override;
   bool isPrimary() const override;
+  //! True when Shift is held. Uses libei state when the compositor sent it,
+  //! otherwise the kernel key state. XQueryKeymap is not used on native Wayland.
+  bool shiftHeld() const;
 
   // Send clipboard event (needed by PortalInputCapture)
   void sendClipboardEvent(EventTypes type, ClipboardID id) const;

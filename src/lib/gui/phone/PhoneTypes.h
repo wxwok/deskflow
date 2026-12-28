@@ -230,6 +230,42 @@ struct EdgeHit
   double alongFraction = 0.0;
 };
 
+//! Two online computers that only meet through a placed phone.
+struct PhoneBridge
+{
+  QString phoneId;
+  QString computerA;
+  QString computerB;
+  ScreenEdge sideOnA = ScreenEdge::Right;
+  ScreenEdge sideOnB = ScreenEdge::Left;
+  int overlapBegin = 0;
+  int overlapEnd = 0;
+};
+
+enum class PhoneEdgeIntent
+{
+  Popup,
+  PassThrough,
+  Ignore
+};
+
+struct PhoneEdgeDecision
+{
+  PhoneEdgeIntent intent = PhoneEdgeIntent::Popup;
+  //! Hide an unpinned phone after switching to the far computer.
+  bool concealPhone = false;
+  bool keepPhoneVisible = false;
+};
+
+struct PhoneEdgeHit
+{
+  bool phoneVisible = false;
+  bool pinned = false;
+  bool shiftHeld = false;
+  bool hasBridge = false;
+  bool graceActive = false;
+};
+
 struct DockGeometry
 {
   QRect video;
@@ -462,6 +498,14 @@ LayoutScreen layoutScreenFromMonitor(
 );
 QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLayoutItem> &phones);
 QString hotEdgeSignature(const QList<HotEdge> &edges);
+//! Phones that sit between the local server and one online, enabled computer.
+QList<PhoneBridge> phoneBridges(const QList<LayoutScreen> &screens, const QList<PhoneLayoutItem> &phones);
+std::optional<PhoneBridge> phoneBridgeFor(const QList<PhoneBridge> &bridges, const QString &phoneId);
+//! First hit pops the phone. A later hit, or Shift, crosses to the far computer.
+PhoneEdgeDecision decidePhoneEdgeHit(const PhoneEdgeHit &hit);
+//! After the phone pops up, ignore a second pass-through on the same swipe.
+int phonePassThroughGraceMs();
+bool phonePassThroughGraceActive(qint64 nowMs, qint64 shownAtMs, int graceMs = phonePassThroughGraceMs());
 std::optional<EdgeHit> hitTestEdge(const HotEdge &edge, const QPoint &localPointer, int zone);
 double alongFraction(const HotEdge &edge, const QPoint &localPointer);
 
@@ -555,6 +599,8 @@ PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, in
 bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible);
 //! A visible pinned phone does not arm its hot edge.
 bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode);
+//! Keep a pinned phone edge armed when a bridged computer sits behind it.
+bool phoneHotEdgeStaysArmed(bool phoneMapped, const QString &hideMode, bool hasBridge);
 //! Leaving Pin while the phone is shown needs a focus-restore grace window.
 bool phoneHideModeLeftPin(const QString &oldMode, const QString &newMode);
 //! Initial show grace while scrcpy is still being mapped.

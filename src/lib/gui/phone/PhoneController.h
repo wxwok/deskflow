@@ -100,6 +100,13 @@ private:
   QString adbProgram() const;
   QString scrcpyProgram() const;
   QList<LayoutScreen> currentScreens() const;
+  QList<PhoneLayoutItem> currentPhones() const;
+  QList<PhoneBridge> currentBridges() const;
+  bool shiftHeldForEdge() const;
+  void handlePhoneEdgeHit(
+      const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger, bool shiftHeld
+  );
+  void passThroughPhone(const QString &id, const QPoint &trigger, bool concealPhone);
   QList<QRect> currentRects() const;
   Runtime &runtimeFor(const QString &id);
   void ensurePanel(MonitorLayoutWidget *widget);
@@ -107,6 +114,8 @@ private:
   void refreshEdges();
   void publishPortalEdges(const QList<HotEdge> &edges);
   void onPortalEdge(const QString &phoneId, int x, int y, int side);
+  void onPhonePassThrough(const QString &phoneId);
+  void publishPhoneLayout(const QList<PhoneLayoutItem> &phones);
   void noteStatus(const QString &text);
   void poll();
   void finishPoll(QProcess *process, bool timedOut);
@@ -169,6 +178,7 @@ private:
   WindowControl m_control;
   QList<HotEdge> m_armedEdges;
   QString m_portalPayload;
+  QString m_phoneLayoutPayload;
   QList<ResolvedDevice> m_devices;
   QHash<QString, QString> m_serialByEndpoint;
   QHash<QString, Runtime> m_runtimes;

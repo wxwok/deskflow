@@ -1531,6 +1531,19 @@ void PortalInputCapture::handleActivated(
         }
       }
       if (phoneHit != nullptr) {
+        const bool shiftHeld = PhoneEdgeHub::instance().shiftHeld();
+        const bool passThrough = !phoneHit->bridgeTarget.isEmpty() && (shiftHeld || phoneHit->visible);
+        m_activationId = activationId;
+        m_recovery.setActivated(activationId);
+        if (passThrough) {
+          m_computer->warpCursor(warpX, warpY);
+          PhoneEdgeHub::instance().notifyPass(warpX, warpY);
+          LOG_INFO(
+              "phone edge passed through to %s shift=%d visible=%d", phoneHit->bridgeTarget.toUtf8().constData(),
+              shiftHeld ? 1 : 0, phoneHit->visible ? 1 : 0
+          );
+          return;
+        }
         int releaseX = warpX;
         int releaseY = warpY;
         constexpr int kInset = 24;
@@ -1543,8 +1556,6 @@ void PortalInputCapture::handleActivated(
         } else {
           releaseY -= kInset;
         }
-        m_activationId = activationId;
-        m_recovery.setActivated(activationId);
         release(releaseX, releaseY);
         PhoneEdgeHub::instance().notifyHit({phoneHit->phoneId, phoneHit->side, warpX, warpY});
         LOG_INFO("phone edge released input capture for %s", phoneHit->phoneId.toUtf8().constData());

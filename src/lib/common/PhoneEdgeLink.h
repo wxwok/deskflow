@@ -25,6 +25,11 @@ struct PhonePortalEdge
   int position = 0;
   int begin = 0;
   int end = 0;
+  //! Online computer on the far side of the phone, or empty when the edge is phone-only.
+  QString bridgeTarget;
+  //! True when the phone picture is already showing and a second hit may pass through.
+  bool visible = false;
+  bool pinned = false;
 };
 
 struct PhonePortalHit
@@ -35,10 +40,24 @@ struct PhonePortalHit
   int y = 0;
 };
 
+//! Placed online phone in shared-desktop pixels, used to bridge two computers.
+struct PhoneLayoutRect
+{
+  QString phoneId;
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+};
+
 QString encodePhoneEdges(const std::vector<PhonePortalEdge> &edges);
 std::vector<PhonePortalEdge> decodePhoneEdges(const QString &payload);
 QString encodePhoneHit(const PhonePortalHit &hit);
 std::optional<PhonePortalHit> decodePhoneHit(const QString &payload);
+QString encodePhoneLayout(const std::vector<PhoneLayoutRect> &phones);
+std::vector<PhoneLayoutRect> decodePhoneLayout(const QString &payload);
+QString encodePhonePass(const QString &phoneId, int x, int y);
+bool decodePhonePass(const QString &payload, QString &phoneId, int &x, int &y);
 
 //! True when \p x, \p y lies on \p edge, within \p tolerance pixels of the edge line.
 bool phoneEdgeContains(const PhonePortalEdge &edge, int x, int y, int tolerance);
@@ -55,17 +74,29 @@ public:
 
   void setEdges(std::vector<PhonePortalEdge> edges);
   std::vector<PhonePortalEdge> edges() const;
+  void setPhones(std::vector<PhoneLayoutRect> phones);
+  std::vector<PhoneLayoutRect> phones() const;
   void setChangedHandler(std::function<void()> handler);
+  void addChangedHandler(std::function<void()> handler);
   void setHitHandler(std::function<void(const PhonePortalHit &)> handler);
   void notifyHit(const PhonePortalHit &hit);
+  void setPassHandler(std::function<void(int, int)> handler);
+  void notifyPass(int x, int y);
+  void setShiftQuery(std::function<bool()> query);
+  bool shiftHeld() const;
 
 private:
   PhoneEdgeHub() = default;
+  void notifyChanged();
 
   mutable std::mutex m_mutex;
   std::vector<PhonePortalEdge> m_edges;
+  std::vector<PhoneLayoutRect> m_phones;
   std::function<void()> m_changed;
+  std::vector<std::function<void()>> m_extraChanged;
   std::function<void(const PhonePortalHit &)> m_hit;
+  std::function<void(int, int)> m_pass;
+  std::function<bool()> m_shiftQuery;
 };
 
 } // namespace deskflow

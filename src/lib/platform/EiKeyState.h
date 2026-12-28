@@ -36,6 +36,7 @@ public:
   KeyID mapKeyFromKeyval(std::uint32_t keyval) const;
   void updateXkbState(std::uint32_t keyval, bool isPressed);
   void updateLockedModifiers(xkb_mod_mask_t lockedMods);
+  void updateModifiers(xkb_mod_mask_t depressedMods, xkb_mod_mask_t latchedMods, xkb_mod_mask_t lockedMods);
   void clearStaleModifiers() override;
 
 protected:

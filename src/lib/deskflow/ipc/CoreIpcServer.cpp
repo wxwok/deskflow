@@ -43,6 +43,23 @@ void CoreIpcServer::processCommand(QLocalSocket *clientSocket, const QString &co
     writeToClientSocket(clientSocket, QStringLiteral("ok"));
     return;
   }
+  if (command == QStringLiteral("phoneLayout")) {
+    const auto payload = parts.size() >= 2 ? parts.mid(1).join(QLatin1Char('=')) : QString();
+    deskflow::PhoneEdgeHub::instance().setPhones(deskflow::decodePhoneLayout(payload));
+    writeToClientSocket(clientSocket, QStringLiteral("ok"));
+    return;
+  }
+  if (command == QStringLiteral("phoneSwitch")) {
+    const auto payload = parts.size() >= 2 ? parts.mid(1).join(QLatin1Char('=')) : QString();
+    QString phoneId;
+    int x = 0;
+    int y = 0;
+    if (deskflow::decodePhonePass(payload, phoneId, x, y)) {
+      deskflow::PhoneEdgeHub::instance().notifyPass(x, y);
+    }
+    writeToClientSocket(clientSocket, QStringLiteral("ok"));
+    return;
+  }
   LOG_WARN("core ipc server got unknown command: %s", command.toUtf8().constData());
 }
 

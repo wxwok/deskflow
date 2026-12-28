@@ -992,6 +992,47 @@ QList<LayoutScreen> PhoneController::currentScreens() const
   return screens;
 }
 
+QList<PhoneLayoutItem> PhoneController::currentPhones() const
+{
+  PhoneStore store(Settings::store());
+  QList<PhoneLayoutItem> phones;
+  for (const auto &record : store.phones()) {
+    if (!record.placed) {
+      continue;
+    }
+    bool online = false;
+    for (const auto &device : m_devices) {
+      if (device.id == record.id && device.online) {
+        online = true;
+      }
+    }
+    if (!online) {
+      continue;
+    }
+    PhoneLayoutItem item;
+    item.id = record.id;
+    item.label = phoneDisplayName(record);
+    item.placed = true;
+    item.online = true;
+    item.originX = record.originX;
+    item.originY = record.originY;
+    item.width = record.width;
+    item.height = record.height;
+    phones.append(item);
+  }
+  return phones;
+}
+
+QList<PhoneBridge> PhoneController::currentBridges() const
+{
+  return phoneBridges(currentScreens(), currentPhones());
+}
+
+bool PhoneController::shiftHeldForEdge() const
+{
+  return QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
+}
+
 QList<QRect> PhoneController::currentRects() const
 {
   QList<QRect> rects;
@@ -1865,6 +1906,7 @@ void PhoneController::present(const QString &id)
   }
   positionForeign(id);
   refreshEdges();
+  QTimer::singleShot(phonePassThroughGraceMs(), this, [this] { refreshEdges(); });
   showKeyboardHint(id);
 }
 
@@ -1935,6 +1977,42 @@ void PhoneController::restartOwned(const QString &id, bool show)
   }
 }
 
+void PhoneController::passThroughPhone(const QString &id, const QPoint &trigger, bool concealPhone)
+{
+  if (m_core != nullptr) {
+    m_core->sendPhoneSwitch(deskflow::encodePhonePass(id, trigger.x(), trigger.y()));
+  }
+  if (concealPhone) {
+    conceal(id);
+  }
+}
+
+void PhoneController::handlePhoneEdgeHit(
+    const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger, bool shiftHeld
+)
+{
+  auto &runtime = runtimeFor(id);
+  const bool visible = runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible;
+  const bool pinned = phoneHideModeKeepsVisible(runtime.hideMode);
+  const bool hasBridge = phoneBridgeFor(currentBridges(), id).has_value();
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  PhoneEdgeHit hit;
+  hit.phoneVisible = visible;
+  hit.pinned = pinned;
+  hit.shiftHeld = shiftHeld;
+  hit.hasBridge = hasBridge;
+  hit.graceActive = phonePassThroughGraceActive(now, runtime.bezelShownAt);
+  const auto decision = decidePhoneEdgeHit(hit);
+  if (decision.intent == PhoneEdgeIntent::Ignore) {
+    return;
+  }
+  if (decision.intent == PhoneEdgeIntent::PassThrough) {
+    passThroughPhone(id, trigger, decision.concealPhone);
+    return;
+  }
+  enterPhone(id, fraction, monitor, side, trigger);
+}
+
 void PhoneController::enterPhone(
     const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger
 )
@@ -1946,7 +2024,9 @@ void PhoneController::enterPhone(
   }
   resetDeadSession(id);
   auto &runtime = runtimeFor(id);
-  if (phonePinnedSessionIgnoresHotEdge(runtime.phoneMapped, runtime.hideMode)) {
+  const bool hasBridge = phoneBridgeFor(currentBridges(), id).has_value();
+  if (!phoneHotEdgeStaysArmed(runtime.phoneMapped, runtime.hideMode, hasBridge) &&
+      phonePinnedSessionIgnoresHotEdge(runtime.phoneMapped, runtime.hideMode)) {
     return;
   }
   if (!runtime.wasOnline || runtime.scrcpySerial.isEmpty()) {
@@ -2635,9 +2715,11 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
     return;
   }
   connect(m_core, &deskflow::gui::CoreProcess::phoneEdgeActivated, this, &PhoneController::onPortalEdge);
+  connect(m_core, &deskflow::gui::CoreProcess::phonePassThrough, this, &PhoneController::onPhonePassThrough);
   connect(m_core, &deskflow::gui::CoreProcess::coreIpcConnected, this, [this] {
     if (m_core != nullptr) {
       m_core->sendPhoneEdges(m_portalPayload);
+      m_core->sendPhoneLayout(m_phoneLayoutPayload);
     }
   });
   connect(m_core, &deskflow::gui::CoreProcess::connectedClientsChanged, this, [this](const QStringList &) {
@@ -2651,8 +2733,26 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
   refreshEdges();
 }
 
+void PhoneController::publishPhoneLayout(const QList<PhoneLayoutItem> &phones)
+{
+  std::vector<deskflow::PhoneLayoutRect> layout;
+  layout.reserve(static_cast<size_t>(phones.size()));
+  for (const auto &phone : phones) {
+    if (!phone.placed || !phone.online) {
+      continue;
+    }
+    layout.push_back({phone.id, phone.originX, phone.originY, phone.width, phone.height});
+  }
+  m_phoneLayoutPayload = deskflow::encodePhoneLayout(layout);
+  if (m_core != nullptr) {
+    m_core->sendPhoneLayout(m_phoneLayoutPayload);
+  }
+}
+
 void PhoneController::publishPortalEdges(const QList<HotEdge> &edges)
 {
+  const auto bridges = currentBridges();
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
   std::vector<deskflow::PhonePortalEdge> portal;
   portal.reserve(static_cast<size_t>(edges.size()));
   for (const auto &edge : edges) {
@@ -2662,6 +2762,13 @@ void PhoneController::publishPortalEdges(const QList<HotEdge> &edges)
     item.position = edge.edgePosition;
     item.begin = edge.alongBegin;
     item.end = edge.alongEnd;
+    if (const auto bridge = phoneBridgeFor(bridges, edge.phoneId); bridge.has_value()) {
+      item.bridgeTarget = bridge->computerB;
+    }
+    const auto runtime = m_runtimes.value(edge.phoneId);
+    const bool visible = runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible;
+    item.visible = visible && !phonePassThroughGraceActive(now, runtime.bezelShownAt);
+    item.pinned = phoneHideModeKeepsVisible(runtime.hideMode);
     portal.push_back(item);
   }
   m_portalPayload = deskflow::encodePhoneEdges(portal);
@@ -2681,8 +2788,21 @@ void PhoneController::onPortalEdge(const QString &phoneId, int x, int y, int sid
     }
     const QPoint local(x, y);
     const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-    enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side, local);
+    handlePhoneEdgeHit(
+        edge.phoneId, alongFraction(edge, local), monitor, edge.side, local, PhoneEdgeHub::instance().shiftHeld()
+    );
     return;
+  }
+}
+
+void PhoneController::onPhonePassThrough(const QString &phoneId)
+{
+  auto &runtime = runtimeFor(phoneId);
+  if (phoneHideModeKeepsVisible(runtime.hideMode)) {
+    return;
+  }
+  if (runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible) {
+    conceal(phoneId);
   }
 }
 
@@ -2694,6 +2814,7 @@ void PhoneController::refreshEdges()
     m_edgeSignature.clear();
     m_armedEdges.clear();
     publishPortalEdges({});
+    publishPhoneLayout({});
     return;
   }
   PhoneStore store(Settings::store());
@@ -2715,7 +2836,8 @@ void PhoneController::refreshEdges()
       continue;
     }
     const auto runtime = m_runtimes.value(record.id);
-    if (phonePinnedSessionIgnoresHotEdge(runtime.phoneMapped, runtime.hideMode)) {
+    const bool hasBridge = phoneBridgeFor(phoneBridges(currentScreens(), currentPhones()), record.id).has_value();
+    if (!phoneHotEdgeStaysArmed(runtime.phoneMapped, runtime.hideMode, hasBridge)) {
       continue;
     }
     PhoneLayoutItem item;
@@ -2731,6 +2853,7 @@ void PhoneController::refreshEdges()
   }
   const auto edges = hotEdges(currentScreens(), phones);
   m_armedEdges = edges;
+  publishPhoneLayout(currentPhones());
   const bool portalEdges = deskflow::usesPortalPhoneEdges(QGuiApplication::platformName());
   if (portalEdges) {
     qDeleteAll(m_edges);
@@ -2782,7 +2905,7 @@ void PhoneController::refreshEdges()
         local = QPoint(along, edge.edgePosition);
       }
       const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-      enterPhone(edge.phoneId, alongFraction(edge, local), monitor, edge.side, local);
+      handlePhoneEdgeHit(edge.phoneId, alongFraction(edge, local), monitor, edge.side, local, shiftHeldForEdge());
     });
   }
   for (const auto &phone : phones) {

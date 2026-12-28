@@ -10,6 +10,7 @@
 
 #include "base/IEventQueue.h"
 #include "base/Log.h"
+#include "common/PhoneEdgeLink.h"
 #include "common/Settings.h"
 #include "common/VersionInfo.h"
 #include "deskflow/AppUtil.h"
@@ -115,6 +116,17 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
   m_events->addHandler(EventTypes::ServerSwitchToComputer, m_inputFilter, [this](const auto &e) {
     handleSwitchToComputerEvent(e);
   });
+  m_events->addHandler(EventTypes::PhoneLayoutChanged, this, [this](const auto &) { rebuildMonitorLayout(); });
+  m_events->addHandler(EventTypes::PhoneBridgePassThrough, this, [this](const auto &e) {
+    const auto *info = static_cast<IPlatformComputer::MotionInfo *>(e.getData());
+    handlePhoneBridgePassThrough(info->m_x, info->m_y);
+  });
+  deskflow::PhoneEdgeHub::instance().addChangedHandler([this] {
+    m_events->addEvent(Event(EventTypes::PhoneLayoutChanged, this));
+  });
+  deskflow::PhoneEdgeHub::instance().setPassHandler([this](int x, int y) {
+    m_events->addEvent(Event(EventTypes::PhoneBridgePassThrough, this, IPlatformComputer::MotionInfo::alloc(x, y)));
+  });
   m_events->addHandler(EventTypes::ServerSwitchInDirection, m_inputFilter, [this](const auto &e) {
     handleSwitchInDirectionEvent(e);
   });
@@ -193,7 +205,10 @@ Server::~Server()
   m_events->removeHandler(PrimaryScreenSaverDeactivated, m_primaryClient->getEventTarget());
   m_events->removeHandler(PrimaryComputerFakeInputBegin, m_inputFilter);
   m_events->removeHandler(PrimaryComputerFakeInputEnd, m_inputFilter);
+  m_events->removeHandler(EventTypes::PhoneLayoutChanged, this);
+  m_events->removeHandler(EventTypes::PhoneBridgePassThrough, this);
   m_events->removeHandler(Timer, this);
+  deskflow::PhoneEdgeHub::instance().setPassHandler({});
   stopSwitch();
 
   try {
@@ -825,7 +840,10 @@ void Server::avoidJumpZoneLayout(BaseClientProxy *dst, Direction travel, int32_t
   if (zone < 1) {
     return;
   }
-  deskflow::insetLayoutRelease(dst->getMonitors(), m_monitorLayout.switchEdges(getName(dst)), travel, zone, x, y);
+  auto edges = m_monitorLayout.switchEdges(getName(dst));
+  const auto bridges = m_monitorLayout.phoneBridgeEdges(getName(dst));
+  edges.insert(edges.end(), bridges.begin(), bridges.end());
+  deskflow::insetLayoutRelease(dst->getMonitors(), edges, travel, zone, x, y);
 }
 
 bool Server::switchByLayout(const deskflow::MonitorCrossing &crossing, int32_t xActive, int32_t yActive)
@@ -869,6 +887,15 @@ void Server::rebuildMonitorLayout()
       );
     }
   }
+
+  if (m_primaryClient != nullptr) {
+    m_monitorLayout.setPrimary(getName(m_primaryClient));
+  }
+  std::vector<MonitorLayout::Phone> phones;
+  for (const auto &phone : deskflow::PhoneEdgeHub::instance().phones()) {
+    phones.push_back(MonitorLayout::Phone{phone.phoneId.toStdString(), phone.x, phone.y, phone.width, phone.height});
+  }
+  m_monitorLayout.setPhones(std::move(phones));
 
   if (m_primaryClient != nullptr) {
     std::vector<deskflow::EdgeSpan> edges;
@@ -1585,6 +1612,36 @@ void Server::handleMotionPrimaryEvent(const Event &event)
 {
   const auto *info = static_cast<IPlatformComputer::MotionInfo *>(event.getData());
   onMouseMovePrimary(info->m_x, info->m_y);
+}
+
+void Server::handlePhoneBridgePassThrough(int32_t x, int32_t y)
+{
+  if (m_active != m_primaryClient || !m_monitorLayout.enabled()) {
+    return;
+  }
+  m_x = x;
+  m_y = y;
+  const int32_t zone = std::max(getJumpZoneSize(m_active), 8);
+  const auto crossing = m_monitorLayout.phoneBridgeCrossing(getName(m_active), x, y, zone);
+  if (!crossing.has_value()) {
+    LOG_INFO("phone pass-through found no computer behind the phone at %d,%d", x, y);
+    return;
+  }
+  if (switchByLayout(*crossing, x, y)) {
+    QString phoneId;
+    for (const auto &phone : deskflow::PhoneEdgeHub::instance().phones()) {
+      phoneId = phone.phoneId;
+      break;
+    }
+    for (const auto &edge : deskflow::PhoneEdgeHub::instance().edges()) {
+      if (!edge.bridgeTarget.isEmpty()) {
+        phoneId = edge.phoneId;
+        break;
+      }
+    }
+    ipcSendToClient(QStringLiteral("phonePass"), deskflow::encodePhonePass(phoneId, x, y));
+    LOG_INFO("passed through the phone to \"%s\"", crossing->computer.c_str());
+  }
 }
 
 void Server::handleMotionSecondaryEvent(const Event &event)

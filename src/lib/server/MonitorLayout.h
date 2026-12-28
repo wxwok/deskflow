@@ -128,7 +128,19 @@ public:
     std::vector<deskflow::MonitorPlace> places;
   };
 
+  //! Shared-desktop rectangle of a placed phone. Not a computer.
+  struct Phone
+  {
+    std::string id;
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+  };
+
   void clear();
+  void setPhones(std::vector<Phone> phones);
+  void setPrimary(std::string name);
   void setComputer(
       const std::string &name, int32_t originX, int32_t originY, std::vector<deskflow::MonitorRect> monitors,
       bool enabled = true, int32_t z = 0, bool separated = false, std::vector<deskflow::MonitorPlace> places = {}
@@ -142,6 +154,13 @@ public:
 
   //! Edges of \p computer that touch a monitor of some other computer.
   std::vector<deskflow::EdgeSpan> switchEdges(const std::string &computer) const;
+
+  //! Edges of \p computer that reach another computer only by crossing a phone.
+  std::vector<deskflow::EdgeSpan> phoneBridgeEdges(const std::string &computer) const;
+
+  //! Crossing from \p computer through a phone onto the computer on the far side.
+  std::optional<deskflow::MonitorCrossing>
+  phoneBridgeCrossing(const std::string &computer, int32_t x, int32_t y, int32_t zone) const;
 
   //! Primary-computer hit test. The pointer is still inside a monitor.
   /*!
@@ -247,6 +266,15 @@ private:
       const std::string &computer, int32_t fromX, int32_t fromY, int32_t toX, int32_t toY, int32_t &clampX,
       int32_t &clampY
   ) const;
+  Neighbor phoneBridgeNeighbor(
+      const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along
+  ) const;
+  std::optional<deskflow::MonitorCrossing> crossBridgeAt(
+      const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along, int32_t overshoot
+  ) const;
+  bool allowsPhoneBridge(const std::string &computer) const;
 
   std::vector<Placement> m_computers;
+  std::vector<Phone> m_phones;
+  std::string m_primary;
 };

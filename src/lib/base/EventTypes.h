@@ -243,5 +243,12 @@ enum class EventTypes : uint32_t
   /// GNOME rejects new pointer barriers on an enabled session, and Disable()
   /// leaves the pointer grabbed, so recreation is the recovery.
   InputCaptureRecreate,
+
+  /// Phone placement or bridge state changed. Server rebuilds monitor layout.
+  PhoneLayoutChanged,
+
+  /// Pointer should cross a phone from the primary onto the computer behind it.
+  /// Event data is a pointer to MotionInfo.
+  PhoneBridgePassThrough,
 };
 } // namespace deskflow

@@ -8,6 +8,7 @@
 #include "CoreProcess.h"
 
 #include "common/ExitCodes.h"
+#include "common/PhoneEdgeLink.h"
 #include "gui/ipc/CoreIpcClient.h"
 #include "gui/ipc/DaemonIpcClient.h"
 
@@ -474,6 +475,7 @@ void CoreProcess::start(std::optional<ProcessMode> processModeOption)
             qDebug("connected to core ipc server");
             if (m_coreIpcClient != nullptr) {
               m_coreIpcClient->sendPhoneEdges(m_phoneEdges);
+              m_coreIpcClient->sendPhoneLayout(m_phoneLayout);
             }
             Q_EMIT coreIpcConnected();
           });
@@ -695,6 +697,15 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
       return;
     }
     Q_EMIT phoneEdgeActivated(fields.at(0), x, y, side);
+  } else if (command == "phonePass") {
+    QString phoneId;
+    int x = 0;
+    int y = 0;
+    if (!deskflow::decodePhonePass(args, phoneId, x, y)) {
+      qWarning("core ipc phone pass-through is invalid");
+      return;
+    }
+    Q_EMIT phonePassThrough(phoneId);
   }
 }
 
@@ -703,6 +714,21 @@ void CoreProcess::sendPhoneEdges(const QString &payload)
   m_phoneEdges = payload;
   if (m_coreIpcClient != nullptr && m_coreIpcClient->isConnected()) {
     m_coreIpcClient->sendPhoneEdges(payload);
+  }
+}
+
+void CoreProcess::sendPhoneLayout(const QString &payload)
+{
+  m_phoneLayout = payload;
+  if (m_coreIpcClient != nullptr && m_coreIpcClient->isConnected()) {
+    m_coreIpcClient->sendPhoneLayout(payload);
+  }
+}
+
+void CoreProcess::sendPhoneSwitch(const QString &payload)
+{
+  if (m_coreIpcClient != nullptr && m_coreIpcClient->isConnected()) {
+    m_coreIpcClient->sendPhoneSwitch(payload);
   }
 }
 

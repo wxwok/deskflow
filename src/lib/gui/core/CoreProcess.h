@@ -48,6 +48,8 @@ public:
   void clearSettings();
   void retryDaemon();
   void sendPhoneEdges(const QString &payload);
+  void sendPhoneLayout(const QString &payload);
+  void sendPhoneSwitch(const QString &payload);
 
   // getters
   Settings::CoreMode mode() const
@@ -98,6 +100,7 @@ Q_SIGNALS:
   void missingKeyboardLayouts(const QString &layouts);
   void coreIpcConnected();
   void phoneEdgeActivated(const QString &phoneId, int x, int y, int side);
+  void phonePassThrough(const QString &phoneId);
 
 private Q_SLOTS:
   void onProcessFinished(int exitCode, QProcess::ExitStatus);
@@ -135,6 +138,7 @@ private:
   QTimer m_retryTimer;
   deskflow::gui::ipc::CoreIpcClient *m_coreIpcClient = nullptr;
   QString m_phoneEdges;
+  QString m_phoneLayout;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;
   FileTail *m_daemonFileTail = nullptr;
   QProcess *m_process = nullptr;

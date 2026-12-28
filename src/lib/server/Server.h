@@ -336,6 +336,7 @@ private:
   void handleButtonDownEvent(const Event &event);
   void handleButtonUpEvent(const Event &event);
   void handleMotionPrimaryEvent(const Event &event);
+  void handlePhoneBridgePassThrough(int32_t x, int32_t y);
   void handleMotionSecondaryEvent(const Event &event);
   void handleWheelEvent(const Event &event);
   void handleSwitchWaitTimeout();
