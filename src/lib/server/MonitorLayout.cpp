@@ -201,6 +201,24 @@ bool deskflow::appendStackCandidate(
 void MonitorLayout::clear()
 {
   m_computers.clear();
+  m_phones.clear();
+  m_primary.clear();
+}
+
+void MonitorLayout::setPhones(std::vector<Phone> phones)
+{
+  std::erase_if(phones, [](const Phone &phone) { return phone.id.empty() || phone.width < 1 || phone.height < 1; });
+  m_phones = std::move(phones);
+}
+
+void MonitorLayout::setPrimary(std::string name)
+{
+  m_primary = std::move(name);
+}
+
+bool MonitorLayout::allowsPhoneBridge(const std::string &computer) const
+{
+  return !m_primary.empty() && computer != m_primary;
 }
 
 void MonitorLayout::setComputer(
@@ -353,6 +371,161 @@ MonitorLayout::Neighbor MonitorLayout::neighborAcross(
   return remote;
 }
 
+namespace {
+
+constexpr int32_t kPhoneTouchTolerance = 8;
+constexpr int32_t kPhoneMinimumSpan = 32;
+
+bool rangesOverlap(int32_t a0, int32_t a1, int32_t b0, int32_t b1, int32_t &begin, int32_t &end)
+{
+  begin = std::max(a0, b0);
+  end = std::min(a1, b1);
+  return end - begin >= kPhoneMinimumSpan;
+}
+
+bool phoneTouchesRect(
+    const MonitorLayout::Phone &phone, int32_t left, int32_t top, int32_t right, int32_t bottom, Direction side,
+    int32_t &begin, int32_t &end
+)
+{
+  using enum Direction;
+  int32_t gap = 0;
+  switch (side) {
+  case Right:
+    gap = phone.x - right;
+    if (std::abs(gap) > kPhoneTouchTolerance) {
+      return false;
+    }
+    return rangesOverlap(top, bottom, phone.y, phone.y + phone.height, begin, end);
+  case Left:
+    gap = left - (phone.x + phone.width);
+    if (std::abs(gap) > kPhoneTouchTolerance) {
+      return false;
+    }
+    return rangesOverlap(top, bottom, phone.y, phone.y + phone.height, begin, end);
+  case Bottom:
+    gap = phone.y - bottom;
+    if (std::abs(gap) > kPhoneTouchTolerance) {
+      return false;
+    }
+    return rangesOverlap(left, right, phone.x, phone.x + phone.width, begin, end);
+  case Top:
+    gap = top - (phone.y + phone.height);
+    if (std::abs(gap) > kPhoneTouchTolerance) {
+      return false;
+    }
+    return rangesOverlap(left, right, phone.x, phone.x + phone.width, begin, end);
+  case NoDirection:
+    break;
+  }
+  return false;
+}
+
+Direction oppositeDirection(Direction side)
+{
+  using enum Direction;
+  switch (side) {
+  case Left:
+    return Right;
+  case Right:
+    return Left;
+  case Top:
+    return Bottom;
+  case Bottom:
+    return Top;
+  case NoDirection:
+    break;
+  }
+  return NoDirection;
+}
+
+} // namespace
+
+MonitorLayout::Neighbor MonitorLayout::phoneBridgeNeighbor(
+    const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along
+) const
+{
+  const int32_t globalAlong =
+      (side == Direction::Left || side == Direction::Right) ? from.originY + along : from.originX + along;
+  Neighbor remote;
+  for (const auto &phone : m_phones) {
+    int32_t phoneBegin = 0;
+    int32_t phoneEnd = 0;
+    if (!phoneTouchesRect(phone, from.gx(), from.gy(), from.gright(), from.gbottom(), side, phoneBegin, phoneEnd)) {
+      continue;
+    }
+    if (globalAlong < phoneBegin || globalAlong >= phoneEnd) {
+      continue;
+    }
+    const Direction farSide = oppositeDirection(side);
+    for (const auto &other : all) {
+      if (other.computer == from.computer) {
+        continue;
+      }
+      int32_t otherBegin = 0;
+      int32_t otherEnd = 0;
+      if (!phoneTouchesRect(
+              phone, other.gx(), other.gy(), other.gright(), other.gbottom(), farSide, otherBegin, otherEnd
+          )) {
+        continue;
+      }
+      const int32_t overlapBegin = std::max(phoneBegin, otherBegin);
+      const int32_t overlapEnd = std::min(phoneEnd, otherEnd);
+      if (overlapEnd - overlapBegin < kPhoneMinimumSpan || globalAlong < overlapBegin || globalAlong >= overlapEnd) {
+        continue;
+      }
+      if (remote.kind != NeighborKind::Remote || other.computer < remote.monitor->computer) {
+        remote = {NeighborKind::Remote, &other};
+      }
+    }
+  }
+  return remote;
+}
+
+std::optional<deskflow::MonitorCrossing> MonitorLayout::crossBridgeAt(
+    const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along, int32_t overshoot
+) const
+{
+  const Neighbor neighbor = phoneBridgeNeighbor(all, from, side, along);
+  if (neighbor.kind != NeighborKind::Remote || neighbor.monitor == nullptr) {
+    return std::nullopt;
+  }
+
+  const GlobalMonitor &target = *neighbor.monitor;
+  const int32_t globalAlong =
+      (side == Direction::Left || side == Direction::Right) ? from.originY + along : from.originX + along;
+  const int32_t inward = std::max<int32_t>(0, overshoot - 1);
+
+  deskflow::MonitorCrossing crossing;
+  crossing.computer = target.computer;
+  crossing.travel = side;
+  using enum Direction;
+  switch (side) {
+  case Left:
+    crossing.x = target.local.x + target.local.width - 1 - inward;
+    crossing.y = globalAlong - target.originY;
+    break;
+  case Right:
+    crossing.x = target.local.x + inward;
+    crossing.y = globalAlong - target.originY;
+    break;
+  case Top:
+    crossing.x = globalAlong - target.originX;
+    crossing.y = target.local.y + target.local.height - 1 - inward;
+    break;
+  case Bottom:
+    crossing.x = globalAlong - target.originX;
+    crossing.y = target.local.y + inward;
+    break;
+  case NoDirection:
+    return std::nullopt;
+  }
+
+  crossing.x = clampTo(crossing.x, target.local.x, target.local.width);
+  crossing.y = clampTo(crossing.y, target.local.y, target.local.height);
+  return crossing;
+}
+
 std::optional<deskflow::MonitorCrossing> MonitorLayout::crossAt(
     const std::vector<GlobalMonitor> &all, const GlobalMonitor &from, Direction side, int32_t along, int32_t overshoot
 ) const
@@ -465,10 +638,16 @@ std::vector<deskflow::EdgeSpan> MonitorLayout::switchEdges(const std::string &co
     for (const auto &side : sides) {
       int32_t cursor = side.begin;
       while (cursor < side.end) {
-        const Neighbor neighbor = neighborAcross(all, monitor, side.direction, cursor);
+        Neighbor neighbor = neighborAcross(all, monitor, side.direction, cursor);
+        if (neighbor.kind == NeighborKind::None && allowsPhoneBridge(computer)) {
+          neighbor = phoneBridgeNeighbor(all, monitor, side.direction, cursor);
+        }
         int32_t run = cursor + 1;
         while (run < side.end) {
-          const Neighbor next = neighborAcross(all, monitor, side.direction, run);
+          Neighbor next = neighborAcross(all, monitor, side.direction, run);
+          if (next.kind == NeighborKind::None && allowsPhoneBridge(computer)) {
+            next = phoneBridgeNeighbor(all, monitor, side.direction, run);
+          }
           const bool sameRemote = neighbor.kind == next.kind && neighbor.kind == NeighborKind::Remote &&
                                   neighbor.monitor != nullptr && next.monitor != nullptr &&
                                   neighbor.monitor->computer == next.monitor->computer;
@@ -489,6 +668,96 @@ std::vector<deskflow::EdgeSpan> MonitorLayout::switchEdges(const std::string &co
     }
   }
   return spans;
+}
+
+std::vector<deskflow::EdgeSpan> MonitorLayout::phoneBridgeEdges(const std::string &computer) const
+{
+  std::vector<deskflow::EdgeSpan> spans;
+  const auto all = globals();
+  for (const auto &monitor : all) {
+    if (monitor.computer != computer) {
+      continue;
+    }
+    const struct Side
+    {
+      Direction direction;
+      int32_t position;
+      int32_t begin;
+      int32_t end;
+    } sides[] = {
+        {Direction::Left, monitor.local.x, monitor.local.y, monitor.local.y + monitor.local.height},
+        {Direction::Right, monitor.local.x + monitor.local.width - 1, monitor.local.y,
+         monitor.local.y + monitor.local.height},
+        {Direction::Top, monitor.local.y, monitor.local.x, monitor.local.x + monitor.local.width},
+        {Direction::Bottom, monitor.local.y + monitor.local.height - 1, monitor.local.x,
+         monitor.local.x + monitor.local.width},
+    };
+    for (const auto &side : sides) {
+      int32_t cursor = side.begin;
+      while (cursor < side.end) {
+        const Neighbor computerNeighbor = neighborAcross(all, monitor, side.direction, cursor);
+        Neighbor neighbor = computerNeighbor;
+        if (neighbor.kind == NeighborKind::None) {
+          neighbor = phoneBridgeNeighbor(all, monitor, side.direction, cursor);
+        }
+        int32_t run = cursor + 1;
+        while (run < side.end) {
+          Neighbor next = neighborAcross(all, monitor, side.direction, run);
+          if (next.kind == NeighborKind::None) {
+            next = phoneBridgeNeighbor(all, monitor, side.direction, run);
+          }
+          const bool sameRemote = neighbor.kind == next.kind && neighbor.kind == NeighborKind::Remote &&
+                                  neighbor.monitor != nullptr && next.monitor != nullptr &&
+                                  neighbor.monitor->computer == next.monitor->computer;
+          const bool sameNone = neighbor.kind == NeighborKind::None && next.kind == NeighborKind::None;
+          if (!sameRemote && !sameNone) {
+            break;
+          }
+          ++run;
+        }
+        if (computerNeighbor.kind == NeighborKind::None && neighbor.kind == NeighborKind::Remote) {
+          spans.push_back(deskflow::EdgeSpan{side.direction, side.position, cursor, run - 1, false});
+        }
+        cursor = run;
+      }
+    }
+  }
+  return spans;
+}
+
+std::optional<deskflow::MonitorCrossing>
+MonitorLayout::phoneBridgeCrossing(const std::string &computer, int32_t x, int32_t y, int32_t zone) const
+{
+  if (zone < 1) {
+    zone = 1;
+  }
+  const auto all = globals();
+  for (const auto &monitor : all) {
+    if (monitor.computer != computer || !monitor.local.contains(x, y)) {
+      continue;
+    }
+    const auto &local = monitor.local;
+    if (x < local.x + zone) {
+      if (auto crossing = crossBridgeAt(all, monitor, Direction::Left, y, 1); crossing.has_value()) {
+        return crossing;
+      }
+    } else if (x >= local.x + local.width - zone) {
+      if (auto crossing = crossBridgeAt(all, monitor, Direction::Right, y, 1); crossing.has_value()) {
+        return crossing;
+      }
+    }
+    if (y < local.y + zone) {
+      if (auto crossing = crossBridgeAt(all, monitor, Direction::Top, x, 1); crossing.has_value()) {
+        return crossing;
+      }
+    } else if (y >= local.y + local.height - zone) {
+      if (auto crossing = crossBridgeAt(all, monitor, Direction::Bottom, x, 1); crossing.has_value()) {
+        return crossing;
+      }
+    }
+    return std::nullopt;
+  }
+  return std::nullopt;
 }
 
 void MonitorLayout::hitEdges(
@@ -715,7 +984,10 @@ std::optional<deskflow::MonitorCrossing> MonitorLayout::travelSeparated(
       overshoot = 1;
     }
 
-    const Neighbor neighbor = neighborAcross(all, *monitor, side, along);
+    Neighbor neighbor = neighborAcross(all, *monitor, side, along);
+    if (neighbor.kind == NeighborKind::None && allowsPhoneBridge(computer)) {
+      neighbor = phoneBridgeNeighbor(all, *monitor, side, along);
+    }
     if (neighbor.kind == NeighborKind::Same && neighbor.monitor != nullptr) {
       const int32_t globalAlong = (side == Left || side == Right) ? monitor->originY + along : monitor->originX + along;
       int32_t entryX = neighbor.monitor->local.x;
@@ -754,6 +1026,11 @@ std::optional<deskflow::MonitorCrossing> MonitorLayout::travelSeparated(
     if (neighbor.kind == NeighborKind::Remote) {
       if (auto crossing = crossAt(all, *monitor, side, along, overshoot); crossing.has_value()) {
         return crossing;
+      }
+      if (allowsPhoneBridge(computer)) {
+        if (auto crossing = crossBridgeAt(all, *monitor, side, along, overshoot); crossing.has_value()) {
+          return crossing;
+        }
       }
     }
 
@@ -897,7 +1174,10 @@ std::optional<deskflow::MonitorCrossing> MonitorLayout::travel(
       overshoot = 1;
     }
 
-    const Neighbor neighbor = neighborAcross(all, *monitor, side, along);
+    Neighbor neighbor = neighborAcross(all, *monitor, side, along);
+    if (neighbor.kind == NeighborKind::None && allowsPhoneBridge(computer)) {
+      neighbor = phoneBridgeNeighbor(all, *monitor, side, along);
+    }
     if (neighbor.kind == NeighborKind::Same && neighbor.monitor != nullptr) {
       // Step just inside the adjacent monitor of this computer and keep going.
       const auto &next = neighbor.monitor->local;
@@ -930,6 +1210,11 @@ std::optional<deskflow::MonitorCrossing> MonitorLayout::travel(
     if (neighbor.kind == NeighborKind::Remote) {
       if (auto crossing = crossAt(all, *monitor, side, along, overshoot); crossing.has_value()) {
         return crossing;
+      }
+      if (allowsPhoneBridge(computer)) {
+        if (auto crossing = crossBridgeAt(all, *monitor, side, along, overshoot); crossing.has_value()) {
+          return crossing;
+        }
       }
     }
 

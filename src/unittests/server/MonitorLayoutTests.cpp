@@ -1224,3 +1224,44 @@ void MonitorLayoutTests::portalNudgeOnOuterEdgeStaysNextToEdge()
   qInfo("portal release work inner: -> %.1f,%.1f", wx, wy);
   QCOMPARE(wx, 3628.0 - (3628 - 1709) / 2.0);
 }
+
+void MonitorLayoutTests::phoneBridgeLetsTheFarComputerReturn()
+{
+  MonitorLayout layout;
+  layout.setPrimary("work");
+  layout.setComputer("work", 0, 0, {monitor("work", 0, 0, 1920, 1080)});
+  layout.setComputer("sp7", 3000, 0, {monitor("sp7", 0, 0, 1920, 1080)});
+  layout.setPhones({{"phone", 1920, 0, 1080, 1080}});
+
+  QVERIFY(layout.switchEdges("work").empty());
+  QVERIFY(!hit(layout, "work", 1919, 100).has_value());
+  const auto pass = layout.phoneBridgeCrossing("work", 1919, 100, 1);
+  QVERIFY(pass.has_value());
+  QVERIFY(pass->computer == "sp7");
+
+  const auto backEdges = layout.switchEdges("sp7");
+  QVERIFY(!backEdges.empty());
+  int32_t clampX = 0;
+  int32_t clampY = 100;
+  const auto back = layout.travel("sp7", 0, 100, -4, 100, clampX, clampY);
+  QVERIFY(back.has_value());
+  QVERIFY(back->computer == "work");
+
+  layout.setComputer("sp7", 3000, 0, {monitor("sp7", 0, 0, 1920, 1080)}, false);
+  QVERIFY(layout.switchEdges("sp7").empty());
+  QVERIFY(!layout.phoneBridgeCrossing("work", 1919, 100, 1).has_value());
+
+  layout.clear();
+  layout.setPrimary("work");
+  layout.setComputer("work", 0, 0, {monitor("work", 0, 0, 1920, 1080)});
+  layout.setComputer("sp7", 0, 2160, {monitor("sp7", 0, 0, 1920, 1080)});
+  layout.setPhones({{"phone", 0, 1080, 1920, 1080}});
+  const auto down = layout.phoneBridgeCrossing("work", 100, 1079, 1);
+  QVERIFY(down.has_value());
+  QVERIFY(down->computer == "sp7");
+  clampX = 100;
+  clampY = 0;
+  const auto up = layout.travel("sp7", 100, 0, 100, -4, clampX, clampY);
+  QVERIFY(up.has_value());
+  QVERIFY(up->computer == "work");
+}

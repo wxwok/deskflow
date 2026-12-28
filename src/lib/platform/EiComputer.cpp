@@ -15,6 +15,7 @@
 #include "common/Settings.h"
 #include "deskflow/App.h"
 #include "deskflow/IComputer.h"
+#include "deskflow/KeyTypes.h"
 #include "deskflow/OptionTypes.h"
 #include "platform/EiBackendReconnect.h"
 #include "platform/EiClipboard.h"
@@ -28,6 +29,14 @@
 #include <bit>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#if defined(__linux__)
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
 #include <cstring>
 #include <unistd.h>
 #include <vector>
@@ -72,6 +81,7 @@ EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
           m_portalInputCapture->setSwitchEdges(m_switchEdges);
         }
       });
+      PhoneEdgeHub::instance().setShiftQuery([this] { return shiftHeld(); });
 #ifdef HAVE_LIBPORTAL_SHORTCUTS
       m_portalGlobalShortcuts = new PortalGlobalShortcuts(this, m_events);
 #endif
@@ -120,6 +130,7 @@ EiComputer::~EiComputer()
   delete m_portalGlobalShortcuts;
 #endif
   PhoneEdgeHub::instance().setChangedHandler({});
+  PhoneEdgeHub::instance().setShiftQuery({});
   delete m_portalInputCapture;
   delete m_portalRemoteDesktop;
 }
@@ -526,6 +537,64 @@ void EiComputer::resetLocalInputState()
   if (m_keyState != nullptr) {
     m_keyState->updateKeyState();
   }
+}
+
+namespace {
+
+#if defined(__linux__)
+bool bitIsSet(const unsigned long *bits, int bit)
+{
+  return (bits[bit / (8 * sizeof(unsigned long))] >> (bit % (8 * sizeof(unsigned long)))) & 1UL;
+}
+
+bool evdevShiftHeld()
+{
+  DIR *dir = opendir("/dev/input");
+  if (dir == nullptr) {
+    return false;
+  }
+  bool held = false;
+  while (const dirent *entry = readdir(dir)) {
+    if (std::strncmp(entry->d_name, "event", 5) != 0) {
+      continue;
+    }
+    const std::string path = std::string("/dev/input/") + entry->d_name;
+    const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) {
+      continue;
+    }
+    unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
+    unsigned long evbits[(EV_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
+    if (ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits) >= 0 && bitIsSet(evbits, EV_KEY) &&
+        ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) >= 0 &&
+        (bitIsSet(keys, KEY_LEFTSHIFT) || bitIsSet(keys, KEY_RIGHTSHIFT))) {
+      held = true;
+    }
+    close(fd);
+    if (held) {
+      break;
+    }
+  }
+  closedir(dir);
+  return held;
+}
+#endif
+
+} // namespace
+
+bool EiComputer::shiftHeld() const
+{
+  if (m_keyState != nullptr && (m_keyState->pollActiveModifiers() & KeyModifierShift) != 0) {
+    return true;
+  }
+#if defined(__linux__)
+  // Native Wayland has no X11 keymap. GNOME InputCapture also does not send
+  // EI_EVENT_KEYBOARD_MODIFIERS, and portal Activated carries no modifier mask.
+  // The seat user can usually read EVIOCGKEY, which still reports a held Shift.
+  return evdevShiftHeld();
+#else
+  return false;
+#endif
 }
 
 void EiComputer::armCaptureReleaseWatch()
@@ -1279,8 +1348,15 @@ void EiComputer::handleSystemEvent(const Event &)
         }
         break;
       case EI_EVENT_KEYBOARD_MODIFIERS:
-        LOG_VERBOSE("event: keyboard modifiers locked=0x%x", ei_event_keyboard_get_xkb_mods_locked(event));
-        m_keyState->updateLockedModifiers(ei_event_keyboard_get_xkb_mods_locked(event));
+        LOG_VERBOSE(
+            "event: keyboard modifiers depressed=0x%x latched=0x%x locked=0x%x",
+            ei_event_keyboard_get_xkb_mods_depressed(event), ei_event_keyboard_get_xkb_mods_latched(event),
+            ei_event_keyboard_get_xkb_mods_locked(event)
+        );
+        m_keyState->updateModifiers(
+            ei_event_keyboard_get_xkb_mods_depressed(event), ei_event_keyboard_get_xkb_mods_latched(event),
+            ei_event_keyboard_get_xkb_mods_locked(event)
+        );
         break;
 
       // events below are for a receiver context (barriers)

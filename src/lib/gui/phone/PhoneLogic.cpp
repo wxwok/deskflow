@@ -695,6 +695,143 @@ QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLay
   return edges;
 }
 
+namespace {
+
+ScreenEdge oppositeEdge(ScreenEdge side)
+{
+  switch (side) {
+  case ScreenEdge::Left:
+    return ScreenEdge::Right;
+  case ScreenEdge::Right:
+    return ScreenEdge::Left;
+  case ScreenEdge::Top:
+    return ScreenEdge::Bottom;
+  case ScreenEdge::Bottom:
+    return ScreenEdge::Top;
+  }
+  return ScreenEdge::Left;
+}
+
+bool computerTouchesPhone(
+    const LayoutScreen &screen, const QRect &phoneRect, ScreenEdge phoneSide, int &begin, int &end
+)
+{
+  const QRect rect = layoutRect(screen);
+  return spansTouch(rect, phoneRect, phoneSide, begin, end) && end - begin >= kMinimumFreeSpan;
+}
+
+} // namespace
+
+QList<PhoneBridge> phoneBridges(const QList<LayoutScreen> &screens, const QList<PhoneLayoutItem> &phones)
+{
+  QList<PhoneBridge> bridges;
+  const ScreenEdge sides[] = {ScreenEdge::Left, ScreenEdge::Right, ScreenEdge::Top, ScreenEdge::Bottom};
+  for (const auto &phone : phones) {
+    if (!phone.placed || !phone.online || phone.width < 1 || phone.height < 1) {
+      continue;
+    }
+    const QRect phoneRect(phone.originX, phone.originY, phone.width, phone.height);
+    for (const auto sideOnA : sides) {
+      int beginA = 0;
+      int endA = 0;
+      const LayoutScreen *server = nullptr;
+      for (const auto &screen : screens) {
+        if (!screen.server || screen.local.width() < 1 || screen.local.height() < 1) {
+          continue;
+        }
+        if (computerTouchesPhone(screen, phoneRect, sideOnA, beginA, endA)) {
+          server = &screen;
+          break;
+        }
+      }
+      if (server == nullptr) {
+        continue;
+      }
+      const ScreenEdge sideOnB = oppositeEdge(sideOnA);
+      int beginB = 0;
+      int endB = 0;
+      const LayoutScreen *remote = nullptr;
+      for (const auto &screen : screens) {
+        if (screen.server || !screen.online || screen.disabled || screen.local.width() < 1 ||
+            screen.local.height() < 1) {
+          continue;
+        }
+        if (computerTouchesPhone(screen, phoneRect, sideOnB, beginB, endB)) {
+          remote = &screen;
+          break;
+        }
+      }
+      if (remote == nullptr) {
+        continue;
+      }
+      const int overlapBegin = std::max(beginA, beginB);
+      const int overlapEnd = std::min(endA, endB);
+      if (overlapEnd - overlapBegin < kMinimumFreeSpan) {
+        continue;
+      }
+      PhoneBridge bridge;
+      bridge.phoneId = phone.id;
+      bridge.computerA = server->computer;
+      bridge.computerB = remote->computer;
+      bridge.sideOnA = sideOnA;
+      bridge.sideOnB = sideOnB;
+      bridge.overlapBegin = overlapBegin;
+      bridge.overlapEnd = overlapEnd;
+      bridges.append(bridge);
+    }
+  }
+  return bridges;
+}
+
+std::optional<PhoneBridge> phoneBridgeFor(const QList<PhoneBridge> &bridges, const QString &phoneId)
+{
+  for (const auto &bridge : bridges) {
+    if (bridge.phoneId == phoneId) {
+      return bridge;
+    }
+  }
+  return std::nullopt;
+}
+
+PhoneEdgeDecision decidePhoneEdgeHit(const PhoneEdgeHit &hit)
+{
+  PhoneEdgeDecision decision;
+  if (hit.pinned && hit.phoneVisible && !hit.hasBridge) {
+    decision.intent = PhoneEdgeIntent::Ignore;
+    decision.keepPhoneVisible = true;
+    return decision;
+  }
+  if (hit.hasBridge && hit.shiftHeld) {
+    decision.intent = PhoneEdgeIntent::PassThrough;
+    decision.concealPhone = hit.phoneVisible && !hit.pinned;
+    decision.keepPhoneVisible = hit.pinned && hit.phoneVisible;
+    return decision;
+  }
+  if (hit.hasBridge && hit.phoneVisible && !hit.graceActive) {
+    decision.intent = PhoneEdgeIntent::PassThrough;
+    decision.concealPhone = !hit.pinned;
+    decision.keepPhoneVisible = hit.pinned;
+    return decision;
+  }
+  if (hit.hasBridge && hit.phoneVisible && hit.graceActive) {
+    decision.intent = PhoneEdgeIntent::Ignore;
+    decision.keepPhoneVisible = true;
+    return decision;
+  }
+  decision.intent = PhoneEdgeIntent::Popup;
+  return decision;
+}
+
+int phonePassThroughGraceMs()
+{
+  return 400;
+}
+
+bool phonePassThroughGraceActive(qint64 nowMs, qint64 shownAtMs, int graceMs)
+{
+  return shownAtMs > 0 && nowMs >= shownAtMs && nowMs - shownAtMs < std::max(0, graceMs);
+}
+
 QString hotEdgeSignature(const QList<HotEdge> &edges)
 {
   QStringList parts;
@@ -1491,6 +1628,14 @@ bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible)
 bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode)
 {
   return phoneMapped && phoneHideModeKeepsVisible(hideMode);
+}
+
+bool phoneHotEdgeStaysArmed(bool phoneMapped, const QString &hideMode, bool hasBridge)
+{
+  if (!phonePinnedSessionIgnoresHotEdge(phoneMapped, hideMode)) {
+    return true;
+  }
+  return hasBridge;
 }
 
 bool phoneHideModeLeftPin(const QString &oldMode, const QString &newMode)

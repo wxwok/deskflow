@@ -37,6 +37,7 @@ private Q_SLOTS:
   void returnOnOuterEdgeStaysNextToEdge();
   void returnOnInnerEdgeKeepsHalfMonitorInset();
   void portalNudgeOnOuterEdgeStaysNextToEdge();
+  void phoneBridgeLetsTheFarComputerReturn();
 
 private:
   inline static const QString m_settingsPath = QStringLiteral("tmp/monitor-layout");

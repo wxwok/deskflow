@@ -31,6 +31,20 @@ void CoreIpcClient::sendPhoneEdges(const QString &payload)
   sendMessage(QStringLiteral("phoneEdges=%1").arg(payload));
 }
 
+void CoreIpcClient::sendPhoneLayout(const QString &payload)
+{
+  if (payload.isEmpty()) {
+    sendMessage(QStringLiteral("phoneLayout"));
+    return;
+  }
+  sendMessage(QStringLiteral("phoneLayout=%1").arg(payload));
+}
+
+void CoreIpcClient::sendPhoneSwitch(const QString &payload)
+{
+  sendMessage(QStringLiteral("phoneSwitch=%1").arg(payload));
+}
+
 void CoreIpcClient::processCommand(const QString &command, const QStringList &parts)
 {
   const auto args = parts.size() >= 2 ? parts.at(1) : QString();

@@ -21,6 +21,8 @@ public:
 
   void sendStop();
   void sendPhoneEdges(const QString &payload);
+  void sendPhoneLayout(const QString &payload);
+  void sendPhoneSwitch(const QString &payload);
 
 Q_SIGNALS:
   void commandReceived(const QString &command, const QString &args);
