@@ -18,7 +18,9 @@
 #include <QEnterEvent>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QImage>
 #include <QLabel>
+#include <QPalette>
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -132,6 +134,9 @@ private Q_SLOTS:
   void compactBezelFitsContentAndStaysFlushToThePhone();
   void helperProtocolCarriesThemeAndPhoneAnchor();
   void batteryLabelIsConciseAndFocusHideWaitsForGrace();
+  void compactBezelUsesTheMonitorAreaAndDoesNotCoverThePhone();
+  void darkThemeReplacesALightPaletteAndBatteryIconPaints();
+  void xwaylandDisplayEnablesScrcpyMapAndUnmap();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -1229,6 +1234,74 @@ void PhoneLogicTests::batteryLabelIsConciseAndFocusHideWaitsForGrace()
   QVERIFY(phoneBezelKeepsFocus(false, true, false));
   QVERIFY(phoneBezelKeepsFocus(false, false, true));
   QVERIFY(!phoneBezelKeepsFocus(false, false, false));
+}
+
+void PhoneLogicTests::compactBezelUsesTheMonitorAreaAndDoesNotCoverThePhone()
+{
+  DockGeometry dock;
+  dock.side = ScreenEdge::Top;
+  dock.video = QRect(6666, 384, 1638, 3456);
+  dock.bezel = QRect(6666, 384, 246, 1610);
+  const QRect monitor(2160, 384, 6144, 3456);
+  const auto fitted = fitBezelToContent(dock, QSize(246, 1610), monitor);
+  QCOMPARE(fitted.bezel, QRect(6420, 384, 246, 1610));
+  QCOMPARE(fitted.bezel.x() + fitted.bezel.width(), fitted.video.x());
+  QVERIFY(!fitted.bezel.intersects(fitted.video));
+
+  const auto squeezed = fitBezelToContent(dock, QSize(246, 1610), dock.video);
+  QVERIFY(squeezed.bezel.x() != 6420 || squeezed.video.x() != 6666);
+}
+
+void PhoneLogicTests::darkThemeReplacesALightPaletteAndBatteryIconPaints()
+{
+  QVERIFY(phoneDesktopPrefersDark(Qt::ColorScheme::Unknown, 1, QString(), QString()));
+  QVERIFY(phoneDesktopPrefersDark(Qt::ColorScheme::Light, 0, QStringLiteral("prefer-dark"), QString()));
+  QVERIFY(phoneDesktopPrefersDark(Qt::ColorScheme::Light, 0, QString(), QStringLiteral("Yaru-dark")));
+  QVERIFY(!phoneDesktopPrefersDark(Qt::ColorScheme::Light, 0, QStringLiteral("default"), QStringLiteral("Yaru")));
+
+  QPalette light;
+  light.setColor(QPalette::Window, QColor(QStringLiteral("#ffffff")));
+  light.setColor(QPalette::WindowText, QColor(QStringLiteral("#000000")));
+  QVERIFY(phonePaletteLooksLight(light));
+  const QPalette dark = phoneBezelPalette(true, light);
+  QCOMPARE(dark.color(QPalette::Window), QColor(QStringLiteral("#242424")));
+  QCOMPARE(dark.color(QPalette::Button), QColor(QStringLiteral("#333333")));
+  QCOMPARE(dark.color(QPalette::WindowText), QColor(QStringLiteral("#f2f2f2")));
+  QCOMPARE(phoneBezelPalette(false, light).color(QPalette::Window), QColor(QStringLiteral("#ffffff")));
+
+  PhoneBezel bezel(QStringLiteral("ABC123"));
+  bezel.applyTheme(dark);
+  bezel.setBattery(84, true);
+  QCOMPARE(bezel.findChild<QLabel *>(QStringLiteral("phone-battery"))->text(), QStringLiteral("84%"));
+  bezel.resize(bezel.compactSize());
+  const QImage image = bezel.grab().toImage();
+  QVERIFY(!image.isNull());
+  QVERIFY(image.width() > 0);
+  QVERIFY(parseBatteryCharging(QStringLiteral("status: 2\nlevel: 84\n")));
+  QVERIFY(!parseBatteryCharging(QStringLiteral("status: 3\nlevel: 84\n")));
+}
+
+void PhoneLogicTests::xwaylandDisplayEnablesScrcpyMapAndUnmap()
+{
+  const auto hidden = windowControlForPlatform(
+      QStringLiteral("wayland"), QStringLiteral("wayland"), QStringLiteral("wayland-0"), true, true, false
+  );
+  QVERIFY(!hidden.findWindow);
+  QVERIFY(!hidden.hideWindow);
+  QVERIFY(!hidden.activateWindow);
+  QCOMPARE(hidden.limit, WindowLimit::Wayland);
+
+  const auto xwayland = windowControlForPlatform(
+      QStringLiteral("wayland"), QStringLiteral("wayland"), QStringLiteral("wayland-0"), true, true, true
+  );
+  QVERIFY(xwayland.findWindow);
+  QVERIFY(xwayland.hideWindow);
+  QVERIFY(xwayland.activateWindow);
+  QVERIFY(!xwayland.warpPointer);
+  QCOMPARE(xwayland.limit, WindowLimit::Wayland);
+
+  QVERIFY(!phoneBezelKeepsFocus(false, false, false));
+  QVERIFY(phoneBezelKeepsFocus(false, false, true));
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

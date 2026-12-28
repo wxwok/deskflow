@@ -151,6 +151,7 @@ QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command)
   object.insert(QStringLiteral("pinned"), command.pinned);
   object.insert(QStringLiteral("muted"), command.muted);
   object.insert(QStringLiteral("battery"), command.battery);
+  object.insert(QStringLiteral("batteryCharging"), command.batteryCharging);
   object.insert(QStringLiteral("apps"), appsToJson(command.apps));
   return compactLine(object);
 }
@@ -187,6 +188,7 @@ std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &lin
   command.pinned = object->value(QStringLiteral("pinned")).toBool();
   command.muted = object->value(QStringLiteral("muted")).toBool();
   command.battery = object->value(QStringLiteral("battery")).toInt(-1);
+  command.batteryCharging = object->value(QStringLiteral("batteryCharging")).toBool();
   command.apps = appsFromJson(object->value(QStringLiteral("apps")).toArray());
   return command;
 }

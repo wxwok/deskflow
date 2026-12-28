@@ -11,8 +11,10 @@
 #include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QEvent>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QMimeData>
+#include <QPainter>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QVBoxLayout>
@@ -20,6 +22,57 @@
 #include <algorithm>
 
 namespace deskflow::phone {
+
+class PhoneBatteryIcon : public QWidget
+{
+public:
+  explicit PhoneBatteryIcon(QWidget *parent = nullptr) : QWidget(parent)
+  {
+    setFixedSize(28, 16);
+  }
+
+  void setLevel(int percent, bool charging)
+  {
+    m_percent = percent;
+    m_charging = charging;
+    update();
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override
+  {
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QColor ink = palette().color(QPalette::WindowText);
+    if (m_percent >= 0 && m_percent <= 20) {
+      ink = m_percent <= 10 ? QColor(QStringLiteral("#e01b24")) : QColor(QStringLiteral("#e5a50a"));
+    }
+    painter.setPen(QPen(ink, 1.4));
+    painter.setBrush(Qt::NoBrush);
+    const QRectF body(1.0, 2.0, 22.0, 12.0);
+    painter.drawRoundedRect(body, 2.0, 2.0);
+    painter.setBrush(ink);
+    painter.drawRoundedRect(QRectF(23.5, 5.5, 3.0, 5.0), 1.0, 1.0);
+    if (m_percent > 0) {
+      const qreal fill = 18.0 * std::clamp(m_percent, 0, 100) / 100.0;
+      painter.drawRoundedRect(QRectF(3.0, 4.0, fill, 8.0), 1.0, 1.0);
+    }
+    if (m_charging) {
+      QPolygonF bolt;
+      bolt << QPointF(12.0, 3.0) << QPointF(8.5, 8.5) << QPointF(11.5, 8.5) << QPointF(10.0, 13.0) << QPointF(15.5, 7.0)
+           << QPointF(12.2, 7.0);
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(palette().color(QPalette::Window));
+      painter.drawPolygon(bolt);
+      painter.setBrush(ink);
+      painter.drawPolygon(bolt);
+    }
+  }
+
+private:
+  int m_percent = -1;
+  bool m_charging = false;
+};
 
 PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
     : QWidget(parent),
@@ -42,9 +95,15 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(6, 6, 6, 6);
   layout->setSpacing(3);
+  auto *batteryRow = new QHBoxLayout();
+  batteryRow->setContentsMargins(0, 0, 0, 0);
+  batteryRow->setSpacing(4);
+  m_batteryIcon = new PhoneBatteryIcon(this);
   m_battery = new QLabel(phoneBatteryLabel(-1), this);
   m_battery->setObjectName(QStringLiteral("phone-battery"));
-  layout->addWidget(m_battery);
+  batteryRow->addWidget(m_batteryIcon, 0, Qt::AlignVCenter);
+  batteryRow->addWidget(m_battery, 1, Qt::AlignVCenter);
+  layout->addLayout(batteryRow);
   m_pin = new QPushButton(tr("Pin"), this);
   m_pin->setObjectName(QStringLiteral("phone-pin"));
   m_pin->setCheckable(true);
@@ -112,6 +171,8 @@ void PhoneBezel::applyChrome()
       "QLabel { color: palette(window-text); background: transparent; font-size: 25px; }"
       "QPushButton { color: palette(button-text); background: palette(button);"
       " border: 1px solid palette(mid); padding: 2px 8px; font-size: 25px; }"
+      "QPushButton:hover { background: palette(midlight); }"
+      "QPushButton:pressed { background: palette(dark); }"
   ));
   const int buttonHeight = fontMetrics().height() + 8;
   for (auto *button : findChildren<QPushButton *>()) {
@@ -127,6 +188,9 @@ void PhoneBezel::applyTheme(const QPalette &palette)
     child->setPalette(palette);
   }
   applyChrome();
+  if (m_batteryIcon != nullptr) {
+    m_batteryIcon->update();
+  }
 }
 
 QSize PhoneBezel::compactSize() const
@@ -152,10 +216,14 @@ void PhoneBezel::setPinned(bool pinned)
   m_pin->blockSignals(false);
 }
 
-void PhoneBezel::setBattery(int percent)
+void PhoneBezel::setBattery(int percent, bool charging)
 {
   m_battery->setText(phoneBatteryLabel(percent));
   m_battery->setToolTip(percent < 0 ? tr("Battery unknown") : tr("Battery %1%").arg(percent));
+  if (m_batteryIcon != nullptr) {
+    m_batteryIcon->setPalette(palette());
+    m_batteryIcon->setLevel(percent, charging);
+  }
 }
 
 void PhoneBezel::setDisplayName(const QString &name)

@@ -26,6 +26,8 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDBusInterface>
+#include <QDBusReply>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -158,16 +160,68 @@ QString resolvedProgram(const QString &configured, const QString &name, const QS
 
 } // namespace
 
+QString readGsettings(const QString &key)
+{
+  QProcess process;
+  process.start(
+      QStringLiteral("gsettings"), {QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), key}
+  );
+  if (!process.waitForFinished(400)) {
+    process.kill();
+    return {};
+  }
+  return QString::fromUtf8(process.readAllStandardOutput()).trimmed().remove(QLatin1Char('\''));
+}
+
+uint readPortalColorScheme()
+{
+  QDBusInterface settings(
+      QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
+      QStringLiteral("org.freedesktop.portal.Settings")
+  );
+  if (!settings.isValid()) {
+    return 0;
+  }
+  const QDBusReply<QDBusVariant> reply = settings.call(
+      QStringLiteral("Read"), QStringLiteral("org.freedesktop.appearance"), QStringLiteral("color-scheme")
+  );
+  if (!reply.isValid()) {
+    return 0;
+  }
+  const QVariant value = reply.value().variant();
+  if (value.canConvert<QDBusVariant>()) {
+    return value.value<QDBusVariant>().variant().toUInt();
+  }
+  return value.toUInt();
+}
+
+bool desktopPrefersDark()
+{
+  static qint64 cachedAt = 0;
+  static bool cached = false;
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  if (cachedAt != 0 && now - cachedAt < 5000) {
+    return cached;
+  }
+  cached = phoneDesktopPrefersDark(
+      QGuiApplication::styleHints()->colorScheme(), readPortalColorScheme(),
+      readGsettings(QStringLiteral("color-scheme")), readGsettings(QStringLiteral("gtk-theme"))
+  );
+  cachedAt = now;
+  return cached;
+}
+
 PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObject(parent), m_config(config)
 {
   m_control = windowControlForPlatform(
       QGuiApplication::platformName(), qEnvironmentVariable("XDG_SESSION_TYPE"),
       qEnvironmentVariable("WAYLAND_DISPLAY"), !QStandardPaths::findExecutable(QStringLiteral("xdotool")).isEmpty(),
 #if defined(Q_OS_UNIX)
-      true
+      true,
 #else
-      false
+      false,
 #endif
+      !qEnvironmentVariable("DISPLAY").trimmed().isEmpty()
   );
   m_pollTimer = new QTimer(this);
   m_pollTimer->setInterval(2000);
@@ -260,14 +314,15 @@ BezelHelperCommand PhoneController::bezelHelperCommand(const QString &id, const 
   command.video = mapDockRectToWindowSystem(runtime.dock.video);
   command.side = static_cast<int>(runtime.side);
   command.phoneTitle = scrcpyWindowMatch(id);
-  const auto scheme = QGuiApplication::styleHints()->colorScheme();
-  command.colorScheme = scheme == Qt::ColorScheme::Dark ? QStringLiteral("dark") : QStringLiteral("light");
-  const QPalette palette = QApplication::palette();
+  const bool dark = desktopPrefersDark();
+  command.colorScheme = dark ? QStringLiteral("dark") : QStringLiteral("light");
+  const QPalette palette = phoneBezelPalette(dark, QApplication::palette());
   command.windowColor = palette.color(QPalette::Window).name();
   command.windowTextColor = palette.color(QPalette::WindowText).name();
   command.buttonColor = palette.color(QPalette::Button).name();
   command.buttonTextColor = palette.color(QPalette::ButtonText).name();
   command.midColor = palette.color(QPalette::Mid).name();
+  command.batteryCharging = runtime.batteryCharging;
   command.pinned = runtime.state.pinned;
   command.muted = false;
   command.battery = runtime.battery;
@@ -391,6 +446,17 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
       store.save(*record);
     }
     runtimeFor(event.phoneId).state.pinned = event.flag;
+    if (m_bezelHelperReady) {
+      sendBezelHelper(bezelHelperCommand(event.phoneId, QStringLiteral("update")));
+    }
+    return;
+  }
+  if (event.action == QLatin1String("blur")) {
+    auto &runtime = runtimeFor(event.phoneId);
+    if (!runtime.state.pinned && runtime.state.phase == SessionPhase::Visible) {
+      conceal(event.phoneId);
+      runtime.state.phase = SessionPhase::Visible;
+    }
     return;
   }
   if (event.action == QLatin1String("key")) {
@@ -1038,8 +1104,9 @@ void PhoneController::refreshPhoneGeometry()
         [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
           const auto battery = parseBatteryPercent(batteryText);
           runtimeFor(job.id).battery = battery;
+          runtimeFor(job.id).batteryCharging = parseBatteryCharging(batteryText);
           if (auto *bezel = runtimeFor(job.id).bezel) {
-            bezel->setBattery(battery);
+            bezel->setBattery(battery, runtimeFor(job.id).batteryCharging);
           }
           if (m_bezelHelperReady) {
             sendBezelHelper(bezelHelperCommand(job.id, QStringLiteral("update")));
@@ -1392,9 +1459,10 @@ void PhoneController::moveForeignWindow(
         }
         runToolAsync(
             QStringLiteral("xdotool"),
-            {QStringLiteral("windowmap"), id, QStringLiteral("windowmove"), id, QString::number(geometry.x()),
-             QString::number(geometry.y()), QStringLiteral("windowsize"), id, QString::number(geometry.width()),
-             QString::number(geometry.height()), QStringLiteral("windowactivate"), id},
+            {QStringLiteral("windowunmap"), id, QStringLiteral("windowmap"), id, QStringLiteral("windowmove"), id,
+             QString::number(geometry.x()), QString::number(geometry.y()), QStringLiteral("windowsize"), id,
+             QString::number(geometry.width()), QString::number(geometry.height()), QStringLiteral("windowraise"), id,
+             QStringLiteral("windowactivate"), id},
             2000,
             [done](int code, const QString &) {
               if (done) {
@@ -1430,7 +1498,15 @@ void PhoneController::injectKeys(const QString &title, const QString &combo, con
 void PhoneController::positionForeign(const QString &id)
 {
   const auto &runtime = runtimeFor(id);
-  moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, true);
+  moveForeignWindow(scrcpyWindowMatch(id), mapDockRectToWindowSystem(runtime.dock.video), true);
+  if (runtime.state.pinned && m_control.findWindow) {
+    runToolAsync(
+        QStringLiteral("xdotool"),
+        {QStringLiteral("search"), QStringLiteral("--name"), scrcpyWindowMatch(id), QStringLiteral("windowstate"),
+         QStringLiteral("--add"), QStringLiteral("ABOVE")},
+        1500, [](int, const QString &) {}
+    );
+  }
   if (m_control.warpPointer) {
     runToolAsync(
         QStringLiteral("xdotool"),
@@ -1467,6 +1543,9 @@ void PhoneController::present(const QString &id)
         store.save(*record);
       }
       runtimeFor(phoneId).state.pinned = pinned;
+      if (m_bezelHelperReady) {
+        sendBezelHelper(bezelHelperCommand(phoneId, QStringLiteral("update")));
+      }
     });
     connect(runtime.bezel, &PhoneBezel::keyRequested, this, [this](const QString &phoneId, PhoneKey key) {
       sendKey(phoneId, key);
@@ -1542,11 +1621,11 @@ void PhoneController::present(const QString &id)
   runtime.bezel->setDisplayName(record.has_value() ? phoneDisplayName(*record) : id);
   runtime.bezel->setPinned(runtime.state.pinned);
   runtime.bezel->setMuted(record.has_value() && record->audioMuted);
-  runtime.bezel->setBattery(runtime.battery);
+  runtime.bezel->setBattery(runtime.battery, runtime.batteryCharging);
   if (record.has_value()) {
     runtime.bezel->setApps(record->apps);
   }
-  runtime.bezel->applyTheme(QApplication::palette());
+  runtime.bezel->applyTheme(phoneBezelPalette(desktopPrefersDark(), QApplication::palette()));
   runtime.dock = fitBezelToContent(runtime.dock, runtime.bezel->compactSize(), workAreaForMonitor(runtime.monitor));
   runtime.bezelShownAt = QDateTime::currentMSecsSinceEpoch();
   const bool helperShown = ensureBezelHelper();
@@ -1681,7 +1760,7 @@ void PhoneController::watchBezelFocus()
     const bool grace = now - runtime.bezelShownAt < 500;
     const bool bezelActive = runtime.bezel->isVisible() && static_cast<quintptr>(runtime.bezel->winId()) == active;
     const bool phoneActive = active != 0 && desktopWindowTitleContains(active, scrcpyWindowMatch(id));
-    if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
+    if (runtime.state.pinned || phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
       if (!runtime.bezel->isVisible() && phoneActive) {
         runtime.bezelShownAt = now;
         runtime.bezel->setGeometry(runtime.dock.bezel);
@@ -1691,6 +1770,9 @@ void PhoneController::watchBezelFocus()
       continue;
     }
     runtime.bezel->hide();
+    if (m_control.hideWindow) {
+      moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
+    }
   }
 }
 

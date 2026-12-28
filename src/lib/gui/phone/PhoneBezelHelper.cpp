@@ -71,6 +71,7 @@ void applyHelperTheme(PhoneBezel *bezel, const BezelHelperCommand &command)
   apply(QPalette::Button, command.buttonColor);
   apply(QPalette::ButtonText, command.buttonTextColor);
   apply(QPalette::Mid, command.midColor);
+  palette = phoneBezelPalette(command.colorScheme == QLatin1String("dark"), palette);
   QApplication::setPalette(palette);
   bezel->applyTheme(palette);
 }
@@ -86,7 +87,13 @@ QRect compactHelperGeometry(PhoneBezel *bezel, const BezelHelperCommand &command
   dock.side = static_cast<ScreenEdge>(command.side);
   dock.video = video;
   dock.bezel = mappedBezel;
-  const QRect fitted = fitBezelToContent(dock, bezel->compactSize(), video).bezel;
+  QRect available = video;
+  const int screenIndex = xcbScreenIndexForNativeRect(command.video, screens);
+  if (screenIndex >= 0) {
+    const auto &screen = screens.at(screenIndex);
+    available = QRect(screen.topLeft, screen.logicalSize);
+  }
+  const QRect fitted = fitBezelToContent(dock, bezel->compactSize(), available).bezel;
   return fitted.isValid() ? fitted : mappedBezel;
 }
 
@@ -193,7 +200,8 @@ private:
     bezel->setDisplayName(command->title);
     bezel->setPinned(command->pinned);
     bezel->setMuted(command->muted);
-    bezel->setBattery(command->battery);
+    bezel->setBattery(command->battery, command->batteryCharging);
+    bezel->setWindowFlag(Qt::WindowStaysOnTopHint, command->pinned);
     bezel->setApps(command->apps);
     m_titles.insert(command->phoneId, command->phoneTitle);
     m_commands.insert(command->phoneId, *command);
@@ -220,7 +228,8 @@ private:
       const bool bezelActive = bezel->isVisible() && static_cast<quintptr>(bezel->winId()) == active;
       const QString needle = m_titles.value(it.key(), scrcpyWindowMatch(it.key()));
       const bool phoneActive = active != 0 && desktopWindowTitleContains(active, needle);
-      if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
+      const bool pinned = m_commands.value(it.key()).pinned;
+      if (pinned || phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
         if (!bezel->isVisible() && phoneActive) {
           m_shownAt.insert(it.key(), now);
           const auto command = m_commands.value(it.key());
@@ -230,6 +239,11 @@ private:
         continue;
       }
       bezel->hide();
+      BezelHelperEvent blur;
+      blur.event = QStringLiteral("action");
+      blur.phoneId = it.key();
+      blur.action = QStringLiteral("blur");
+      writeEvent(blur);
     }
   }
 

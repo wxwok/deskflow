@@ -77,6 +77,7 @@ private:
     bool controlsOpened = false;
     bool chromeSeen = false;
     int battery = -1;
+    bool batteryCharging = false;
     qint64 bezelShownAt = 0;
   };
 

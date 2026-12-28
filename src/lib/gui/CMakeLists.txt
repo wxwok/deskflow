@@ -152,3 +152,7 @@ target_link_libraries(${target}
     net
     Qt6::Widgets
 )
+
+if(UNIX AND NOT APPLE)
+  target_link_libraries(${target} PUBLIC Qt6::DBus)
+endif()

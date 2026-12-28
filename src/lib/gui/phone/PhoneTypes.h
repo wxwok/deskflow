@@ -8,11 +8,13 @@
 
 #include <QHash>
 #include <QList>
+#include <QPalette>
 #include <QPoint>
 #include <QRect>
 #include <QSize>
 #include <QString>
 #include <QStringList>
+#include <Qt>
 
 #include <optional>
 
@@ -525,8 +527,16 @@ bool sessionIsWayland(const QString &platformName, const QString &sessionType, c
 WindowControl windowControlFor(const QString &sessionType, bool xdotoolFound, bool unixLike);
 WindowControl windowControlForPlatform(
     const QString &platformName, const QString &sessionType, const QString &waylandDisplay, bool xdotoolFound,
-    bool unixLike
+    bool unixLike, bool hasX11Display = false
 );
+//! True when the desktop is in dark mode. Qt's own scheme is trusted only when it already says Dark.
+bool phoneDesktopPrefersDark(
+    Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
+);
+//! A light supplied palette is replaced when dark mode is active.
+QPalette phoneBezelPalette(bool dark, const QPalette &supplied);
+bool phonePaletteLooksLight(const QPalette &palette);
+bool parseBatteryCharging(const QString &dumpsys);
 bool shouldRestartOwnedScrcpy(const QString &runningSerial, const QString &nextSerial, bool spawnedByUs);
 bool shouldRestartForDisplay(int runningDisplayId, int nextDisplayId, bool spawnedByUs);
 bool ownedProcessBlocksSpawn(bool processAlive, bool stopping);

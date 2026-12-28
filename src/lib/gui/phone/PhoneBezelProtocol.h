@@ -33,6 +33,7 @@ struct BezelHelperCommand
   bool pinned = false;
   bool muted = false;
   int battery = -1;
+  bool batteryCharging = false;
   QList<PhoneApp> apps;
 };
 

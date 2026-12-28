@@ -6,8 +6,10 @@
 
 #include "gui/phone/PhoneTypes.h"
 
+#include <QColor>
 #include <QFile>
 #include <QHostAddress>
+#include <QPalette>
 #include <QRegularExpression>
 #include <QStringList>
 
@@ -440,6 +442,17 @@ SizeUpdate applySizeInPlace(int originX, int originY, int width, int height, con
   update.width = next.width();
   update.height = next.height();
   return update;
+}
+
+bool parseBatteryCharging(const QString &dumpsys)
+{
+  static const QRegularExpression pattern(QStringLiteral("(?m)^\\s*status:\\s*(\\d+)\\s*$"));
+  const auto match = pattern.match(dumpsys);
+  if (!match.hasMatch()) {
+    return false;
+  }
+  const int status = match.captured(1).toInt();
+  return status == 2 || status == 5;
 }
 
 int parseBatteryPercent(const QString &dumpsys)
@@ -1283,6 +1296,47 @@ bool phoneBezelKeepsFocus(bool graceActive, bool bezelActive, bool phoneActive)
   return graceActive || bezelActive || phoneActive;
 }
 
+bool phoneDesktopPrefersDark(
+    Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
+)
+{
+  if (qtScheme == Qt::ColorScheme::Dark || portalColorScheme == 1) {
+    return true;
+  }
+  if (gnomeColorScheme.trimmed().compare(QLatin1String("prefer-dark"), Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+  return gtkTheme.contains(QLatin1String("dark"), Qt::CaseInsensitive);
+}
+
+bool phonePaletteLooksLight(const QPalette &palette)
+{
+  return palette.color(QPalette::Window).lightness() > 128;
+}
+
+QPalette phoneBezelPalette(bool dark, const QPalette &supplied)
+{
+  if (!dark || !phonePaletteLooksLight(supplied)) {
+    return supplied;
+  }
+  QPalette palette = supplied;
+  const QColor window(QStringLiteral("#242424"));
+  const QColor button(QStringLiteral("#333333"));
+  const QColor text(QStringLiteral("#f2f2f2"));
+  const QColor border(QStringLiteral("#4a4a4a"));
+  const QColor highlight(QStringLiteral("#e95420"));
+  palette.setColor(QPalette::Window, window);
+  palette.setColor(QPalette::WindowText, text);
+  palette.setColor(QPalette::Base, window);
+  palette.setColor(QPalette::Text, text);
+  palette.setColor(QPalette::Button, button);
+  palette.setColor(QPalette::ButtonText, text);
+  palette.setColor(QPalette::Mid, border);
+  palette.setColor(QPalette::Highlight, highlight);
+  palette.setColor(QPalette::HighlightedText, text);
+  return palette;
+}
+
 QRect mapXwaylandNativeRectToQtLogical(const QRect &nativeRect, const QList<XcbScreenScale> &screens)
 {
   const int index = xcbScreenIndexForNativeRect(nativeRect, screens);
@@ -1440,7 +1494,7 @@ WindowControl windowControlFor(const QString &sessionType, bool xdotoolFound, bo
 
 WindowControl windowControlForPlatform(
     const QString &platformName, const QString &sessionType, const QString &waylandDisplay, bool xdotoolFound,
-    bool unixLike
+    bool unixLike, bool hasX11Display
 )
 {
   WindowControl control;
@@ -1449,6 +1503,12 @@ WindowControl windowControlForPlatform(
     return control;
   }
   if (sessionIsWayland(platformName, sessionType, waylandDisplay)) {
+    // scrcpy itself is an XWayland window when DISPLAY is set, so map, unmap, and raise still work.
+    if (hasX11Display && xdotoolFound) {
+      control.findWindow = true;
+      control.hideWindow = true;
+      control.activateWindow = true;
+    }
     control.limit = WindowLimit::Wayland;
     return control;
   }

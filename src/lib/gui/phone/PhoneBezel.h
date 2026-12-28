@@ -12,11 +12,14 @@
 #include <QSize>
 #include <QWidget>
 
+class QHBoxLayout;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
 
 namespace deskflow::phone {
+
+class PhoneBatteryIcon;
 
 class PhoneBezel : public QWidget
 {
@@ -35,7 +38,7 @@ public:
     return m_userPlaced;
   }
   void setPinned(bool pinned);
-  void setBattery(int percent);
+  void setBattery(int percent, bool charging = false);
   void setMuted(bool muted);
   void setDisplayName(const QString &name);
   void setApps(const QList<PhoneApp> &apps);
@@ -76,6 +79,7 @@ private:
   bool m_muted = false;
   bool m_dragActive = false;
   QLabel *m_battery = nullptr;
+  PhoneBatteryIcon *m_batteryIcon = nullptr;
   QPushButton *m_pin = nullptr;
   QPushButton *m_mute = nullptr;
   QVBoxLayout *m_appsLayout = nullptr;
