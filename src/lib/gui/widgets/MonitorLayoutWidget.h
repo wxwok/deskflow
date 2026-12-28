@@ -87,6 +87,8 @@ Q_SIGNALS:
   void layoutChanged();
   //! The internal monitor layout was committed to the general config and the caller's ServerConfig.
   void authoritativeLayoutChanged();
+  //! A placed computer was enabled or disabled. Phone edges follow switch participation.
+  void participationChanged();
   void phoneMoved(const QString &id, int originX, int originY);
   void unregisterPhoneRequested(const QString &id);
   void renamePhoneRequested(const QString &id);

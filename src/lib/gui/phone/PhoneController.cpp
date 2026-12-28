@@ -9,6 +9,7 @@
 #include "common/PhoneEdgeLink.h"
 #include "common/Settings.h"
 #include "dialogs/MonitorLayoutDialog.h"
+#include "gui/config/LayoutClients.h"
 #include "gui/config/ServerConfig.h"
 #include "gui/core/CoreProcess.h"
 #include "gui/phone/ClipboardEditor.h"
@@ -789,6 +790,7 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
     );
   });
   connect(widget, &MonitorLayoutWidget::layoutChanged, this, &PhoneController::refreshEdges);
+  connect(widget, &MonitorLayoutWidget::participationChanged, this, &PhoneController::refreshEdges);
   connect(widget, &MonitorLayoutWidget::renamePhoneRequested, this, &PhoneController::renamePhone);
   connect(widget, &MonitorLayoutWidget::phoneMoved, this, [this](const QString &id, int originX, int originY) {
     PhoneStore store(Settings::store());
@@ -972,12 +974,19 @@ QList<LayoutScreen> PhoneController::currentScreens() const
   }
   QList<LayoutScreen> screens;
   const auto server = m_config.getServerName();
+  const auto connected = deskflow::connectedComputerNames();
   for (const auto &computer : layout) {
+    const bool local = computer.name.compare(server, Qt::CaseInsensitive) == 0;
+    const bool disabled = !local && deskflow::isComputerDisabled(computer.name);
+    const bool online = local || connected.contains(computer.name, Qt::CaseInsensitive);
     for (const auto &monitor : computer.monitors) {
-      screens.append(layoutScreenFromMonitor(
-          computer.name, computer.name.compare(server, Qt::CaseInsensitive) == 0, computer.originX, computer.originY,
-          monitor.name, QRect(monitor.x, monitor.y, monitor.width, monitor.height), layoutMonitorRect(computer, monitor)
-      ));
+      auto screen = layoutScreenFromMonitor(
+          computer.name, local, computer.originX, computer.originY, monitor.name,
+          QRect(monitor.x, monitor.y, monitor.width, monitor.height), layoutMonitorRect(computer, monitor)
+      );
+      screen.online = online;
+      screen.disabled = disabled;
+      screens.append(screen);
     }
   }
   return screens;
@@ -2629,6 +2638,14 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
   connect(m_core, &deskflow::gui::CoreProcess::coreIpcConnected, this, [this] {
     if (m_core != nullptr) {
       m_core->sendPhoneEdges(m_portalPayload);
+    }
+  });
+  connect(m_core, &deskflow::gui::CoreProcess::connectedClientsChanged, this, [this](const QStringList &) {
+    refreshEdges();
+    for (const auto &panel : m_panels) {
+      if (panel.widget != nullptr) {
+        panel.widget->update();
+      }
     }
   });
   refreshEdges();

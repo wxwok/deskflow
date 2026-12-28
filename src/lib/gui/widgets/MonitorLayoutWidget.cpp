@@ -664,6 +664,7 @@ void MonitorLayoutWidget::toggleParticipation()
   deskflow::setComputerDisabled(computer.name, !deskflow::isComputerDisabled(computer.name));
   refreshParticipation();
   update();
+  Q_EMIT participationChanged();
 }
 
 MonitorLayoutWidget::Transform MonitorLayoutWidget::viewTransform() const
@@ -2063,15 +2064,19 @@ void MonitorLayoutWidget::setPhoneStatus(const QString &status)
 void MonitorLayoutWidget::paintPhoneHotEdges(QPainter *painter, const Transform &transform) const
 {
   QList<deskflow::phone::LayoutScreen> screens;
+  const auto connected = deskflow::connectedComputerNames();
   for (const auto &computer : m_layout) {
+    const bool local = computer.name.compare(m_serverName, Qt::CaseInsensitive) == 0;
+    const bool disabled = !local && deskflow::isComputerDisabled(computer.name);
+    const bool online = local || connected.contains(computer.name, Qt::CaseInsensitive);
     for (const auto &monitor : computer.monitors) {
-      screens.append(
-          deskflow::phone::layoutScreenFromMonitor(
-              computer.name, computer.name.compare(m_serverName, Qt::CaseInsensitive) == 0, computer.originX,
-              computer.originY, monitor.name, QRect(monitor.x, monitor.y, monitor.width, monitor.height),
-              layoutMonitorRect(computer, monitor)
-          )
+      auto screen = deskflow::phone::layoutScreenFromMonitor(
+          computer.name, local, computer.originX, computer.originY, monitor.name,
+          QRect(monitor.x, monitor.y, monitor.width, monitor.height), layoutMonitorRect(computer, monitor)
       );
+      screen.online = online;
+      screen.disabled = disabled;
+      screens.append(screen);
     }
   }
   const auto edges = deskflow::phone::hotEdges(screens, m_phones);

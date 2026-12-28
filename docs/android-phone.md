@@ -9,7 +9,7 @@ The phone is not a Deskflow computer. Unplugging it makes that screen Offline. I
 1. Install `adb` and official scrcpy, or set both paths in Monitor layout. An empty path searches `PATH`. scrcpy is also looked for at `/opt/scrcpy-v5.0.1/scrcpy`.
 2. Open Monitor layout from the tray, or from the View menu. That window is only the layout.
 3. Plug the phone in, or pair wireless debugging on the LAN. The phone is listed when `adb devices` can see it. Unauthorized phones are shown and are not Online.
-4. Press Register. The phone is placed below the current screens so it does not sit on the sur3–work–workwin–dream row. Drag it onto a free edge of this computer. An edge that already switches to another computer is left alone.
+4. Press Register. The phone is placed below the current screens so it does not sit on the sur3–work–workwin–dream row. Drag it onto a free edge of this computer. An edge that already switches to another computer is left alone. An Offline or Disabled computer does not take that edge.
 5. Turn on "Use Android phone screens". It is off until you enable it, so a machine without adb does not keep asking for devices. Turn it off to stop discovery, hide the edge, and close scrcpy windows that Deskflow started. Phones you started yourself are left running.
 
 USB is used when the cable is connected. If the cable is removed and wireless debugging is still up, the same registered phone stays Online. If both are gone, it is Offline until it returns.
@@ -73,7 +73,7 @@ Deskflow 没有安卓客户端。这个版本可以把打开了 USB 调试的手
 1. 安装 `adb` 和官方 scrcpy，或在显示器布局里填写路径。路径留空则搜索 `PATH`，scrcpy 还会查找 `/opt/scrcpy-v5.0.1/scrcpy`。
 2. 从托盘或“视图”菜单打开显示器布局。这个窗口只有布局。
 3. 插上手机，或在局域网里配对无线调试。`adb devices` 能看到时才会列出。未授权的手机会显示，但不是 Online。
-4. 点注册。手机会放在现有屏幕下方，不会挤进 sur3–work–workwin–dream 那一排。把它拖到这台电脑的空闲边缘。已经连到别的电脑的边缘不会被占用。
+4. 点注册。手机会放在现有屏幕下方，不会挤进 sur3–work–workwin–dream 那一排。把它拖到这台电脑的空闲边缘。已经连到别的电脑的边缘不会被占用。离线或已禁用的电脑不会占用这条边。
 5. 保持“使用安卓手机屏幕”打开。关掉它会停止发现、藏起热边，并关闭 Deskflow 自己启动的 scrcpy。你自己打开的 scrcpy 会留着。
 
 插着 USB 时走 USB。拔掉 USB 但无线调试还在，同一台已注册手机仍是 Online。两条都断了就是 Offline，重新连上再恢复。
