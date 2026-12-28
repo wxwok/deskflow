@@ -642,6 +642,18 @@ bool shouldRestartForDisplay(int runningDisplayId, int nextDisplayId, bool spawn
 bool ownedProcessBlocksSpawn(bool processAlive, bool stopping);
 QList<RunningScrcpy> parseScrcpyProcessList(const QString &text);
 bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial);
+//! True when this scrcpy command line is a Deskflow-managed phone window.
+bool scrcpyCommandIsDeskflowManaged(const QString &args, const QString &phoneId);
+//! Adopt only a live Deskflow scrcpy for this phone. Foreign windows stay untouched.
+bool shouldAdoptRunningScrcpy(const QString &args, const QString &serial, const QString &phoneId);
+//! Hidden prewarm placement that stays on the target monitor instead of -32000,-32000.
+QRect hiddenScrcpyPlacement(const QRect &monitor);
+//! Clamp a dock rectangle so a corrupt size cannot allocate a huge window buffer.
+QRect sanitizedPhoneDockRect(const QRect &rect);
+//! Continue polling to hide a newly mapped prewarm window.
+bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, int timeoutMs = 3000);
+//! Retry mapping the phone onto its dock after the first move races with map.
+bool presentMoveShouldRetry(bool moved, int attempt, int maxAttempts = 8);
 QList<SinkInput> parsePactlSinkInputs(const QString &text);
 QStringList proxyVariablesToDrop();
 

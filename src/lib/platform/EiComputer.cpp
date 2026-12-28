@@ -30,6 +30,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <vector>
 #if defined(__linux__)
 #include <dirent.h>
 #include <fcntl.h>
@@ -547,13 +549,38 @@ bool bitIsSet(const unsigned long *bits, int bit)
   return (bits[bit / (8 * sizeof(unsigned long))] >> (bit % (8 * sizeof(unsigned long)))) & 1UL;
 }
 
-bool evdevShiftHeld()
+struct EvdevShiftCache
 {
+  std::mutex mutex;
+  std::vector<int> fds;
+  bool scanned = false;
+};
+
+EvdevShiftCache &evdevShiftCache()
+{
+  static EvdevShiftCache cache;
+  return cache;
+}
+
+void closeEvdevShiftCache(EvdevShiftCache &cache)
+{
+  for (const int fd : cache.fds) {
+    if (fd >= 0) {
+      close(fd);
+    }
+  }
+  cache.fds.clear();
+  cache.scanned = false;
+}
+
+void refreshEvdevShiftCache(EvdevShiftCache &cache)
+{
+  closeEvdevShiftCache(cache);
   DIR *dir = opendir("/dev/input");
   if (dir == nullptr) {
-    return false;
+    cache.scanned = true;
+    return;
   }
-  bool held = false;
   while (const dirent *entry = readdir(dir)) {
     if (std::strncmp(entry->d_name, "event", 5) != 0) {
       continue;
@@ -563,19 +590,51 @@ bool evdevShiftHeld()
     if (fd < 0) {
       continue;
     }
-    unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
+    unsigned long keybits[(KEY_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
     unsigned long evbits[(EV_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
-    if (ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits) >= 0 && bitIsSet(evbits, EV_KEY) &&
-        ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) >= 0 &&
-        (bitIsSet(keys, KEY_LEFTSHIFT) || bitIsSet(keys, KEY_RIGHTSHIFT))) {
-      held = true;
-    }
-    close(fd);
-    if (held) {
-      break;
+    const bool keyboard = ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits) >= 0 && bitIsSet(evbits, EV_KEY) &&
+                          ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits) >= 0 &&
+                          (bitIsSet(keybits, KEY_LEFTSHIFT) || bitIsSet(keybits, KEY_RIGHTSHIFT));
+    if (keyboard) {
+      cache.fds.push_back(fd);
+    } else {
+      close(fd);
     }
   }
   closedir(dir);
+  cache.scanned = true;
+}
+
+bool evdevShiftHeld()
+{
+  auto &cache = evdevShiftCache();
+  std::lock_guard lock(cache.mutex);
+  if (!cache.scanned) {
+    refreshEvdevShiftCache(cache);
+  }
+  bool held = false;
+  bool stale = false;
+  for (const int fd : cache.fds) {
+    unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
+    if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) < 0) {
+      stale = true;
+      break;
+    }
+    if (bitIsSet(keys, KEY_LEFTSHIFT) || bitIsSet(keys, KEY_RIGHTSHIFT)) {
+      held = true;
+      break;
+    }
+  }
+  if (stale) {
+    refreshEvdevShiftCache(cache);
+    for (const int fd : cache.fds) {
+      unsigned long keys[(KEY_MAX + 1) / (8 * sizeof(unsigned long)) + 1] = {};
+      if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) >= 0 &&
+          (bitIsSet(keys, KEY_LEFTSHIFT) || bitIsSet(keys, KEY_RIGHTSHIFT))) {
+        return true;
+      }
+    }
+  }
   return held;
 }
 #endif

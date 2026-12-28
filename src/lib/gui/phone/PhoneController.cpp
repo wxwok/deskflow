@@ -1559,10 +1559,10 @@ void PhoneController::applyStep(const QString &id, const SessionStep &step, bool
   }
 }
 
-qint64 PhoneController::findRunningScrcpy(const QString &serial) const
+qint64 PhoneController::findRunningScrcpy(const QString &serial, const QString &phoneId) const
 {
   for (const auto &running : parseScrcpyProcessList(readProcessTable())) {
-    if (scrcpyCommandOwnsSerial(running.args, serial) && scrcpyProcessAlive(running.pid)) {
+    if (shouldAdoptRunningScrcpy(running.args, serial, phoneId) && scrcpyProcessAlive(running.pid)) {
       return running.pid;
     }
   }
@@ -1618,7 +1618,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     return;
   }
   const auto serial = runtime.scrcpySerial;
-  if (const auto existing = findRunningScrcpy(serial); existing > 0) {
+  if (const auto existing = findRunningScrcpy(serial, id); existing > 0) {
     runtime.adoptedPid = existing;
     runtime.spawnedByUs = false;
     runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::Adopted).state;
@@ -1645,7 +1645,12 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   request.audio = !(record.has_value() && record->audioMuted);
   request.placeWindow = true;
   if (show && dock != nullptr) {
-    const QRect placed = mapDockRectToWindowSystem(dock->video);
+    const QRect placed = sanitizedPhoneDockRect(mapDockRectToWindowSystem(dock->video));
+    if (!placed.isValid()) {
+      qWarning("phone %s dock geometry is unusable; not spawning scrcpy", qPrintable(id));
+      runtime.state.phase = SessionPhase::Failed;
+      return;
+    }
     request.x = placed.x();
     request.y = placed.y();
     request.width = placed.width();
@@ -1653,10 +1658,14 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     runtime.dock = *dock;
     logDockPlacement(id, *dock);
   } else {
-    request.x = -32000;
-    request.y = -32000;
-    request.width = 200;
-    request.height = 400;
+    const QRect hidden = runtime.dock.video.isValid()
+                             ? sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video))
+                             : hiddenScrcpyPlacement(runtime.monitor);
+    const QRect placed = hidden.isValid() ? hidden : hiddenScrcpyPlacement(runtime.monitor);
+    request.x = placed.x();
+    request.y = placed.y();
+    request.width = placed.width();
+    request.height = placed.height();
   }
   auto *process = new QProcess(this);
   process->setProcessEnvironment(toolEnvironment());
@@ -1704,25 +1713,61 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   if (show) {
     present(id);
   } else {
-    QTimer::singleShot(700, this, [this, id]() {
-      auto &runtime = runtimeFor(id);
-      if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
-        return;
-      }
-      moveForeignWindow(scrcpyWindowMatch(id), QRect(-32000, -32000, 200, 400), false, [this, id](bool hidden) {
+    hideHiddenScrcpy(id, 0);
+  }
+}
+
+void PhoneController::hideHiddenScrcpy(const QString &id, int attempt)
+{
+  auto &runtime = runtimeFor(id);
+  if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
+    return;
+  }
+  const QRect hidden = runtime.dock.video.isValid()
+                           ? sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video))
+                           : hiddenScrcpyPlacement(runtime.monitor);
+  moveForeignWindow(
+      scrcpyWindowMatch(id), hidden.isValid() ? hidden : hiddenScrcpyPlacement(runtime.monitor), false,
+      [this, id, attempt](bool hiddenOk) {
         auto &runtime = runtimeFor(id);
         if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
           return;
         }
-        if (!hidden) {
-          applyStep(id, reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmFailed), false, nullptr);
-          stopOwned(id);
+        if (hiddenOk) {
+          runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
           return;
         }
-        runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
-      });
-    });
+        const int elapsedMs = attempt * 80;
+        if (prewarmHideShouldRetry(false, false, elapsedMs)) {
+          QTimer::singleShot(80, this, [this, id, attempt]() { hideHiddenScrcpy(id, attempt + 1); });
+          return;
+        }
+        applyStep(id, reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmFailed), false, nullptr);
+        stopOwned(id);
+      }
+  );
+}
+
+void PhoneController::retryPresentMove(const QString &id, int attempt)
+{
+  auto &runtime = runtimeFor(id);
+  if (runtime.state.phase != SessionPhase::Visible && !runtime.phoneMapped) {
+    return;
   }
+  const QRect placed = sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video));
+  if (!placed.isValid()) {
+    return;
+  }
+  moveForeignWindow(scrcpyWindowMatch(id), placed, true, [this, id, attempt](bool moved) {
+    if (moved) {
+      applyPhoneWindowAbove(id);
+      reshowHelperBezel(id);
+      return;
+    }
+    if (presentMoveShouldRetry(false, attempt + 1)) {
+      QTimer::singleShot(80, this, [this, id, attempt]() { retryPresentMove(id, attempt + 1); });
+    }
+  });
 }
 
 void PhoneController::moveForeignWindow(
@@ -1808,7 +1853,15 @@ void PhoneController::positionForeign(const QString &id)
     applyPhoneWindowAbove(id);
     return;
   }
-  moveForeignWindow(scrcpyWindowMatch(id), mapDockRectToWindowSystem(runtime.dock.video), true, [this, id](bool) {
+  const QRect placed = sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video));
+  if (!placed.isValid()) {
+    return;
+  }
+  moveForeignWindow(scrcpyWindowMatch(id), placed, true, [this, id](bool moved) {
+    if (!moved) {
+      retryPresentMove(id, 1);
+      return;
+    }
     applyPhoneWindowAbove(id);
     reshowHelperBezel(id);
   });
@@ -1825,14 +1878,27 @@ void PhoneController::positionForeign(const QString &id)
 
 void PhoneController::present(const QString &id)
 {
+  if (m_presenting.contains(id)) {
+    return;
+  }
+  m_presenting.insert(id);
   resetDeadSession(id);
   auto &runtime = runtimeFor(id);
+  runtime.dock.video = sanitizedPhoneDockRect(runtime.dock.video);
+  if (runtime.dock.bezel.width() > 0 && runtime.dock.bezel.height() > 0) {
+    const QRect bezel = sanitizedPhoneDockRect(runtime.dock.bezel);
+    if (bezel.isValid()) {
+      runtime.dock.bezel = bezel;
+    }
+  }
   if (!runtime.dock.video.isValid()) {
+    m_presenting.remove(id);
     return;
   }
   if (!scrcpyRuntimeAlive(runtime) && runtime.state.phase != SessionPhase::Failed) {
     qInfo("phone %s present found no scrcpy process; spawning again", qPrintable(id));
-    spawn(id, true, &runtime.dock);
+    m_presenting.remove(id);
+    spawn(id, true, &runtimeFor(id).dock);
     return;
   }
   if (runtime.bezel == nullptr) {
@@ -1967,6 +2033,7 @@ void PhoneController::present(const QString &id)
   refreshEdges();
   QTimer::singleShot(phonePassThroughGraceMs(), this, [this] { refreshEdges(); });
   showKeyboardHint(id);
+  m_presenting.remove(id);
 }
 
 void PhoneController::conceal(const QString &id)
@@ -2098,7 +2165,13 @@ void PhoneController::enterPhone(
   runtime.trigger = trigger;
   const QPoint hit = m_control.warpPointer ? QCursor::pos() : trigger;
   runtime.trigger = hit;
-  const auto dock = placePhoneDock(monitor, workAreaForMonitor(monitor), side, record->width, record->height, hit, 148);
+  auto dock = placePhoneDock(monitor, workAreaForMonitor(monitor), side, record->width, record->height, hit, 148);
+  dock.video = sanitizedPhoneDockRect(dock.video);
+  dock.bezel = sanitizedPhoneDockRect(dock.bezel);
+  if (!dock.video.isValid()) {
+    qWarning("phone %s dock geometry is unusable", qPrintable(id));
+    return;
+  }
   runtime.dock = dock;
   logDockPlacement(id, dock);
   const auto step = reduceSession(runtime.state, sessionConfig(), SessionEvent::EdgeEntered);

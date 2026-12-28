@@ -12,6 +12,7 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 
 #include <QByteArray>
 #include <QList>
@@ -160,7 +161,9 @@ private:
   void showKeyboardHint(const QString &id);
   QString noticeText(const QString &code) const;
   QString limitationText() const;
-  qint64 findRunningScrcpy(const QString &serial) const;
+  qint64 findRunningScrcpy(const QString &serial, const QString &phoneId) const;
+  void hideHiddenScrcpy(const QString &id, int attempt);
+  void retryPresentMove(const QString &id, int attempt);
   void runToolAsync(
       const QString &program, const QStringList &args, int timeoutMs,
       const std::function<void(int exitCode, const QString &output)> &done
@@ -206,6 +209,7 @@ private:
   bool m_adbMissingNoted = false;
   int m_pollGeneration = 0;
   QString m_status;
+  QSet<QString> m_presenting;
 };
 
 } // namespace deskflow::phone

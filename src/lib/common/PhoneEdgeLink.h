@@ -62,6 +62,9 @@ bool decodePhonePass(const QString &payload, QString &phoneId, int &x, int &y);
 //! True when \p x, \p y lies on \p edge, within \p tolerance pixels of the edge line.
 bool phoneEdgeContains(const PhonePortalEdge &edge, int x, int y, int tolerance);
 
+//! Barrier coordinates and pass-through existence. Runtime visible/pinned flags are excluded.
+bool samePhoneBarrierGeometry(const std::vector<PhonePortalEdge> &left, const std::vector<PhonePortalEdge> &right);
+
 //! Native Wayland cannot place a top-level hint on a screen edge. Those sessions
 //! use the core input-capture barriers instead of a HotEdgeBar window.
 bool usesPortalPhoneEdges(const QString &platformName);

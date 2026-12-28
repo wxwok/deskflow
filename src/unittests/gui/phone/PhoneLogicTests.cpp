@@ -156,6 +156,11 @@ private Q_SLOTS:
   void phoneBridgeDetectsComputersOnOppositeSides();
   void phoneEdgeHitPopsThenPassesThroughOrHonorsShift();
   void pinnedBridgedPhoneKeepsItsHotEdgeArmed();
+  void phoneRuntimeFlagsUpdateWithoutBarrierNotifications();
+  void foreignScrcpyIsNotAdoptedAndTcpipSerialMatches();
+  void wirelessActivationSpawnsOwnedScrcpyAfterReset();
+  void rapidScrcpyExitDuringPresentKeepsDockGeometrySane();
+  void prewarmHideRetriesUntilTheWindowIsUnmapped();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -1893,6 +1898,119 @@ void PhoneLogicTests::pinnedBridgedPhoneKeepsItsHotEdgeArmed()
   QVERIFY(phonePassThroughGraceMs() >= 400);
   QVERIFY(phonePassThroughGraceActive(1000, 800));
   QVERIFY(!phonePassThroughGraceActive(1300, 800));
+}
+
+void PhoneLogicTests::phoneRuntimeFlagsUpdateWithoutBarrierNotifications()
+{
+  auto &hub = deskflow::PhoneEdgeHub::instance();
+  int notifications = 0;
+  hub.setChangedHandler([&notifications] { ++notifications; });
+
+  deskflow::PhonePortalEdge edge;
+  edge.phoneId = QStringLiteral("2c58e618dc0b7ece");
+  edge.side = 1;
+  edge.position = 1919;
+  edge.begin = 100;
+  edge.end = 800;
+  edge.bridgeTarget = QStringLiteral("sp7");
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 1);
+
+  edge.visible = true;
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 1);
+  QVERIFY(hub.edges().front().visible);
+  QVERIFY(!hub.edges().front().pinned);
+
+  edge.pinned = true;
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 1);
+  QVERIFY(hub.edges().front().pinned);
+  QVERIFY(deskflow::samePhoneBarrierGeometry(hub.edges(), {edge}));
+
+  edge.end = 900;
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 2);
+
+  hub.setEdges({});
+  hub.setChangedHandler({});
+}
+
+void PhoneLogicTests::foreignScrcpyIsNotAdoptedAndTcpipSerialMatches()
+{
+  const QString foreign = QStringLiteral("scrcpy --tcpip=s9:5555 --window-title=ScrCpy Galaxy S9 wifi");
+  QVERIFY(scrcpyCommandOwnsSerial(foreign, QStringLiteral("s9:5555")));
+  QVERIFY(scrcpyCommandOwnsSerial(QStringLiteral("scrcpy --tcpip=s9 --keyboard=uhid"), QStringLiteral("s9:5555")));
+  QVERIFY(scrcpyCommandOwnsSerial(QStringLiteral("scrcpy --tcpip s9:5555"), QStringLiteral("s9")));
+  QVERIFY(!scrcpyCommandIsDeskflowManaged(foreign, QStringLiteral("2c58e618dc0b7ece")));
+  QVERIFY(!shouldAdoptRunningScrcpy(foreign, QStringLiteral("s9:5555"), QStringLiteral("2c58e618dc0b7ece")));
+
+  const QString owned =
+      QStringLiteral("scrcpy -s s9:5555 --keyboard=uhid --window-title=Galaxy S9 [deskflow-phone-2c58e618dc0b7ece]");
+  QVERIFY(shouldAdoptRunningScrcpy(owned, QStringLiteral("s9:5555"), QStringLiteral("2c58e618dc0b7ece")));
+}
+
+void PhoneLogicTests::wirelessActivationSpawnsOwnedScrcpyAfterReset()
+{
+  SessionState adopted;
+  adopted.phase = SessionPhase::Visible;
+  const auto reset = resetDeadScrcpySession(adopted, false);
+  QCOMPARE(reset.phase, SessionPhase::Idle);
+  QCOMPARE(reduceSession(reset, SessionConfig{}, SessionEvent::EdgeEntered).action, SessionAction::SpawnVisible);
+
+  const QString foreign = QStringLiteral("scrcpy --tcpip=s9:5555 --window-title=ScrCpy Galaxy S9 wifi");
+  QVERIFY(!shouldAdoptRunningScrcpy(foreign, QStringLiteral("s9:5555"), QStringLiteral("2c58e618dc0b7ece")));
+  ScrcpyRequest request;
+  request.serial = QStringLiteral("s9:5555");
+  request.phoneId = QStringLiteral("2c58e618dc0b7ece");
+  request.windowTitle = scrcpyWindowTitle(request.phoneId, QStringLiteral("Galaxy S9"));
+  request.placeWindow = true;
+  request.x = 148;
+  request.y = 0;
+  request.width = 839;
+  request.height = 1725;
+  const auto args = scrcpyArguments(request);
+  QVERIFY(args.contains(QStringLiteral("-s")));
+  QVERIFY(args.contains(QStringLiteral("s9:5555")));
+  QVERIFY(args.join(QLatin1Char(' ')).contains(scrcpyWindowMatch(request.phoneId)));
+}
+
+void PhoneLogicTests::rapidScrcpyExitDuringPresentKeepsDockGeometrySane()
+{
+  const QRect sane = sanitizedPhoneDockRect(QRect(148, 0, 839, 1725));
+  QCOMPARE(sane, QRect(148, 0, 839, 1725));
+  QVERIFY(!sanitizedPhoneDockRect(QRect(0, 0, -839, 1725)).isValid());
+  QVERIFY(!sanitizedPhoneDockRect(QRect(0, 0, 1 << 30, 1725)).isValid());
+  QVERIFY(!sanitizedPhoneDockRect(QRect()).isValid());
+  QVERIFY(presentMoveShouldRetry(false, 1));
+  QVERIFY(!presentMoveShouldRetry(true, 1));
+  QVERIFY(!presentMoveShouldRetry(false, 8));
+}
+
+void PhoneLogicTests::prewarmHideRetriesUntilTheWindowIsUnmapped()
+{
+  const QRect hidden = hiddenScrcpyPlacement(QRect(1920, 0, 1920, 1080));
+  QCOMPARE(hidden, QRect(1928, 8, 200, 400));
+  QVERIFY(hidden.x() != -32000);
+  QVERIFY(hidden.y() != -32000);
+
+  ScrcpyRequest request;
+  request.phoneId = QStringLiteral("R3CM4006YGJ");
+  request.placeWindow = true;
+  request.x = hidden.x();
+  request.y = hidden.y();
+  request.width = hidden.width();
+  request.height = hidden.height();
+  const auto args = scrcpyArguments(request).join(QLatin1Char(' '));
+  QVERIFY(args.contains(QStringLiteral("--window-x=1928")));
+  QVERIFY(args.contains(QStringLiteral("--window-y=8")));
+  QVERIFY(!args.contains(QStringLiteral("-32000")));
+
+  QVERIFY(prewarmHideShouldRetry(false, false, 0));
+  QVERIFY(prewarmHideShouldRetry(false, false, 2400));
+  QVERIFY(!prewarmHideShouldRetry(true, false, 80));
+  QVERIFY(!prewarmHideShouldRetry(false, true, 80));
+  QVERIFY(!prewarmHideShouldRetry(false, false, 3000));
 }
 
 QTEST_MAIN(PhoneLogicTests)

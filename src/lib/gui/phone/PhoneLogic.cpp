@@ -2030,6 +2030,34 @@ PhoneRecord followPhoneModel(PhoneRecord record, const QString &model)
   return record;
 }
 
+namespace {
+
+bool scrcpySerialTokenMatches(const QString &wanted, const QString &candidate)
+{
+  if (wanted.isEmpty() || candidate.isEmpty()) {
+    return false;
+  }
+  if (wanted == candidate) {
+    return true;
+  }
+  const auto stripPort = [](const QString &value) {
+    if (value.startsWith(QLatin1Char('['))) {
+      const int close = value.indexOf(QLatin1Char(']'));
+      return close > 0 ? value.left(close + 1) : value;
+    }
+    const int colon = value.lastIndexOf(QLatin1Char(':'));
+    if (colon <= 0 || value.indexOf(QLatin1Char(':')) != colon) {
+      return value;
+    }
+    bool portOk = false;
+    value.mid(colon + 1).toInt(&portOk);
+    return portOk ? value.left(colon) : value;
+  };
+  return stripPort(wanted) == stripPort(candidate);
+}
+
+} // namespace
+
 bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial)
 {
   if (serial.isEmpty() || !scrcpyCommandIsSession(args)) {
@@ -2037,15 +2065,63 @@ bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial)
   }
   const auto parts = args.split(QLatin1Char(' '), Qt::SkipEmptyParts);
   for (int index = 0; index < parts.size(); ++index) {
-    if ((parts.at(index) == QLatin1String("-s") || parts.at(index) == QLatin1String("--serial")) &&
-        index + 1 < parts.size() && parts.at(index + 1) == serial) {
+    const auto &part = parts.at(index);
+    if ((part == QLatin1String("-s") || part == QLatin1String("--serial") || part == QLatin1String("--tcpip")) &&
+        index + 1 < parts.size() && scrcpySerialTokenMatches(serial, parts.at(index + 1))) {
       return true;
     }
-    if (parts.at(index) == QStringLiteral("--serial=%1").arg(serial)) {
+    if (part.startsWith(QLatin1String("--serial=")) &&
+        scrcpySerialTokenMatches(serial, part.mid(QStringLiteral("--serial=").size()))) {
+      return true;
+    }
+    if (part.startsWith(QLatin1String("--tcpip=")) &&
+        scrcpySerialTokenMatches(serial, part.mid(QStringLiteral("--tcpip=").size()))) {
       return true;
     }
   }
   return false;
+}
+
+bool scrcpyCommandIsDeskflowManaged(const QString &args, const QString &phoneId)
+{
+  if (phoneId.isEmpty() || !scrcpyCommandIsSession(args)) {
+    return false;
+  }
+  return args.contains(scrcpyWindowMatch(phoneId));
+}
+
+bool shouldAdoptRunningScrcpy(const QString &args, const QString &serial, const QString &phoneId)
+{
+  return scrcpyCommandOwnsSerial(args, serial) && scrcpyCommandIsDeskflowManaged(args, phoneId);
+}
+
+QRect hiddenScrcpyPlacement(const QRect &monitor)
+{
+  if (monitor.width() > 0 && monitor.height() > 0) {
+    return {monitor.x() + 8, monitor.y() + 8, 200, 400};
+  }
+  return {8, 8, 200, 400};
+}
+
+QRect sanitizedPhoneDockRect(const QRect &rect)
+{
+  if (rect.width() < 1 || rect.height() < 1 || rect.width() > 16384 || rect.height() > 16384) {
+    return {};
+  }
+  return rect;
+}
+
+bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, int timeoutMs)
+{
+  if (hidden || presentRequested) {
+    return false;
+  }
+  return elapsedMs < timeoutMs;
+}
+
+bool presentMoveShouldRetry(bool moved, int attempt, int maxAttempts)
+{
+  return !moved && attempt < maxAttempts;
 }
 
 QList<SinkInput> parsePactlSinkInputs(const QString &text)
