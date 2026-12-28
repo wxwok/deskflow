@@ -1442,6 +1442,11 @@ bool phoneHelperHidesBezelOnBlur()
   return false;
 }
 
+bool phoneBlurMayResend(qint64 nowMs, qint64 lastSentAtMs, int throttleMs)
+{
+  return lastSentAtMs <= 0 || nowMs - lastSentAtMs >= std::max(0, throttleMs);
+}
+
 bool phoneDesktopPrefersDark(
     Qt::ColorScheme qtScheme, uint portalColorScheme, const QString &gnomeColorScheme, const QString &gtkTheme
 )

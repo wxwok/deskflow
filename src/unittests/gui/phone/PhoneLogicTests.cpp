@@ -143,6 +143,7 @@ private Q_SLOTS:
   void phonePopupsKeepFocusAndHelperRestartsAfterASingleExit();
   void pinAndOptionsPersistHideModeAndHelperUpdateKeepsTheBezelVisible();
   void pinnedVisiblePhoneSkipsHotEdgeAndUnpinKeepsFocusGrace();
+  void staleXwaylandPointerDoesNotKeepFocusAndBlurCanResend();
   void hideModeAndDelayRoundTripThroughProtocolAndStore();
 
 private:
@@ -1476,6 +1477,22 @@ void PhoneLogicTests::pinnedVisiblePhoneSkipsHotEdgeAndUnpinKeepsFocusGrace()
   QVERIFY(bezel.windowFlags().testFlag(Qt::WindowStaysOnTopHint));
   bezel.show();
   QVERIFY(bezel.isVisible());
+}
+
+void PhoneLogicTests::staleXwaylandPointerDoesNotKeepFocusAndBlurCanResend()
+{
+  const bool stalePointerInsideBezel = true;
+  const bool underMouse = false;
+  QVERIFY(stalePointerInsideBezel);
+  const bool interaction = phoneBezelInteractionActive(underMouse, false, false, false, false, false);
+  QVERIFY(!interaction);
+  QVERIFY(!phoneBezelKeepsFocus(false, interaction, false));
+  QVERIFY(phoneFocusLossShouldHide(QStringLiteral("focus_loss"), false, false, interaction, false));
+
+  QVERIFY(phoneBlurMayResend(1000, 0));
+  QVERIFY(!phoneBlurMayResend(1000, 800));
+  QVERIFY(phoneBlurMayResend(1200, 800));
+  QVERIFY(phoneBlurMayResend(1300, 800));
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()

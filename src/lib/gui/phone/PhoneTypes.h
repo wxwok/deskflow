@@ -553,6 +553,8 @@ bool phoneHideModeLeftPin(const QString &oldMode, const QString &newMode);
 int phoneShowGraceMs();
 //! The helper reports blur and lets the controller hide the bezel with scrcpy.
 bool phoneHelperHidesBezelOnBlur();
+//! A ignored blur may be sent again after this interval.
+bool phoneBlurMayResend(qint64 nowMs, qint64 lastSentAtMs, int throttleMs = 400);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

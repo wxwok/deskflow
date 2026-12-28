@@ -546,16 +546,6 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     if (runtime.optionsOpen || runtime.popupCount > 0 || phoneFocusRestoreGraceActive(now, runtime.popupClosedAt)) {
       return;
     }
-    const QPoint pointer = desktopPointerPosition();
-    const QRect bezelRect = mapDockRectToWindowSystem(runtime.dock.bezel);
-    const QRect video = mapDockRectToWindowSystem(runtime.dock.video);
-    if (bezelRect.contains(pointer) ||
-        (phoneHideModeHidesOnPointerLeave(runtime.hideMode) && video.contains(pointer))) {
-      return;
-    }
-    if (desktopPointerButtonsDown() && bezelRect.contains(pointer)) {
-      return;
-    }
     if (phoneHideModeHidesOnFocusLoss(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
       runtime.state.phase = SessionPhase::Visible;
