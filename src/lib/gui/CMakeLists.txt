@@ -42,6 +42,15 @@ add_library(${target} STATIC
   config/LayoutClients.h
   config/ServerConfig.cpp
   config/ServerConfig.h
+  layout/LayoutItem.cpp
+  layout/LayoutItem.h
+  layout/LayoutPropertyValidator.cpp
+  layout/LayoutPropertyValidator.h
+  layout/LayoutSelection.h
+  layout/LayoutUndoStack.cpp
+  layout/LayoutUndoStack.h
+  layout/LayoutWorkspaceModel.cpp
+  layout/LayoutWorkspaceModel.h
   core/CoreProcess.cpp
   core/CoreProcess.h
   core/NetworkMonitor.cpp
@@ -133,6 +142,12 @@ add_library(${target} STATIC
   widgets/LogWidget.cpp
   widgets/MonitorLayoutWidget.cpp
   widgets/MonitorLayoutWidget.h
+  widgets/ScreenActionPanel.cpp
+  widgets/ScreenActionPanel.h
+  widgets/ScreenListPanel.cpp
+  widgets/ScreenListPanel.h
+  widgets/ScreenPropertyPanel.cpp
+  widgets/ScreenPropertyPanel.h
   widgets/NewComputerWidget.cpp
   widgets/NewComputerWidget.h
   widgets/RemoveComputerWidget.cpp

@@ -1,0 +1,217 @@
+/*
+ * Deskflow -- mouse and keyboard sharing utility
+ * SPDX-FileCopyrightText: (C) 2026 Deskflow Developers
+ * SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+ */
+
+#include "LayoutWorkspaceTests.h"
+
+#include "common/Settings.h"
+#include "gui/config/ServerConfig.h"
+#include "gui/dialogs/MonitorLayoutDialog.h"
+#include "gui/layout/LayoutPropertyValidator.h"
+#include "gui/layout/LayoutUndoStack.h"
+#include "gui/layout/LayoutWorkspaceModel.h"
+#include "gui/widgets/MonitorLayoutWidget.h"
+#include "gui/widgets/ScreenActionPanel.h"
+#include "gui/widgets/ScreenListPanel.h"
+#include "gui/widgets/ScreenPropertyPanel.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QListWidget>
+#include <QSpinBox>
+#include <QTemporaryFile>
+
+using deskflow::gui::LayoutPropertyValidator;
+using deskflow::gui::LayoutSelection;
+using deskflow::gui::LayoutUndoSnapshot;
+using deskflow::gui::LayoutUndoStack;
+using deskflow::gui::LayoutWorkspaceModel;
+using deskflow::gui::PhoneWorkspaceDevice;
+using deskflow::gui::ScreenListFilter;
+
+namespace {
+
+QList<LayoutComputer> twoComputerLayout()
+{
+  LayoutComputer work;
+  work.name = QStringLiteral("work");
+  work.monitors.append({QStringLiteral("work"), 0, 0, 1920, 1080});
+  LayoutComputer client;
+  client.name = QStringLiteral("client");
+  client.originX = 1920;
+  client.monitors.append({QStringLiteral("client"), 0, 0, 2736, 1824});
+  return {work, client};
+}
+
+} // namespace
+
+void LayoutWorkspaceTests::initTestCase()
+{
+  QDir dir;
+  QVERIFY(dir.mkpath(QStringLiteral("tmp/layout-workspace")));
+  const auto settings = QStringLiteral("tmp/layout-workspace/Deskflow.conf");
+  QFile::remove(settings);
+  Settings::setSettingsFile(settings);
+  Settings::setStateFile(QStringLiteral("tmp/layout-workspace/Deskflow.state"));
+}
+
+void LayoutWorkspaceTests::validatorRejectsOutOfRangeOriginsAndSizes()
+{
+  QVERIFY(LayoutPropertyValidator::origin(0).ok);
+  QVERIFY(LayoutPropertyValidator::origin(-50000).ok);
+  QVERIFY(LayoutPropertyValidator::origin(50000).ok);
+  QVERIFY(!LayoutPropertyValidator::origin(-50001).ok);
+  QVERIFY(!LayoutPropertyValidator::origin(50001).ok);
+  QVERIFY(LayoutPropertyValidator::size(100).ok);
+  QVERIFY(LayoutPropertyValidator::size(16384).ok);
+  QVERIFY(!LayoutPropertyValidator::size(99).ok);
+  QVERIFY(!LayoutPropertyValidator::size(16385).ok);
+  QVERIFY(LayoutPropertyValidator::zOrder(0).ok);
+  QVERIFY(!LayoutPropertyValidator::zOrder(1001).ok);
+  QVERIFY(LayoutPropertyValidator::autoHideSeconds(3).ok);
+  QVERIFY(!LayoutPropertyValidator::autoHideSeconds(0).ok);
+  QVERIFY(!LayoutPropertyValidator::autoHideSeconds(61).ok);
+}
+
+void LayoutWorkspaceTests::validatorRejectsBadNamesAndPaths()
+{
+  QVERIFY(LayoutPropertyValidator::computerName(QStringLiteral("work")).ok);
+  QVERIFY(!LayoutPropertyValidator::computerName(QString()).ok);
+  QVERIFY(!LayoutPropertyValidator::computerName(QStringLiteral("bad name")).ok);
+  QVERIFY(!LayoutPropertyValidator::phoneName(QStringLiteral("Flip\nPhone"), true).ok);
+  QVERIFY(LayoutPropertyValidator::phoneName(QString(), true).ok);
+  QVERIFY(!LayoutPropertyValidator::phoneName(QString(), false).ok);
+  QVERIFY(LayoutPropertyValidator::executablePath(QString(), true).ok);
+  QVERIFY(!LayoutPropertyValidator::executablePath(QStringLiteral("/no/such/adb"), true).ok);
+
+  QTemporaryFile file;
+  QVERIFY(file.open());
+  QVERIFY(!LayoutPropertyValidator::executablePath(file.fileName(), true).ok);
+}
+
+void LayoutWorkspaceTests::modelIncludesUnplacedMonitorsAndUnregisteredPhones()
+{
+  LayoutWorkspaceModel model;
+  deskflow::ClientPresence waiting;
+  waiting.name = QStringLiteral("laptop");
+  waiting.connected = true;
+  waiting.reported = true;
+  PhoneWorkspaceDevice registered;
+  registered.id = QStringLiteral("PHONE1");
+  registered.label = QStringLiteral("Flip");
+  registered.registered = true;
+  registered.online = true;
+  registered.placed = false;
+  PhoneWorkspaceDevice discovered;
+  discovered.id = QStringLiteral("PHONE2");
+  discovered.label = QStringLiteral("Pixel");
+  discovered.registered = false;
+  discovered.online = true;
+  discovered.transport = QStringLiteral("USB");
+
+  model.rebuild(
+      twoComputerLayout(), QStringLiteral("work"), {QStringLiteral("client")}, {waiting}, {registered, discovered}
+  );
+
+  QVERIFY(model.find(LayoutSelection::computer(QStringLiteral("work"))) != nullptr);
+  QVERIFY(model.find(LayoutSelection::unplacedComputer(QStringLiteral("laptop"))) != nullptr);
+  QVERIFY(model.find(LayoutSelection::registeredPhone(QStringLiteral("PHONE1"))) != nullptr);
+  QVERIFY(model.find(LayoutSelection::discoveredPhone(QStringLiteral("PHONE2"))) != nullptr);
+
+  const auto unplaced = model.filtered(QString(), ScreenListFilter::Unplaced);
+  QVERIFY(unplaced.size() >= 2);
+  const auto phones = model.filtered(QString(), ScreenListFilter::Phones);
+  QCOMPARE(phones.size(), 2);
+  const auto overview = model.overview();
+  QCOMPARE(overview.unplaced, 2);
+  QCOMPARE(overview.unregistered, 1);
+}
+
+void LayoutWorkspaceTests::undoRedoRestoresPropertyAndMoveSnapshots()
+{
+  LayoutUndoStack stack;
+  LayoutUndoSnapshot first;
+  first.layout = twoComputerLayout();
+  stack.reset(first);
+
+  LayoutUndoSnapshot moved = first;
+  moved.layout[1].originX = 2100;
+  stack.push(moved);
+  QVERIFY(stack.canUndo());
+  QCOMPARE(stack.undo().layout.at(1).originX, 1920);
+  QVERIFY(stack.canRedo());
+  QCOMPARE(stack.redo().layout.at(1).originX, 2100);
+
+  LayoutUndoSnapshot disabled = moved;
+  disabled.disabledComputers.append(QStringLiteral("client"));
+  stack.push(disabled);
+  QCOMPARE(stack.undo().disabledComputers.size(), 0);
+}
+
+void LayoutWorkspaceTests::listInspectorAndCanvasStayInSync()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout(twoComputerLayout());
+
+  MonitorLayoutDialog dialog(config);
+  auto *layout = dialog.layoutWidget();
+  QVERIFY(layout != nullptr);
+  dialog.show();
+  dialog.resize(1400, 960);
+  QApplication::processEvents();
+
+  QVERIFY(layout->screenListPanel() != nullptr);
+  QVERIFY(layout->screenPropertyPanel() != nullptr);
+  QVERIFY(layout->screenActionPanel() != nullptr);
+
+  layout->selectItem(LayoutSelection::computer(QStringLiteral("client")), false);
+  QApplication::processEvents();
+  QCOMPARE(layout->currentSelection().id(), QStringLiteral("client"));
+  QCOMPARE(layout->screenListPanel()->selection().id(), QStringLiteral("client"));
+
+  auto *x = layout->screenPropertyPanel()->findChild<QSpinBox *>(QStringLiteral("property-origin-x"));
+  QVERIFY(x != nullptr);
+  QCOMPARE(x->value(), 1920);
+  x->setValue(2000);
+  QApplication::processEvents();
+  int origin = -1;
+  for (const auto &computer : layout->layout()) {
+    if (computer.name == QLatin1String("client")) {
+      origin = computer.originX;
+    }
+  }
+  QCOMPARE(origin, 2000);
+  QVERIFY(layout->canUndoLayout());
+  layout->undoLayout();
+  QApplication::processEvents();
+  for (const auto &computer : layout->layout()) {
+    if (computer.name == QLatin1String("client")) {
+      origin = computer.originX;
+    }
+  }
+  QCOMPARE(origin, 1920);
+  layout->redoLayout();
+  QApplication::processEvents();
+  for (const auto &computer : layout->layout()) {
+    if (computer.name == QLatin1String("client")) {
+      origin = computer.originX;
+    }
+  }
+  QCOMPARE(origin, 2000);
+
+  const QPoint start = layout->placedComputerCenter(QStringLiteral("client"));
+  QVERIFY(layout->rect().contains(start));
+  QTest::mouseClick(layout, Qt::LeftButton, Qt::NoModifier, start);
+  QApplication::processEvents();
+  QCOMPARE(layout->currentSelection().id(), QStringLiteral("client"));
+  QCOMPARE(layout->screenListPanel()->selection().id(), QStringLiteral("client"));
+}
+
+QTEST_MAIN(LayoutWorkspaceTests)

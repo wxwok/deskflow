@@ -12,6 +12,7 @@
 #include "gui/config/LayoutClients.h"
 #include "gui/config/ServerConfig.h"
 #include "gui/core/CoreProcess.h"
+#include "gui/layout/LayoutWorkspaceModel.h"
 #include "gui/phone/ClipboardEditor.h"
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PairingDialog.h"
@@ -807,94 +808,131 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
   connect(widget, &MonitorLayoutWidget::unregisterPhoneRequested, this, [this](const QString &id) {
     unregisterPhone(id);
   });
-  ensurePanel(widget);
-  refreshPanels();
-  refreshEdges();
-}
-
-void PhoneController::openMonitorLayout(QWidget *parent)
-{
-  if (m_layoutDialog == nullptr) {
-    m_layoutDialog = new MonitorLayoutDialog(m_config, parent);
-    m_layoutDialog->setAttribute(Qt::WA_DeleteOnClose);
-    bind(m_layoutDialog->layoutWidget());
-    connect(m_layoutDialog, &QObject::destroyed, this, [this]() { m_layoutDialog = nullptr; });
-  }
-  m_layoutDialog->show();
-  m_layoutDialog->raise();
-  m_layoutDialog->activateWindow();
-}
-
-void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
-{
-  auto *host = widget->phonePanel();
-  if (host == nullptr || host->layout() == nullptr || host->layout()->count() > 0) {
-    return;
-  }
-  host->show();
-  auto *layout = qobject_cast<QVBoxLayout *>(host->layout());
-  if (layout == nullptr) {
-    return;
-  }
-  auto *enabled = new QCheckBox(tr("Use Android phone screens"), host);
-  enabled->setObjectName(QStringLiteral("android-phones-enabled"));
-  enabled->setChecked(featureEnabled());
-  auto *pair = new QPushButton(tr("Pair wireless debugging"), host);
-  pair->setObjectName(QStringLiteral("android-phones-pair"));
-  auto *toggle = new QToolButton(host);
-  toggle->setObjectName(QStringLiteral("android-phones-details"));
-  toggle->setText(tr("Settings / Devices"));
-  toggle->setCheckable(true);
-  toggle->setChecked(false);
-  toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  toggle->setArrowType(Qt::RightArrow);
-  auto *bar = new QHBoxLayout();
-  bar->setContentsMargins(0, 0, 0, 0);
-  bar->addWidget(enabled);
-  bar->addWidget(pair);
-  bar->addWidget(toggle);
-  bar->addStretch(1);
-  layout->addLayout(bar);
-
-  auto *details = new QWidget(host);
-  details->setObjectName(QStringLiteral("phone-details"));
-  auto *detailsLayout = new QVBoxLayout(details);
-  detailsLayout->setContentsMargins(0, 0, 0, 0);
-  auto *limit = new QLabel(limitationText(), details);
-  limit->setWordWrap(true);
-  auto *adb = new QLineEdit(Settings::value(Settings::Gui::AdbExecutable).toString(), details);
-  adb->setPlaceholderText(tr("adb path, or empty to search PATH"));
-  auto *scrcpy = new QLineEdit(Settings::value(Settings::Gui::ScrcpyExecutable).toString(), details);
-  scrcpy->setPlaceholderText(tr("scrcpy path, or empty to search PATH and /opt/scrcpy-v5.0.1"));
-  auto *paths = new QFormLayout();
-  paths->addRow(tr("adb"), adb);
-  paths->addRow(tr("scrcpy"), scrcpy);
-  detailsLayout->addWidget(limit);
-  detailsLayout->addLayout(paths);
-  auto *scroll = new QScrollArea(details);
-  scroll->setWidgetResizable(true);
-  scroll->setMaximumHeight(88);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  auto *rosterHost = new QWidget(scroll);
-  auto *roster = new QVBoxLayout(rosterHost);
-  roster->setObjectName(QStringLiteral("phone-roster"));
-  roster->setContentsMargins(0, 0, 0, 0);
-  scroll->setWidget(rosterHost);
-  detailsLayout->addWidget(scroll);
-  details->hide();
-  layout->addWidget(details);
-
-  const auto syncPhoneChrome = [enabled, pair, toggle, details]() {
-    const bool on = enabled->isChecked();
-    pair->setVisible(on);
-    toggle->setVisible(on);
-    details->setVisible(on && toggle->isChecked());
-    toggle->setArrowType(toggle->isChecked() ? Qt::DownArrow : Qt::RightArrow);
-  };
-  connect(toggle, &QToolButton::toggled, this, [syncPhoneChrome](bool) { syncPhoneChrome(); });
-  syncPhoneChrome();
-  connect(enabled, &QCheckBox::toggled, this, [this, syncPhoneChrome](bool checked) {
-    syncPhoneChrome();
+  connect(widget, &MonitorLayoutWidget::registerPhoneRequested, this, &PhoneController::registerPhone);
+  connect(widget, &MonitorLayoutWidget::placePhoneRequested, this, [this](const QString &id) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    if (!record->placed) {
+      const auto origin = placeBelowExisting(currentRects(), record->width, record->height);
+      record->originX = origin.x;
+      record->originY = origin.y;
+      record->placed = true;
+      store.save(*record);
+    }
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(widget, &MonitorLayoutWidget::removePhoneFromLayoutRequested, this, [this](const QString &id) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    record->placed = false;
+    store.save(*record);
+    conceal(id);
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(widget, &MonitorLayoutWidget::showHidePhoneRequested, this, [this](const QString &id) {
+    auto &runtime = runtimeFor(id);
+    if (runtime.state.phase == SessionPhase::Visible || runtime.phoneMapped) {
+      conceal(id);
+      return;
+    }
+    for (const auto &edge : m_armedEdges) {
+      if (edge.phoneId != id) {
+        continue;
+      }
+      const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
+      const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
+                                 ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
+                                 : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
+      enterPhone(id, 0.5, monitor, edge.side, trigger);
+      return;
+    }
+    noteStatus(tr("Drag the phone onto a free edge of this computer before showing its window."));
+  });
+  connect(widget, &MonitorLayoutWidget::openPhoneControlsRequested, this, [this](const QString &id) {
+    auto &runtime = runtimeFor(id);
+    runtime.controlsOpened = true;
+    if (runtime.state.phase == SessionPhase::Visible && ensureBezelHelper()) {
+      sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
+      return;
+    }
+    if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
+      runtime.bezel->show();
+      runtime.bezel->raise();
+      runtime.bezel->activateWindow();
+      return;
+    }
+    for (const auto &edge : m_armedEdges) {
+      if (edge.phoneId != id) {
+        continue;
+      }
+      const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
+      const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
+                                 ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
+                                 : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
+      enterPhone(id, 0.5, monitor, edge.side, trigger);
+      return;
+    }
+    noteStatus(tr("Drag the phone onto a free edge of this computer before opening its controls."));
+  });
+  connect(widget, &MonitorLayoutWidget::openPhoneAppsRequested, this, [this, widget](const QString &id) {
+    openPinnedApps(id, widget);
+  });
+  connect(widget, &MonitorLayoutWidget::openPhoneClipboardRequested, this, [this](const QString &id) {
+    openClipboardEditor(id);
+  });
+  connect(widget, &MonitorLayoutWidget::pinPhoneRequested, this, [this](const QString &id) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    *record = applyPhonePinButton(*record, !record->pinned);
+    store.save(*record);
+    runtimeFor(id).hideMode = record->hideMode;
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(widget, &MonitorLayoutWidget::phoneRenamed, this, [this](const QString &id, const QString &name) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    *record = applyPhoneRename(*record, name);
+    store.save(*record);
+    if (auto *bezel = runtimeFor(id).bezel) {
+      bezel->setDisplayName(phoneDisplayName(*record));
+    }
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(
+      widget, &MonitorLayoutWidget::phoneHideModeChanged, this,
+      [this](const QString &id, const QString &mode, int delayMs) {
+        PhoneStore store(Settings::store());
+        auto record = store.phone(id);
+        if (!record.has_value()) {
+          return;
+        }
+        const auto oldMode = record->hideMode;
+        *record = applyPhoneHideModeChoice(*record, mode, delayMs);
+        store.save(*record);
+        runtimeFor(id).hideMode = record->hideMode;
+        runtimeFor(id).autoHideDelayMs = record->autoHideDelayMs;
+        noteHideModeChange(id, oldMode);
+        refreshPanels();
+        refreshEdges();
+      }
+  );
+  connect(widget, &MonitorLayoutWidget::androidPhonesToggled, this, [this](bool checked) {
     Settings::setValue(Settings::Gui::AndroidPhones, checked);
     if (checked) {
       m_pollTimer->setInterval(2000);
@@ -924,13 +962,7 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
     }
     refreshPanels();
   });
-  connect(adb, &QLineEdit::editingFinished, this, [adb]() {
-    Settings::setValue(Settings::Gui::AdbExecutable, adb->text().trimmed());
-  });
-  connect(scrcpy, &QLineEdit::editingFinished, this, [scrcpy]() {
-    Settings::setValue(Settings::Gui::ScrcpyExecutable, scrcpy->text().trimmed());
-  });
-  connect(pair, &QPushButton::clicked, this, [this, widget]() {
+  connect(widget, &MonitorLayoutWidget::pairWirelessRequested, this, [this, widget]() {
     PairingDialog dialog(widget);
     if (dialog.exec() != QDialog::Accepted) {
       return;
@@ -961,6 +993,33 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
       });
     });
   });
+  ensurePanel(widget);
+  refreshPanels();
+  refreshEdges();
+}
+
+void PhoneController::openMonitorLayout(QWidget *parent)
+{
+  if (m_layoutDialog == nullptr) {
+    m_layoutDialog = new MonitorLayoutDialog(m_config, parent);
+    m_layoutDialog->setAttribute(Qt::WA_DeleteOnClose);
+    bind(m_layoutDialog->layoutWidget());
+    connect(m_layoutDialog, &QObject::destroyed, this, [this]() { m_layoutDialog = nullptr; });
+  }
+  m_layoutDialog->show();
+  m_layoutDialog->raise();
+  m_layoutDialog->activateWindow();
+}
+
+void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
+{
+  if (widget == nullptr) {
+    return;
+  }
+  widget->phonePanel();
+  if (auto *enabled = widget->findChild<QCheckBox *>(QStringLiteral("android-phones-enabled"))) {
+    enabled->setChecked(featureEnabled());
+  }
 }
 
 QList<LayoutScreen> PhoneController::currentScreens() const
@@ -2547,164 +2606,128 @@ void PhoneController::refreshPanels()
 {
   PhoneStore store(Settings::store());
   const auto records = store.phones();
-  QStringList signatureParts;
-  signatureParts.append(featureEnabled() ? QStringLiteral("on") : QStringLiteral("off"));
-  for (const auto &device : m_devices) {
-    signatureParts.append(
-        device.id + QLatin1Char('|') + device.stateDetail + QLatin1Char('|') +
-        (device.online ? QStringLiteral("1") : QStringLiteral("0"))
-    );
-  }
-  for (const auto &record : records) {
-    signatureParts.append(QStringLiteral("saved:") + record.id);
-  }
-  const auto signature = signatureParts.join(QLatin1Char(';'));
   QList<PhoneLayoutItem> placed;
-  for (const auto &record : records) {
-    if (!record.placed || !featureEnabled()) {
-      continue;
+  QList<deskflow::gui::PhoneWorkspaceDevice> devices;
+  const auto screens = currentScreens();
+  const auto bridges = phoneBridges(screens, currentPhones());
+  const auto edges = hotEdges(screens, currentPhones());
+
+  auto transportOf = [](const ResolvedDevice &device) {
+    if (device.usb) {
+      return QStringLiteral("USB");
     }
+    if (device.wireless) {
+      return QStringLiteral("Wi-Fi");
+    }
+    return device.stateDetail;
+  };
+
+  for (const auto &record : records) {
     bool online = false;
+    QString transport;
+    QString serial = record.id;
     for (const auto &device : m_devices) {
       if (device.id == record.id) {
         online = device.online;
+        transport = transportOf(device);
+        serial = device.scrcpySerial.isEmpty() ? device.id : device.scrcpySerial;
       }
     }
-    PhoneLayoutItem item;
-    item.id = record.id;
-    item.label = phoneDisplayName(record);
-    item.placed = true;
-    item.online = online;
-    item.originX = record.originX;
-    item.originY = record.originY;
-    item.width = record.width;
-    item.height = record.height;
-    placed.append(item);
+    if (record.placed && featureEnabled()) {
+      PhoneLayoutItem item;
+      item.id = record.id;
+      item.label = phoneDisplayName(record);
+      item.placed = true;
+      item.online = online;
+      item.originX = record.originX;
+      item.originY = record.originY;
+      item.width = record.width;
+      item.height = record.height;
+      placed.append(item);
+    }
+    if (!featureEnabled()) {
+      continue;
+    }
+    deskflow::gui::PhoneWorkspaceDevice row;
+    row.id = record.id;
+    row.label = phoneDisplayName(record);
+    row.model = record.model;
+    row.serial = serial;
+    row.transport = transport.isEmpty() ? tr("Offline") : transport;
+    row.registered = true;
+    row.online = online;
+    row.placed = record.placed;
+    row.pinned = record.pinned;
+    row.hideMode = record.hideMode;
+    row.autoHideDelayMs = record.autoHideDelayMs;
+    row.battery = runtimeFor(record.id).battery;
+    row.originX = record.originX;
+    row.originY = record.originY;
+    row.width = record.width;
+    row.height = record.height;
+    row.pinnedApps = record.apps.size();
+    QStringList edgeNames;
+    for (const auto &edge : edges) {
+      if (edge.phoneId != record.id) {
+        continue;
+      }
+      switch (edge.side) {
+      case ScreenEdge::Left:
+        edgeNames.append(tr("Left"));
+        break;
+      case ScreenEdge::Right:
+        edgeNames.append(tr("Right"));
+        break;
+      case ScreenEdge::Top:
+        edgeNames.append(tr("Top"));
+        break;
+      case ScreenEdge::Bottom:
+        edgeNames.append(tr("Bottom"));
+        break;
+      }
+    }
+    edgeNames.removeDuplicates();
+    row.hotEdges = edgeNames.join(QStringLiteral(" ↔ "));
+    if (const auto bridge = phoneBridgeFor(bridges, record.id); bridge.has_value()) {
+      row.passThroughTarget = bridge->computerB;
+    }
+    devices.append(row);
   }
+
+  if (featureEnabled()) {
+    for (const auto &device : m_devices) {
+      bool registered = false;
+      for (const auto &record : records) {
+        if (record.id == device.id) {
+          registered = true;
+          break;
+        }
+      }
+      if (registered) {
+        continue;
+      }
+      deskflow::gui::PhoneWorkspaceDevice row;
+      row.id = device.id;
+      row.label = device.label;
+      row.model = device.model;
+      row.serial = device.scrcpySerial.isEmpty() ? device.id : device.scrcpySerial;
+      row.transport = transportOf(device);
+      row.stateDetail =
+          device.online ? row.transport
+                        : (device.stateDetail == QLatin1String("unauthorized") ? tr("Unauthorized") : tr("Offline"));
+      row.registered = false;
+      row.online = device.online;
+      devices.append(row);
+    }
+  }
+
   for (auto &panel : m_panels) {
     if (panel.widget == nullptr) {
       continue;
     }
     panel.widget->setPhoneLayouts(featureEnabled() ? placed : QList<PhoneLayoutItem>{});
-    if (panel.signature == signature) {
-      continue;
-    }
-    panel.signature = signature;
+    panel.widget->setPhoneDevices(featureEnabled() ? devices : QList<deskflow::gui::PhoneWorkspaceDevice>{});
     ensurePanel(panel.widget);
-    auto *roster = panel.widget->phonePanel()->findChild<QVBoxLayout *>(QStringLiteral("phone-roster"));
-    if (roster == nullptr) {
-      continue;
-    }
-    while (QLayoutItem *item = roster->takeAt(0)) {
-      if (auto *widget = item->widget()) {
-        widget->deleteLater();
-      }
-      delete item;
-    }
-    if (!featureEnabled()) {
-      continue;
-    }
-    QList<PhoneRosterEntry> rows;
-    for (const auto &device : m_devices) {
-      PhoneRosterEntry row;
-      row.id = device.id;
-      row.label = device.label;
-      row.online = device.online;
-      bool registered = false;
-      for (const auto &record : records) {
-        if (record.id == device.id) {
-          registered = true;
-        }
-      }
-      row.registered = registered;
-      if (!device.online) {
-        row.detail = device.stateDetail == QLatin1String("unauthorized") ? tr("Unauthorized") : tr("Offline");
-      } else if (device.usb) {
-        row.detail = tr("USB");
-      } else {
-        row.detail = tr("Wireless");
-      }
-      rows.append(row);
-    }
-    for (const auto &record : records) {
-      bool seen = false;
-      for (const auto &row : rows) {
-        if (row.id == record.id) {
-          seen = true;
-        }
-      }
-      if (seen) {
-        continue;
-      }
-      PhoneRosterEntry row;
-      row.id = record.id;
-      row.label = phoneDisplayName(record);
-      row.registered = true;
-      row.online = false;
-      row.detail = tr("Offline");
-      rows.append(row);
-    }
-    if (rows.isEmpty()) {
-      auto *empty = new QLabel(
-          tr("No Android phones yet. Plug one in with USB debugging, or pair wireless debugging."),
-          panel.widget->phonePanel()
-      );
-      empty->setWordWrap(true);
-      roster->addWidget(empty);
-    }
-    for (const auto &row : rows) {
-      auto *line = new QWidget(panel.widget->phonePanel());
-      auto *lineLayout = new QHBoxLayout(line);
-      lineLayout->setContentsMargins(0, 0, 0, 0);
-      auto *name = new QLabel(QStringLiteral("%1 — %2").arg(row.label, row.detail), line);
-      name->setToolTip(row.id);
-      lineLayout->addWidget(name);
-      if (!row.registered) {
-        auto *button = new QPushButton(tr("Register"), line);
-        const auto id = row.id;
-        connect(button, &QPushButton::clicked, this, [this, id]() { registerPhone(id); });
-        lineLayout->addWidget(button);
-      } else {
-        const auto id = row.id;
-        if (row.online) {
-          auto *controls = new QPushButton(tr("Controls"), line);
-          connect(controls, &QPushButton::clicked, this, [this, id]() {
-            auto &runtime = runtimeFor(id);
-            runtime.controlsOpened = true;
-            if (runtime.state.phase == SessionPhase::Visible && ensureBezelHelper()) {
-              sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
-              return;
-            }
-            if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
-              runtime.bezel->show();
-              runtime.bezel->raise();
-              runtime.bezel->activateWindow();
-              return;
-            }
-            for (const auto &edge : m_armedEdges) {
-              if (edge.phoneId != id) {
-                continue;
-              }
-              const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-              const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
-                                         ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
-                                         : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
-              enterPhone(id, 0.5, monitor, edge.side, trigger);
-              return;
-            }
-            noteStatus(tr("Drag the phone onto a free edge of this computer before opening its controls."));
-          });
-          lineLayout->addWidget(controls);
-        }
-        auto *rename = new QPushButton(tr("Rename"), line);
-        connect(rename, &QPushButton::clicked, this, [this, id]() { renamePhone(id); });
-        lineLayout->addWidget(rename);
-        auto *button = new QPushButton(tr("Unregister"), line);
-        connect(button, &QPushButton::clicked, this, [this, id]() { unregisterPhone(id); });
-        lineLayout->addWidget(button);
-      }
-      roster->addWidget(line);
-    }
   }
 }
 

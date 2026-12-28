@@ -9,6 +9,9 @@
 #include "deskflow/MonitorSnap.h"
 #include "gui/config/LayoutClients.h"
 #include "gui/config/ServerConfig.h"
+#include "gui/layout/LayoutSelection.h"
+#include "gui/layout/LayoutUndoStack.h"
+#include "gui/layout/LayoutWorkspaceModel.h"
 #include "gui/phone/PhoneTypes.h"
 
 #include <QList>
@@ -25,8 +28,13 @@ class QLabel;
 class QPainter;
 class QPushButton;
 class QSpinBox;
+class QSplitter;
+class QTimer;
 class QToolButton;
 class QVBoxLayout;
+class ScreenActionPanel;
+class ScreenListPanel;
+class ScreenPropertyPanel;
 
 //! Drag computers so their monitors share one virtual desktop.
 class MonitorLayoutWidget : public QWidget
@@ -39,6 +47,7 @@ public:
   void reloadFromConfig();
   void reloadDiscovery();
   void setPhoneLayouts(const QList<deskflow::phone::PhoneLayoutItem> &phones);
+  void setPhoneDevices(const QList<deskflow::gui::PhoneWorkspaceDevice> &devices);
   void setPhoneStatus(const QString &status);
   QWidget *phonePanel();
   void applyReportedGeometry(const QString &computer, const QString &body);
@@ -83,6 +92,38 @@ public:
     return m_fontSize;
   }
 
+  deskflow::gui::LayoutSelection currentSelection() const
+  {
+    return m_selection;
+  }
+
+  ScreenListPanel *screenListPanel() const
+  {
+    return m_screenList;
+  }
+
+  ScreenPropertyPanel *screenPropertyPanel() const
+  {
+    return m_propertyPanel;
+  }
+
+  ScreenActionPanel *screenActionPanel() const
+  {
+    return m_actionPanel;
+  }
+
+  void selectItem(const deskflow::gui::LayoutSelection &selection, bool focusCanvas);
+  void undoLayout();
+  void redoLayout();
+  bool canUndoLayout() const;
+  bool canRedoLayout() const;
+  void fitAllScreens();
+  void focusSelection(bool pulse);
+  QList<deskflow::gui::PhoneWorkspaceDevice> phoneDevices() const
+  {
+    return m_phoneDevices;
+  }
+
 Q_SIGNALS:
   void layoutChanged();
   //! The internal monitor layout was committed to the general config and the caller's ServerConfig.
@@ -92,6 +133,19 @@ Q_SIGNALS:
   void phoneMoved(const QString &id, int originX, int originY);
   void unregisterPhoneRequested(const QString &id);
   void renamePhoneRequested(const QString &id);
+  void selectionChanged(const deskflow::gui::LayoutSelection &selection);
+  void registerPhoneRequested(const QString &id);
+  void placePhoneRequested(const QString &id);
+  void removePhoneFromLayoutRequested(const QString &id);
+  void showHidePhoneRequested(const QString &id);
+  void openPhoneControlsRequested(const QString &id);
+  void openPhoneAppsRequested(const QString &id);
+  void openPhoneClipboardRequested(const QString &id);
+  void pinPhoneRequested(const QString &id);
+  void phoneRenamed(const QString &id, const QString &name);
+  void phoneHideModeChanged(const QString &id, const QString &mode, int delayMs);
+  void androidPhonesToggled(bool enabled);
+  void pairWirelessRequested();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -103,6 +157,8 @@ protected:
   void leaveEvent(QEvent *event) override;
   bool eventFilter(QObject *watched, QEvent *event) override;
   bool event(QEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
+  void showEvent(QShowEvent *event) override;
 
 private:
   struct Transform
@@ -114,6 +170,7 @@ private:
 
   LayoutMonitor defaultMonitor(const QString &name) const;
   Transform viewTransform() const;
+  QRect canvasRect() const;
   int computerAt(const QPointF &widgetPoint, bool includeServer) const;
   int snapThreshold(const Transform &transform) const;
   void moveComputer(int index, int originX, int originY, bool enableSnap);
@@ -164,7 +221,25 @@ private:
   void commitPhoneMove();
   void paintPhones(QPainter *painter, const Transform &transform) const;
   void paintPhoneHotEdges(QPainter *painter, const Transform &transform) const;
+  void paintPulse(QPainter *painter, const Transform &transform) const;
   void ensurePhoneChrome();
+  void setupWorkspace();
+  void restoreSplitterSizes();
+  void persistSplitterSizes();
+  void rebuildWorkspaceModel();
+  void refreshWorkspace();
+  void applyCanvasSelection();
+  void emitSelectionChanged();
+  deskflow::gui::LayoutUndoSnapshot captureSnapshot(const QString &label) const;
+  void applySnapshot(const deskflow::gui::LayoutUndoSnapshot &snapshot);
+  void recordUndo(const QString &label);
+  void beginGesture();
+  void endGesture(const QString &label);
+  QString switchEdgesSummary(const QString &computer) const;
+  QString hoverEdgeToolTip(const QPoint &widgetPoint) const;
+  void snapSelectionToNeighbor();
+  int computerIndexByName(const QString &name) const;
+  bool canvasContains(const QPointF &widgetPoint) const;
 
   ServerConfig &m_config;
   QList<LayoutComputer> m_layout;
@@ -174,24 +249,33 @@ private:
   QString m_serverName;
   QWidget *m_controls = nullptr;
   QCheckBox *m_enabled = nullptr;
+  QCheckBox *m_androidEnabled = nullptr;
+  QPushButton *m_pairWireless = nullptr;
+  QPushButton *m_undoButton = nullptr;
+  QPushButton *m_redoButton = nullptr;
+  QPushButton *m_fitAll = nullptr;
   QSpinBox *m_snap = nullptr;
   QSpinBox *m_fontSizeBox = nullptr;
   int m_snapPixels = deskflow::kDefaultSnapScreenPixels;
   int m_fontSize = 14;
   QLabel *m_hint = nullptr;
   QToolButton *m_help = nullptr;
-  QLabel *m_discoveryLabel = nullptr;
   QLabel *m_status = nullptr;
   QLabel *m_phoneStatus = nullptr;
   QWidget *m_phonePanel = nullptr;
-  QWidget *m_discoveryHost = nullptr;
-  QVBoxLayout *m_discoveryLayout = nullptr;
-  QPushButton *m_participation = nullptr;
-  QPushButton *m_stackFront = nullptr;
-  QPushButton *m_stackUp = nullptr;
-  QPushButton *m_stackDown = nullptr;
-  QPushButton *m_stackBack = nullptr;
-  QLabel *m_originLabel = nullptr;
+  QSplitter *m_splitter = nullptr;
+  QSplitter *m_inspectorSplitter = nullptr;
+  QWidget *m_canvasHost = nullptr;
+  ScreenListPanel *m_screenList = nullptr;
+  ScreenPropertyPanel *m_propertyPanel = nullptr;
+  ScreenActionPanel *m_actionPanel = nullptr;
+  deskflow::gui::LayoutWorkspaceModel m_model;
+  deskflow::gui::LayoutSelection m_selection;
+  deskflow::gui::LayoutUndoStack m_undo;
+  deskflow::gui::LayoutUndoSnapshot m_gestureStart;
+  bool m_gestureOpen = false;
+  bool m_applyingUndo = false;
+  QList<deskflow::gui::PhoneWorkspaceDevice> m_phoneDevices;
   struct NameChip
   {
     int index = -1;
@@ -201,8 +285,6 @@ private:
   //! A computer in the stack currently fanned open, or -1. Cards stay on that screen.
   int m_fanGroup = -1;
   bool m_reloading = false;
-  QSpinBox *m_originX = nullptr;
-  QSpinBox *m_originY = nullptr;
   int m_dragIndex = -1;
   int m_dragMonitor = -1;
   int m_selected = -1;
@@ -216,5 +298,10 @@ private:
   double m_freeY = 0.0;
   QPointF m_dragLast;
   bool m_updatingOrigin = false;
+  bool m_syncingWorkspace = false;
+  double m_viewPanX = 0.0;
+  double m_viewPanY = 0.0;
+  QTimer *m_pulseTimer = nullptr;
+  int m_pulseTicks = 0;
   std::vector<deskflow::SnapGuide> m_guides;
 };

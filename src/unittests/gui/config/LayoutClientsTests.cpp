@@ -33,7 +33,7 @@ void showFixedLayout(ServerConfigDialog &dialog)
 {
   dialog.show();
   dialog.setWindowState(Qt::WindowNoState);
-  dialog.resize(1200, 900);
+  dialog.resize(1400, 960);
   QApplication::processEvents();
 }
 
@@ -64,7 +64,7 @@ bool dragPlacedComputer(QWidget *dialog, MonitorLayoutWidget *layout, const QStr
   tabs->setCurrentWidget(layout);
   dialog->show();
   dialog->setWindowState(Qt::WindowNoState);
-  dialog->resize(1200, 900);
+  dialog->resize(1400, 960);
   QApplication::processEvents();
   const QPoint start = layout->placedComputerCenter(name);
   if (!layout->rect().contains(start)) {
@@ -496,7 +496,7 @@ void LayoutClientsTests::stackHoverStaysOnTheFrame()
   config.setMonitorLayout(stacked);
   config.setUseMonitorLayout(true);
   MonitorLayoutWidget widget(config);
-  widget.resize(1100, 720);
+  widget.resize(1600, 960);
   widget.show();
   QApplication::processEvents();
 
@@ -586,7 +586,7 @@ void LayoutClientsTests::renderPreview()
   config.setUseMonitorLayout(true);
 
   MonitorLayoutWidget widget(config);
-  widget.resize(1100, 820);
+  widget.resize(1600, 960);
   widget.show();
   QApplication::processEvents();
   QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
@@ -620,7 +620,7 @@ void LayoutClientsTests::renderPreview()
   stackConfig.setMonitorLayout(stacked);
   stackConfig.setUseMonitorLayout(true);
   MonitorLayoutWidget stackWidget(stackConfig);
-  stackWidget.resize(1100, 720);
+  stackWidget.resize(1600, 960);
   stackWidget.show();
   QApplication::processEvents();
   QImage idle(stackWidget.size(), QImage::Format_ARGB32_Premultiplied);
@@ -719,7 +719,7 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   config.setUseMonitorLayout(true);
   config.setMonitorLayout({work, client});
   MonitorLayoutWidget widget(config);
-  widget.resize(900, 700);
+  widget.resize(1500, 900);
   widget.show();
   QApplication::processEvents();
 
