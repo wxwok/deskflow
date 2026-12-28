@@ -640,7 +640,8 @@ QList<HotEdge> hotEdges(const QList<LayoutScreen> &screens, const QList<PhoneLay
         }
         QList<Range> blocked;
         for (const auto &other : screens) {
-          if (other.server || other.local.width() < 1 || other.local.height() < 1) {
+          // Offline and disabled computers stay in the layout, but they do not own switch edges.
+          if (other.server || !other.online || other.disabled || other.local.width() < 1 || other.local.height() < 1) {
             continue;
           }
           int otherBegin = 0;

@@ -95,6 +95,10 @@ private Q_SLOTS:
   void unregisteredOrOfflinePhoneDoesNotArmAnEdge();
   void edgeMapsToThePhoneOnThatSide();
   void occupiedEdgeIsLeftToTheExistingComputer();
+  void offlineComputerDoesNotBlockPhoneHotEdges();
+  void onlineComputerYieldsPhoneHotEdges();
+  void disabledComputerDoesNotBlockPhoneHotEdges();
+  void partialOnlineComputerStillLeavesTheUncoveredPhoneSpan();
   void dockStaysOnTheEdgeWhenTheAspectChanges();
   void pointerAlignKeepsTheFlushEdge();
   void bezelAndDragCountAsInside();
@@ -312,6 +316,99 @@ void PhoneLogicTests::occupiedEdgeIsLeftToTheExistingComputer()
   screens.append(sur3);
   const auto phone = phoneAt(QStringLiteral("ABC123"), -1080, 0, 1080, 1920);
   QVERIFY(hotEdges(screens, {phone}).isEmpty());
+}
+
+namespace {
+
+QList<LayoutScreen> workCornerWithSp7()
+{
+  // work is L-shaped: a wide top monitor and a narrower lower monitor.
+  // sp7 and the phone sit in the missing corner and touch both free edges.
+  const auto top = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("top"), QRect(0, 0, 1920, 1080), QRect(0, 0, 1920, 1080)
+  );
+  const auto lower = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("lower"), QRect(0, 1080, 1200, 1080),
+      QRect(0, 1080, 1200, 1080)
+  );
+  auto sp7 = layoutScreenFromMonitor(
+      QStringLiteral("sp7"), false, 1200, 1080, QStringLiteral("sp7"), QRect(0, 0, 1920, 1080),
+      QRect(1200, 1080, 1920, 1080)
+  );
+  return {top, lower, sp7};
+}
+
+const HotEdge *edgeOn(const QList<HotEdge> &edges, ScreenEdge side, const QString &monitorName)
+{
+  for (const auto &edge : edges) {
+    if (edge.side == side && edge.monitorName == monitorName) {
+      return &edge;
+    }
+  }
+  return nullptr;
+}
+
+} // namespace
+
+void PhoneLogicTests::offlineComputerDoesNotBlockPhoneHotEdges()
+{
+  auto screens = workCornerWithSp7();
+  screens[2].online = false;
+  const auto phone = phoneAt(QStringLiteral("G977N"), 1200, 1080, 1080, 1080);
+  const auto edges = hotEdges(screens, {phone});
+  QCOMPARE(edges.size(), 2);
+  const auto *bottom = edgeOn(edges, ScreenEdge::Bottom, QStringLiteral("top"));
+  const auto *right = edgeOn(edges, ScreenEdge::Right, QStringLiteral("lower"));
+  QVERIFY(bottom != nullptr);
+  QVERIFY(right != nullptr);
+  QCOMPARE(bottom->alongBegin, 1200);
+  QCOMPARE(bottom->alongEnd, 1920);
+  QCOMPARE(right->alongBegin, 1080);
+  QCOMPARE(right->alongEnd, 2160);
+}
+
+void PhoneLogicTests::onlineComputerYieldsPhoneHotEdges()
+{
+  auto screens = workCornerWithSp7();
+  screens[2].online = true;
+  const auto phone = phoneAt(QStringLiteral("G977N"), 1200, 1080, 1080, 1080);
+  QVERIFY(hotEdges(screens, {phone}).isEmpty());
+}
+
+void PhoneLogicTests::disabledComputerDoesNotBlockPhoneHotEdges()
+{
+  auto screens = workCornerWithSp7();
+  screens[2].online = true;
+  screens[2].disabled = true;
+  const auto phone = phoneAt(QStringLiteral("G977N"), 1200, 1080, 1080, 1080);
+  QCOMPARE(hotEdges(screens, {phone}).size(), 2);
+}
+
+void PhoneLogicTests::partialOnlineComputerStillLeavesTheUncoveredPhoneSpan()
+{
+  const auto work = layoutScreenFromMonitor(
+      QStringLiteral("work"), true, 0, 0, QStringLiteral("work"), QRect(0, 0, 1920, 1080), QRect(0, 0, 1920, 1080)
+  );
+  // Online sp7 covers y=0..840 of work's right edge, leaving y=840..1080 for the phone.
+  auto sp7 = layoutScreenFromMonitor(
+      QStringLiteral("sp7"), false, 1920, 0, QStringLiteral("sp7"), QRect(0, 0, 1920, 840), QRect(1920, 0, 1920, 840)
+  );
+  const auto phone = phoneAt(QStringLiteral("G977N"), 1920, 0, 1080, 1920);
+
+  auto offline = sp7;
+  offline.online = false;
+  const auto open = hotEdges({work, offline}, {phone});
+  QCOMPARE(open.size(), 1);
+  QCOMPARE(open.first().side, ScreenEdge::Right);
+  QCOMPARE(open.first().alongBegin, 0);
+  QCOMPARE(open.first().alongEnd, 1080);
+
+  const auto partial = hotEdges({work, sp7}, {phone});
+  QCOMPARE(partial.size(), 1);
+  QCOMPARE(partial.first().side, ScreenEdge::Right);
+  QCOMPARE(partial.first().alongBegin, 840);
+  QCOMPARE(partial.first().alongEnd, 1080);
+  QVERIFY(partial.first().alongEnd - partial.first().alongBegin >= 32);
 }
 
 void PhoneLogicTests::dockStaysOnTheEdgeWhenTheAspectChanges()

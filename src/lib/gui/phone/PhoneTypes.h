@@ -186,6 +186,10 @@ struct LayoutScreen
   QString computer;
   QString monitorName;
   bool server = false;
+  //! Connected clients and the local server are online. Offline computers stay in the layout.
+  bool online = true;
+  //! Disabled computers stay placed, but they do not take pointer-switch edges.
+  bool disabled = false;
   int originX = 0;
   int originY = 0;
   //! Operating-system monitor rectangle, used to dock the scrcpy window.
