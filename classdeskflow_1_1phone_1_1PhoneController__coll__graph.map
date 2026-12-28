@@ -1,0 +1,5 @@
+<map id="deskflow::phone::PhoneController" name="deskflow::phone::PhoneController">
+<area shape="rect" id="Node000001" title="Discovers phones, registers them on the monitor layout, and docks official scrcpy." alt="" coords="5,78,222,103"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="79,5,148,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="115,44,116,79,111,77,112,48"/>
+</map>

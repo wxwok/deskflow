@@ -1,0 +1,8 @@
+var searchData=
+[
+  ['z_0',['z',['../structLayoutComputer.html#a7af708eaaf39070f80970b1c6a1774cb',1,'LayoutComputer::z'],['../structdeskflow_1_1server_1_1Config_1_1MonitorPlacement.html#a2a953d29e95ae55842c8bbd9a1615114',1,'deskflow::server::Config::MonitorPlacement::z'],['../structdeskflow_1_1StackCandidate.html#a0b2bead1ccd2cf98736955354df8a6a5',1,'deskflow::StackCandidate::z'],['../structMonitorLayout_1_1Placement.html#a4f6e7b4ba2cff9a75691690182227e43',1,'MonitorLayout::Placement::z'],['../structMonitorLayout_1_1StackMember.html#a47fb455ec74c3bad47441f951083fbbc',1,'MonitorLayout::StackMember::z']]],
+  ['zonebottom_1',['zoneBottom',['../structdeskflow_1_1ReleaseSwitchEdge.html#ad6ebdcb015062cc97b2ac379a992bb2b',1,'deskflow::ReleaseSwitchEdge::zoneBottom'],['../structdeskflow_1_1ReleaseBarrierSegment.html#a170d09abd19fe2c0acbbf425ac89e596',1,'deskflow::ReleaseBarrierSegment::zoneBottom']]],
+  ['zoneleft_2',['zoneLeft',['../structdeskflow_1_1ReleaseSwitchEdge.html#a3bc40ff03d9d87da96f64be9ec4f02fe',1,'deskflow::ReleaseSwitchEdge::zoneLeft'],['../structdeskflow_1_1ReleaseBarrierSegment.html#a1fd205896e4a460d5c686a9014222b04',1,'deskflow::ReleaseBarrierSegment::zoneLeft']]],
+  ['zoneright_3',['zoneRight',['../structdeskflow_1_1ReleaseSwitchEdge.html#adf9b8d2ad28605396701f8a6df5d04cd',1,'deskflow::ReleaseSwitchEdge::zoneRight'],['../structdeskflow_1_1ReleaseBarrierSegment.html#ac7e9e255180bfa5ca4e632326df66410',1,'deskflow::ReleaseBarrierSegment::zoneRight']]],
+  ['zonetop_4',['zoneTop',['../structdeskflow_1_1ReleaseSwitchEdge.html#a0b5ba0f9e80d0e871f008f4f6941283d',1,'deskflow::ReleaseSwitchEdge::zoneTop'],['../structdeskflow_1_1ReleaseBarrierSegment.html#ad2d33fb647a57cbd9bbb21c3d2d68900',1,'deskflow::ReleaseBarrierSegment::zoneTop']]]
+];

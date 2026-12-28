@@ -1,0 +1,5 @@
+<map id="deskflow::phone::SessionStep" name="deskflow::phone::SessionStep">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,114,203,139"/>
+<area shape="rect" id="Node000002" href="$structdeskflow_1_1phone_1_1SessionState.html" title=" " alt="" coords="19,5,189,44"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="106,58,107,115,101,113,102,62"/>
+</map>

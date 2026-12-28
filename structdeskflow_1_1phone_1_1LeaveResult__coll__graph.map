@@ -1,0 +1,5 @@
+<map id="deskflow::phone::LeaveResult" name="deskflow::phone::LeaveResult">
+<area shape="rect" id="Node000001" title=" " alt="" coords="8,100,202,125"/>
+<area shape="rect" id="Node000002" href="$structdeskflow_1_1phone_1_1LeaveTracker.html" title=" " alt="" coords="5,5,205,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="107,44,108,101,102,99,103,48"/>
+</map>

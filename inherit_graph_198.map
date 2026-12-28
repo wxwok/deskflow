@@ -1,0 +1,19 @@
+<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
+<area shape="rect" id="Node000000" title=" " alt="" coords="5,179,78,203"/>
+<area shape="rect" id="Node000001" href="$classLogWidget.html" title=" " alt="" coords="198,5,282,30"/>
+<area shape="poly" id="edge166_Node000000_Node000001" title=" " alt="" coords="48,163,75,101,96,68,124,41,160,24,200,17,196,21,162,29,127,45,100,72,79,103,53,165"/>
+<area shape="rect" id="Node000002" href="$classMonitorLayoutWidget.html" title="Drag computers so their monitors share one virtual desktop." alt="" coords="168,55,312,79"/>
+<area shape="poly" id="edge167_Node000000_Node000002" title=" " alt="" coords="55,164,84,125,103,106,124,90,170,74,166,77,127,95,106,110,88,129,60,167"/>
+<area shape="rect" id="Node000003" href="$classSearchWidget.html" title=" " alt="" coords="188,104,292,129"/>
+<area shape="poly" id="edge168_Node000000_Node000003" title=" " alt="" coords="71,168,125,139,190,122,186,126,127,144,75,172"/>
+<area shape="rect" id="Node000004" href="$classSettingsDialogButtonBox.html" title=" " alt="" coords="156,153,324,178"/>
+<area shape="poly" id="edge169_Node000000_Node000004" title=" " alt="" coords="92,182,158,174,154,178,95,187"/>
+<area shape="rect" id="Node000005" href="$classdeskflow_1_1phone_1_1HotEdgeBar.html" title="Thin edge hint. The bar stays invisible until the pointer enters it." alt="" coords="143,203,337,227"/>
+<area shape="poly" id="edge170_Node000000_Node000005" title=" " alt="" coords="92,195,144,202,140,205,94,200"/>
+<area shape="rect" id="Node000006" href="$classdeskflow_1_1phone_1_1PhoneBatteryIcon.html" title=" " alt="" coords="126,252,354,277"/>
+<area shape="poly" id="edge171_Node000000_Node000006" title=" " alt="" coords="74,209,127,237,168,250,163,253,125,241,74,215"/>
+<area shape="rect" id="Node000007" href="$classdeskflow_1_1phone_1_1PhoneBezel.html" title=" " alt="" coords="144,301,336,326"/>
+<area shape="poly" id="edge172_Node000000_Node000007" title=" " alt="" coords="58,214,88,252,106,271,127,286,156,300,150,301,124,291,103,275,84,256,57,219"/>
+<area shape="rect" id="Node000008" href="$classdeskflow_1_1phone_1_1PhoneExitSensor.html" title="Sits on the desktop side of the bezel so leaving the phone can be seen without a global cursor." alt="" coords="148,350,332,389"/>
+<area shape="poly" id="edge173_Node000000_Node000008" title=" " alt="" coords="52,216,80,277,101,309,127,336,151,351,145,351,124,340,97,312,75,280,50,221"/>
+</map>

@@ -1,0 +1,24 @@
+var searchData=
+[
+  ['label_0',['label',['../structdeskflow_1_1phone_1_1ResolvedDevice.html#a83056afd389a2860ec591d4430b923b3',1,'deskflow::phone::ResolvedDevice::label'],['../structdeskflow_1_1phone_1_1PhoneApp.html#acf9b8162d9e2f49756d831a92bb36168',1,'deskflow::phone::PhoneApp::label'],['../structdeskflow_1_1phone_1_1PhoneRecord.html#a3a1d5c7b6d192922cd394b51f497306d',1,'deskflow::phone::PhoneRecord::label'],['../structdeskflow_1_1phone_1_1PhoneLayoutItem.html#a3ed180784012fe185cec9541ed1aed35',1,'deskflow::phone::PhoneLayoutItem::label'],['../structdeskflow_1_1phone_1_1PhoneRosterEntry.html#a743b0022a7ac0883b06b03df36335fc8',1,'deskflow::phone::PhoneRosterEntry::label']]],
+  ['language_1',['Language',['../structSettings_1_1Core.html#a438f42902d3451ced0dfd1ff83bb0d9a',1,'Settings::Core']]],
+  ['languagesync_2',['LanguageSync',['../structSettings_1_1Client.html#a50b1127b62ac5088157236dd298d623b',1,'Settings::Client']]],
+  ['lastversion_3',['LastVersion',['../structSettings_1_1Core.html#a22d636fbd1f06380f33e96831563a53b',1,'Settings::Core']]],
+  ['layout_4',['layout',['../structdeskflow_1_1AddComputerResult.html#a26769433b135b26673efe3d4c9b1ed6b',1,'deskflow::AddComputerResult']]],
+  ['layoutfontsize_5',['LayoutFontSize',['../structSettings_1_1InternalConfig.html#a64e300eb16df53e98d34e671a23511a6',1,'Settings::InternalConfig']]],
+  ['layoutx_6',['layoutX',['../structdeskflow_1_1phone_1_1LayoutScreen.html#a8a095b857b5733b079d09ab8d9af037c',1,'deskflow::phone::LayoutScreen::layoutX'],['../structdeskflow_1_1phone_1_1HotEdge.html#afdfa0895d87f3f3cba6b8fa1eb88325f',1,'deskflow::phone::HotEdge::layoutX']]],
+  ['layouty_7',['layoutY',['../structdeskflow_1_1phone_1_1LayoutScreen.html#a8c36835c22e4105669ee54bdeb030678',1,'deskflow::phone::LayoutScreen::layoutY'],['../structdeskflow_1_1phone_1_1HotEdge.html#aeb4c4f75695c54de218b023682f734f1',1,'deskflow::phone::HotEdge::layoutY']]],
+  ['len_8',['len',['../ArchNetworkWinsock_8cpp.html#a116668e65e11e5e00d5ff946bfc24cb4',1,'ArchNetworkWinsock.cpp']]],
+  ['level_9',['Level',['../structSettings_1_1Log.html#a8efb7ec5b4a8be2ab406ce3dd8ed5f92',1,'Settings::Log']]],
+  ['level_10',['level',['../ArchNetworkWinsock_8cpp.html#a16b9a398646d8d46205fb34769946458',1,'ArchNetworkWinsock.cpp']]],
+  ['limit_11',['limit',['../structdeskflow_1_1phone_1_1WindowControl.html#a623843534b48f47263c2fa36c9dbb057',1,'deskflow::phone::WindowControl']]],
+  ['local_12',['local',['../structdeskflow_1_1phone_1_1LayoutScreen.html#aa23911d37ab829f592a927b4af872484',1,'deskflow::phone::LayoutScreen']]],
+  ['locktocomputer_13',['LockToComputer',['../structSettingsKeys.html#af0291908e0bbed5fd5b9d3ce2292359a',1,'SettingsKeys']]],
+  ['logexpanded_14',['LogExpanded',['../structSettings_1_1Gui.html#af34e29ae4ea0d59206dbe9094321652f',1,'Settings::Gui']]],
+  ['logfile_15',['LogFile',['../structSettings_1_1Daemon.html#abcf7fc053c4f9ed636b2481d4f324233',1,'Settings::Daemon']]],
+  ['logicalsize_16',['logicalSize',['../structdeskflow_1_1phone_1_1XcbScreenScale.html#acf55b5159d7ea224d6202d9189e8de07',1,'deskflow::phone::XcbScreenScale']]],
+  ['loglevel_17',['LogLevel',['../structSettings_1_1Daemon.html#afc62a8aba1ac94925a03d6294d36a9e7',1,'Settings::Daemon']]],
+  ['long_18',['long',['../ArchNetworkWinsock_8cpp.html#a0bc651ef7626a7868da4cbfdbe70f96f',1,'ArchNetworkWinsock.cpp']]],
+  ['lostchrome_19',['lostChrome',['../structdeskflow_1_1phone_1_1WaylandPointer.html#afa32d7f85fa498dec4218c0ebc46cd82',1,'deskflow::phone::WaylandPointer']]],
+  ['lpwsanetworkevents_20',['LPWSANETWORKEVENTS',['../ArchNetworkWinsock_8cpp.html#aa1b63b60fb3f206fad88bf4f0f008d6b',1,'ArchNetworkWinsock.cpp']]]
+];

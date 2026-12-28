@@ -1,0 +1,9 @@
+<map id="src/lib/gui/phone/PhoneWindowFocus.h" name="src/lib/gui/phone/PhoneWindowFocus.h">
+<area shape="rect" id="Node000001" title=" " alt="" coords="18,5,222,44"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,92,67,117"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="102,44,61,83,58,79,97,45"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="91,92,149,117"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="122,43,122,77,118,75,118,47"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="173,92,238,117"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="142,42,184,81,179,81,140,47"/>
+</map>

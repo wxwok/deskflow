@@ -1,0 +1,27 @@
+<map id="src/lib/gui/phone/PinnedAppsDialog.h" name="src/lib/gui/phone/PinnedAppsDialog.h">
+<area shape="rect" id="Node000001" title=" " alt="" coords="408,5,569,44"/>
+<area shape="rect" id="Node000002" href="$PhoneTypes_8h.html" title=" " alt="" coords="337,92,501,117"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="474,43,441,82,438,78,469,46"/>
+<area shape="rect" id="Node000013" title=" " alt="" coords="525,92,593,117"/>
+<area shape="poly" id="edge12_Node000001_Node000013" title=" " alt="" coords="507,42,541,81,536,80,505,47"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="5,165,68,189"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="339,118,224,140,83,167,82,161,223,134,344,117"/>
+<area shape="rect" id="Node000004" title=" " alt="" coords="92,165,144,189"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="364,120,160,167,158,162,362,115"/>
+<area shape="rect" id="Node000005" title=" " alt="" coords="168,165,241,189"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="386,117,255,162,254,157,381,118"/>
+<area shape="rect" id="Node000006" title=" " alt="" coords="264,165,326,189"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="401,117,330,159,328,154,396,118"/>
+<area shape="rect" id="Node000007" title=" " alt="" coords="350,165,408,189"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="415,116,395,153,392,149,410,119"/>
+<area shape="rect" id="Node000008" title=" " alt="" coords="432,165,489,189"/>
+<area shape="poly" id="edge7_Node000002_Node000008" title=" " alt="" coords="427,115,449,152,444,150,425,120"/>
+<area shape="rect" id="Node000009" title=" " alt="" coords="513,165,578,189"/>
+<area shape="poly" id="edge8_Node000002_Node000009" title=" " alt="" coords="441,115,514,157,509,157,439,120"/>
+<area shape="rect" id="Node000010" title=" " alt="" coords="603,165,689,189"/>
+<area shape="poly" id="edge9_Node000002_Node000010" title=" " alt="" coords="457,115,596,160,591,160,456,120"/>
+<area shape="rect" id="Node000011" title=" " alt="" coords="713,165,752,189"/>
+<area shape="poly" id="edge10_Node000002_Node000011" title=" " alt="" coords="486,115,583,134,701,165,696,164,582,139,486,120"/>
+<area shape="rect" id="Node000012" title=" " alt="" coords="775,165,842,189"/>
+<area shape="poly" id="edge11_Node000002_Node000012" title=" " alt="" coords="496,115,763,164,758,165,496,120"/>
+</map>

@@ -1,0 +1,5 @@
+<map id="deskflow::phone::KeyPlan" name="deskflow::phone::KeyPlan">
+<area shape="rect" id="Node000001" title=" " alt="" coords="23,100,194,125"/>
+<area shape="rect" id="Node000002" href="$structdeskflow_1_1phone_1_1AdbCommand.html" title=" " alt="" coords="5,5,212,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="111,44,111,101,106,99,106,48"/>
+</map>

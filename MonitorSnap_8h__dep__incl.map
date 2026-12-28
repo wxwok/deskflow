@@ -1,0 +1,15 @@
+<map id="src/lib/deskflow/MonitorSnap.h" name="src/lib/deskflow/MonitorSnap.h">
+<area shape="rect" id="Node000001" title=" " alt="" coords="404,5,563,44"/>
+<area shape="rect" id="Node000002" href="$MonitorLayoutWidget_8h.html" title=" " alt="" coords="405,92,562,131"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="485,58,486,93,481,90,482,62"/>
+<area shape="rect" id="Node000003" href="$MainWindow_8cpp.html" title=" " alt="" coords="5,186,186,210"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="390,136,149,188,148,183,389,130"/>
+<area shape="rect" id="Node000004" href="$MonitorLayoutDialog_8cpp.html" title=" " alt="" coords="210,179,378,217"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="430,137,337,181,335,176,425,138"/>
+<area shape="rect" id="Node000005" href="$ServerConfigDialog_8cpp.html" title=" " alt="" coords="402,179,565,217"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="485,145,486,180,481,176,482,149"/>
+<area shape="rect" id="Node000006" href="$PhoneController_8cpp.html" title=" " alt="" coords="590,186,828,210"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="548,134,680,185,675,185,547,139"/>
+<area shape="rect" id="Node000007" href="$MonitorLayoutWidget_8cpp.html" title=" " alt="" coords="852,179,1024,217"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="578,127,855,180,850,181,577,133"/>
+</map>

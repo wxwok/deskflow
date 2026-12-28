@@ -1,0 +1,9 @@
+<map id="src/lib/gui/dialogs/MonitorLayoutDialog.h" name="src/lib/gui/dialogs/MonitorLayoutDialog.h">
+<area shape="rect" id="Node000001" title=" " alt="" coords="217,5,371,44"/>
+<area shape="rect" id="Node000002" href="$MainWindow_8cpp.html" title=" " alt="" coords="5,99,186,124"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="239,52,124,101,122,96,234,49"/>
+<area shape="rect" id="Node000003" href="$MonitorLayoutDialog_8cpp.html" title=" " alt="" coords="210,92,378,131"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="296,58,296,93,292,90,292,62"/>
+<area shape="rect" id="Node000004" href="$PhoneController_8cpp.html" title=" " alt="" coords="403,99,641,124"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="359,47,493,98,488,99,358,52"/>
+</map>

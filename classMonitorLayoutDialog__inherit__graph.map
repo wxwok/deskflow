@@ -1,0 +1,5 @@
+<map id="MonitorLayoutDialog" name="MonitorLayoutDialog">
+<area shape="rect" id="Node000001" title="Monitor layout by itself, opened from the tray or the View menu." alt="" coords="5,78,145,103"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="41,5,109,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="77,44,78,79,72,77,73,48"/>
+</map>

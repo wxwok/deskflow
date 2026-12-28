@@ -1,0 +1,28 @@
+var searchData=
+[
+  ['backlog_0',['backlog',['../ArchNetworkWinsock_8cpp.html#a9507e1c27beffe02ed97c7b076a42f24',1,'ArchNetworkWinsock.cpp']]],
+  ['backuppath_1',['backupPath',['../structdeskflow_1_1LayoutWriteResult.html#a511337a336b357c97be7bfc42e6e1d9f',1,'deskflow::LayoutWriteResult::backupPath'],['../structdeskflow_1_1AddComputerResult.html#a921ad92127d56ca5e8171aa6c222e270',1,'deskflow::AddComputerResult::backupPath']]],
+  ['battery_2',['battery',['../structdeskflow_1_1phone_1_1BezelHelperCommand.html#a1cc4e39bf42dbfad2291f57434d0500d',1,'deskflow::phone::BezelHelperCommand']]],
+  ['batterycharging_3',['batteryCharging',['../structdeskflow_1_1phone_1_1BezelHelperCommand.html#a5c5f9ebd573e2dc326d4dc7b02898cc8',1,'deskflow::phone::BezelHelperCommand']]],
+  ['begin_4',['begin',['../structdeskflow_1_1PhonePortalEdge.html#ab00de50274393659998265de1508625e',1,'deskflow::PhonePortalEdge::begin'],['../structdeskflow_1_1EdgeSpan.html#a6051a9b2b586bed30bef54b9d415449f',1,'deskflow::EdgeSpan::begin'],['../structdeskflow_1_1SnapGuide.html#a3bf86404fda386b644c3131765556bce',1,'deskflow::SnapGuide::begin'],['../structdeskflow_1_1SwitchSegment.html#aa69b3a8cac3fa7cb2d0705bb330ce6bc',1,'deskflow::SwitchSegment::begin'],['../structdeskflow_1_1detail_1_1Interval.html#a60e98e6e4ec7e793d2b12d5dcf510954',1,'deskflow::detail::Interval::begin']]],
+  ['bezel_5',['bezel',['../structdeskflow_1_1phone_1_1DockGeometry.html#a5d561d4c1c66f73012fbc1eb5588ab47',1,'deskflow::phone::DockGeometry']]],
+  ['bezelhot_6',['bezelHot',['../structdeskflow_1_1phone_1_1WaylandPointer.html#a31ffcc9c8d5483b555749828a291061b',1,'deskflow::phone::WaylandPointer::bezelHot'],['../structdeskflow_1_1phone_1_1WaylandInside.html#a3a5655c4faba4b140fd8027cb4a5465a',1,'deskflow::phone::WaylandInside::bezelHot']]],
+  ['bezelorchildfocused_7',['bezelOrChildFocused',['../structdeskflow_1_1phone_1_1BezelDesktopSample.html#a099093facc56d0d23fd4b8b023641028',1,'deskflow::phone::BezelDesktopSample']]],
+  ['bibitcount_8',['biBitCount',['../structCBMPInfoHeader.html#a0f1f02e5482ff399741e43c0e12cdee2',1,'CBMPInfoHeader']]],
+  ['biclrimportant_9',['biClrImportant',['../structCBMPInfoHeader.html#ae58803ac900f8dca642baa51af9ee522',1,'CBMPInfoHeader']]],
+  ['biclrused_10',['biClrUsed',['../structCBMPInfoHeader.html#a36bc22e7defdcd14b394a52d10b9b13c',1,'CBMPInfoHeader']]],
+  ['bicompression_11',['biCompression',['../structCBMPInfoHeader.html#add45102c7f339ebb00b0d61f73f575ef',1,'CBMPInfoHeader']]],
+  ['biheight_12',['biHeight',['../structCBMPInfoHeader.html#adc2e30ed66c813f2778768c8ba3c138b',1,'CBMPInfoHeader']]],
+  ['biplanes_13',['biPlanes',['../structCBMPInfoHeader.html#a995e03b7a1c3b514600ea3e0f676fb52',1,'CBMPInfoHeader']]],
+  ['bisize_14',['biSize',['../structCBMPInfoHeader.html#a69649d77280795b307f42fb28bb43783',1,'CBMPInfoHeader']]],
+  ['bisizeimage_15',['biSizeImage',['../structCBMPInfoHeader.html#ac2ce465fc837c647b9c50f7437d7317b',1,'CBMPInfoHeader']]],
+  ['biwidth_16',['biWidth',['../structCBMPInfoHeader.html#a4a19e9822b8f32a5e9558d70cf349618',1,'CBMPInfoHeader']]],
+  ['bixpelspermeter_17',['biXPelsPerMeter',['../structCBMPInfoHeader.html#aae67b93de47f697d38f8decc15175a5f',1,'CBMPInfoHeader']]],
+  ['biypelspermeter_18',['biYPelsPerMeter',['../structCBMPInfoHeader.html#ab4bd17342a4d6704cec23da8d9c282c9',1,'CBMPInfoHeader']]],
+  ['bool_19',['BOOL',['../ArchNetworkWinsock_8cpp.html#a36a00ba9910ecdadcef4246d090b3e1f',1,'ArchNetworkWinsock.cpp']]],
+  ['bridgetarget_20',['bridgeTarget',['../structdeskflow_1_1PhonePortalEdge.html#aa79256f67ea64593165dce6e06136597',1,'deskflow::PhonePortalEdge']]],
+  ['buf_21',['buf',['../ArchNetworkWinsock_8cpp.html#ac2b1742b0d829eff8513995ebd5a0bac',1,'ArchNetworkWinsock.cpp']]],
+  ['buttoncolor_22',['buttonColor',['../structdeskflow_1_1phone_1_1BezelHelperCommand.html#ae47605e2b2f8895a07c2f99c4910e6c8',1,'deskflow::phone::BezelHelperCommand']]],
+  ['buttonpressedonbezel_23',['buttonPressedOnBezel',['../structdeskflow_1_1phone_1_1BezelDesktopSample.html#a1eca6797db00781ac916fa41f9917584',1,'deskflow::phone::BezelDesktopSample']]],
+  ['buttontextcolor_24',['buttonTextColor',['../structdeskflow_1_1phone_1_1BezelHelperCommand.html#a5dcf2bad970bffb115de65786ecbaeb2',1,'deskflow::phone::BezelHelperCommand']]]
+];

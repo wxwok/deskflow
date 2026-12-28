@@ -1,0 +1,23 @@
+<map id="src/lib/gui/config/LayoutClients.h" name="src/lib/gui/config/LayoutClients.h">
+<area shape="rect" id="Node000001" title=" " alt="" coords="313,5,430,44"/>
+<area shape="rect" id="Node000002" href="$LayoutClients_8cpp.html" title=" " alt="" coords="5,92,135,131"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="297,49,136,94,134,89,299,44"/>
+<area shape="rect" id="Node000003" href="$ActionDialog_8cpp.html" title=" " alt="" coords="158,92,283,131"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="327,51,255,94,253,89,323,53"/>
+<area shape="rect" id="Node000004" href="$MonitorLayoutDialog_8cpp.html" title=" " alt="" coords="18,179,186,217"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="357,56,332,97,297,133,243,163,187,182,186,177,241,158,294,129,328,94,353,59"/>
+<area shape="rect" id="Node000005" href="$ServerConfigDialog_8cpp.html" title=" " alt="" coords="210,179,373,217"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="366,57,357,95,342,132,309,180,306,176,337,129,352,93,362,61"/>
+<area shape="rect" id="Node000006" href="$PhoneController_8cpp.html" title=" " alt="" coords="602,186,840,210"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="444,40,511,61,579,90,619,113,656,139,711,186,706,185,652,143,616,117,577,94,510,66,444,46"/>
+<area shape="rect" id="Node000007" href="$MonitorLayoutWidget_8cpp.html" title=" " alt="" coords="864,179,1036,217"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="445,41,628,89,774,135,899,178,893,178,773,140,627,95,444,46"/>
+<area shape="rect" id="Node000008" href="$MonitorLayoutWidget_8h.html" title=" " alt="" coords="409,92,566,131"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="410,51,464,92,459,91,408,56"/>
+<area shape="poly" id="edge9_Node000008_Node000004" title=" " alt="" coords="394,136,187,181,186,176,393,130"/>
+<area shape="poly" id="edge10_Node000008_Node000005" title=" " alt="" coords="433,137,336,181,334,176,427,138"/>
+<area shape="poly" id="edge11_Node000008_Node000006" title=" " alt="" coords="553,134,691,185,686,185,553,139"/>
+<area shape="poly" id="edge12_Node000008_Node000007" title=" " alt="" coords="581,127,852,176,867,181,861,181,851,181,581,132"/>
+<area shape="rect" id="Node000009" href="$MainWindow_8cpp.html" title=" " alt="" coords="397,186,578,210"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="489,145,489,187,485,183,485,148"/>
+</map>

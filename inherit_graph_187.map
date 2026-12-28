@@ -1,0 +1,29 @@
+<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
+<area shape="rect" id="Node000000" title=" " alt="" coords="5,301,74,326"/>
+<area shape="rect" id="Node000001" href="$classAboutDialog.html" title=" " alt="" coords="172,5,264,30"/>
+<area shape="poly" id="edge141_Node000000_Node000001" title=" " alt="" coords="38,285,42,233,54,168,64,133,78,100,96,69,120,41,144,26,173,18,170,22,146,30,123,45,101,72,83,102,69,135,59,169,47,234,43,286"/>
+<area shape="rect" id="Node000002" href="$classActionDialog.html" title=" " alt="" coords="171,55,266,79"/>
+<area shape="poly" id="edge142_Node000000_Node000002" title=" " alt="" coords="40,286,47,243,60,190,84,137,100,112,120,90,144,76,172,68,169,72,146,81,123,94,104,115,88,139,65,192,52,244,46,286"/>
+<area shape="rect" id="Node000003" href="$classClientConfigDialog.html" title="The ClientConfigDialog class Simple dialog to allow users to configure the Client settings." alt="" coords="153,104,284,129"/>
+<area shape="poly" id="edge143_Node000000_Node000003" title=" " alt="" coords="44,286,53,252,68,213,90,173,120,140,154,123,151,127,123,144,94,176,73,215,58,254,49,287"/>
+<area shape="rect" id="Node000004" href="$classComputerSettingsDialog.html" title=" " alt="" coords="137,153,300,178"/>
+<area shape="poly" id="edge144_Node000000_Node000004" title=" " alt="" coords="49,286,76,236,96,211,120,189,147,176,144,181,123,193,100,214,81,239,54,288"/>
+<area shape="rect" id="Node000005" href="$classFingerprintDialog.html" title=" " alt="" coords="158,203,278,227"/>
+<area shape="poly" id="edge145_Node000000_Node000005" title=" " alt="" coords="59,288,87,262,120,238,160,224,156,228,123,243,90,266,64,291"/>
+<area shape="rect" id="Node000006" href="$classHelpDialog.html" title=" " alt="" coords="176,252,261,277"/>
+<area shape="poly" id="edge146_Node000000_Node000006" title=" " alt="" coords="87,297,121,287,177,273,173,277,122,292,91,301"/>
+<area shape="rect" id="Node000007" href="$classHotkeyDialog.html" title=" " alt="" coords="169,301,268,326"/>
+<area shape="poly" id="edge147_Node000000_Node000007" title=" " alt="" coords="88,311,170,312,166,316,90,316"/>
+<area shape="rect" id="Node000008" href="$classMonitorLayoutDialog.html" title="Monitor layout by itself, opened from the tray or the View menu." alt="" coords="149,351,288,375"/>
+<area shape="poly" id="edge148_Node000000_Node000008" title=" " alt="" coords="88,326,122,335,170,349,165,352,121,340,90,331"/>
+<area shape="rect" id="Node000009" href="$classServerConfigDialog.html" title=" " alt="" coords="151,400,286,425"/>
+<area shape="poly" id="edge149_Node000000_Node000009" title=" " alt="" coords="61,335,90,362,123,385,154,398,149,401,120,389,87,366,62,340"/>
+<area shape="rect" id="Node000010" href="$classSettingsDialog.html" title=" " alt="" coords="165,449,272,474"/>
+<area shape="poly" id="edge150_Node000000_Node000010" title=" " alt="" coords="51,337,81,388,100,413,123,434,143,445,167,454,162,456,141,450,120,439,96,417,76,391,51,343"/>
+<area shape="rect" id="Node000011" href="$classdeskflow_1_1phone_1_1ClipboardEditor.html" title="Plain&#45;text editor that uses the computer IME, including Chinese input." alt="" coords="129,498,308,537"/>
+<area shape="poly" id="edge151_Node000000_Node000011" title=" " alt="" coords="47,338,59,373,74,412,95,450,123,484,142,497,136,498,120,488,91,453,69,414,54,375,47,344"/>
+<area shape="rect" id="Node000012" href="$classdeskflow_1_1phone_1_1PairingDialog.html" title=" " alt="" coords="137,561,300,600"/>
+<area shape="poly" id="edge152_Node000000_Node000012" title=" " alt="" coords="43,339,51,385,65,441,88,497,104,523,124,546,140,560,135,561,120,550,100,526,83,500,60,442,46,386,43,344"/>
+<area shape="rect" id="Node000013" href="$classdeskflow_1_1phone_1_1PinnedAppsDialog.html" title=" " alt="" coords="122,624,315,662"/>
+<area shape="poly" id="edge153_Node000000_Node000013" title=" " alt="" coords="40,339,46,397,57,469,67,506,81,544,100,578,124,609,139,623,134,623,120,613,95,581,76,546,62,508,51,470,40,398,40,344"/>
+</map>

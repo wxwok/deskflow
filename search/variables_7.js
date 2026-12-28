@@ -1,0 +1,22 @@
+var searchData=
+[
+  ['halfduplexcapslock_0',['HalfDuplexCapsLock',['../structSettings_1_1Computer.html#a1b36d566ddc3e4e3be9679515f6fad8b',1,'Settings::Computer']]],
+  ['halfduplexnumlock_1',['HalfDuplexNumLock',['../structSettings_1_1Computer.html#a052e3e83cb75c86d303bdc1a7b26b7fa',1,'Settings::Computer']]],
+  ['halfduplexscrolllock_2',['HalfDuplexScrollLock',['../structSettings_1_1Computer.html#a39b7970d25afe7f7eadd1cc033038985',1,'Settings::Computer']]],
+  ['hasbridge_3',['hasBridge',['../structdeskflow_1_1phone_1_1PhoneEdgeHit.html#af6aa9d07e8010ee51772712a55de75d5',1,'deskflow::phone::PhoneEdgeHit']]],
+  ['hascomputers_4',['HasComputers',['../structSettingsKeys.html#aeed20883053ba264cc4dda376d5e591e',1,'SettingsKeys']]],
+  ['hasheartbeat_5',['HasHeartbeat',['../structSettings_1_1InternalConfig.html#a5408569671ff850c2b68ac95b02250a7',1,'Settings::InternalConfig']]],
+  ['haslayout_6',['hasLayout',['../structdeskflow_1_1phone_1_1LayoutScreen.html#a82af4f7c0d41bff2ed0cfcc89639da79',1,'deskflow::phone::LayoutScreen']]],
+  ['hasplace_7',['hasPlace',['../structLayoutMonitor.html#af6f2dbfb3b2193dc9e06e74fb6b9268f',1,'LayoutMonitor']]],
+  ['hasswitchdelay_8',['HasSwitchDelay',['../structSettings_1_1InternalConfig.html#aa127920ebd942b15157210195b30e246',1,'Settings::InternalConfig']]],
+  ['hasswitchdoubletap_9',['HasSwitchDoubleTap',['../structSettings_1_1InternalConfig.html#a1d183014295814b27b6d0a7ffe757208',1,'Settings::InternalConfig']]],
+  ['heartbeat_10',['Heartbeat',['../structSettings_1_1Server.html#afbe70584a3a8e6ce4e9b6008f5d93efa',1,'Settings::Server::Heartbeat'],['../structSettings_1_1InternalConfig.html#a82c75a9effd68151757bc7229d1ccaf1',1,'Settings::InternalConfig::Heartbeat']]],
+  ['height_11',['height',['../structdeskflow_1_1PhoneLayoutRect.html#ae1fadd95ea086f334bbb5a55336ad922',1,'deskflow::PhoneLayoutRect::height'],['../structdeskflow_1_1MonitorRect.html#a40ba13d56fd0694166766757ecbe1487',1,'deskflow::MonitorRect::height'],['../structdeskflow_1_1SnapRect.html#acce80a374b1b5ce0033964f7d8004af0',1,'deskflow::SnapRect::height'],['../structLayoutMonitor.html#af5d4491410c463edfbb8f7a38585e81a',1,'LayoutMonitor::height'],['../structdeskflow_1_1phone_1_1PhoneRecord.html#ae83852e51a62beb8d841ce8bf9403e9a',1,'deskflow::phone::PhoneRecord::height'],['../structdeskflow_1_1phone_1_1PhoneLayoutItem.html#a88bcac6203ac5f2d05e44e5a921846ff',1,'deskflow::phone::PhoneLayoutItem::height'],['../structdeskflow_1_1phone_1_1ScrcpyRequest.html#a85197069e03c65e0f30cc47e0c927c68',1,'deskflow::phone::ScrcpyRequest::height'],['../structdeskflow_1_1phone_1_1PhoneDisplay.html#a0576779e5ef5a251a3d9f54dd733e3d7',1,'deskflow::phone::PhoneDisplay::height'],['../structdeskflow_1_1phone_1_1SizeUpdate.html#af585952429c1b8e5f21276e97bc5b450',1,'deskflow::phone::SizeUpdate::height'],['../structMonitorLayout_1_1Phone.html#a37094bbc031608cddf208800d272284f',1,'MonitorLayout::Phone::height']]],
+  ['helpoption_12',['helpOption',['../structCoreArgs.html#af596e33bb54c0b63d633ae0ed47d3658',1,'CoreArgs']]],
+  ['hidekeepsprocess_13',['hideKeepsProcess',['../structdeskflow_1_1phone_1_1SessionConfig.html#a7bfc7d246fc377b9050b41e907cfb261',1,'deskflow::phone::SessionConfig']]],
+  ['hidemode_14',['hideMode',['../structdeskflow_1_1phone_1_1BezelHelperCommand.html#a01beb4893442c4ee496fef87dc236a21',1,'deskflow::phone::BezelHelperCommand::hideMode'],['../structdeskflow_1_1phone_1_1BezelHelperEvent.html#aed7a5053e0d7d02cda5651556b6912ac',1,'deskflow::phone::BezelHelperEvent::hideMode'],['../structdeskflow_1_1phone_1_1PhoneRecord.html#a9dbb62c26c45dd97de57143b5617ee72',1,'deskflow::phone::PhoneRecord::hideMode']]],
+  ['hidemodebeforepin_15',['hideModeBeforePin',['../structdeskflow_1_1phone_1_1PhoneRecord.html#a7043ea5d07c03c801d17ae45bed38572',1,'deskflow::phone::PhoneRecord']]],
+  ['hidewindow_16',['hideWindow',['../structdeskflow_1_1phone_1_1WindowControl.html#aa396f4ed79516582c76d45497b057f8f',1,'deskflow::phone::WindowControl']]],
+  ['how_17',['how',['../ArchNetworkWinsock_8cpp.html#a4c8d98272cffc776bb7dfe1dfbadf6a7',1,'ArchNetworkWinsock.cpp']]],
+  ['hysteresisms_18',['hysteresisMs',['../structdeskflow_1_1phone_1_1LeaveSample.html#a935317342398ec18fcc8b176005a0ab1',1,'deskflow::phone::LeaveSample']]]
+];

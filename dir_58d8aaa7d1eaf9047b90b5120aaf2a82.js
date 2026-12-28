@@ -1,0 +1,25 @@
+var dir_58d8aaa7d1eaf9047b90b5120aaf2a82 =
+[
+    [ "ClipboardEditor.cpp", "ClipboardEditor_8cpp.html", null ],
+    [ "ClipboardEditor.h", "ClipboardEditor_8h.html", "ClipboardEditor_8h" ],
+    [ "HotEdgeBar.cpp", "HotEdgeBar_8cpp.html", null ],
+    [ "HotEdgeBar.h", "HotEdgeBar_8h.html", "HotEdgeBar_8h" ],
+    [ "PairingDialog.cpp", "PairingDialog_8cpp.html", null ],
+    [ "PairingDialog.h", "PairingDialog_8h.html", "PairingDialog_8h" ],
+    [ "PhoneBezel.cpp", "PhoneBezel_8cpp.html", "PhoneBezel_8cpp" ],
+    [ "PhoneBezel.h", "PhoneBezel_8h.html", "PhoneBezel_8h" ],
+    [ "PhoneBezelHelper.cpp", "PhoneBezelHelper_8cpp.html", "PhoneBezelHelper_8cpp" ],
+    [ "PhoneBezelHelper.h", "PhoneBezelHelper_8h.html", "PhoneBezelHelper_8h" ],
+    [ "PhoneBezelProtocol.cpp", "PhoneBezelProtocol_8cpp.html", "PhoneBezelProtocol_8cpp" ],
+    [ "PhoneBezelProtocol.h", "PhoneBezelProtocol_8h.html", "PhoneBezelProtocol_8h" ],
+    [ "PhoneController.cpp", "PhoneController_8cpp.html", "PhoneController_8cpp" ],
+    [ "PhoneController.h", "PhoneController_8h.html", "PhoneController_8h" ],
+    [ "PhoneLogic.cpp", "PhoneLogic_8cpp.html", "PhoneLogic_8cpp" ],
+    [ "PhoneStore.cpp", "PhoneStore_8cpp.html", null ],
+    [ "PhoneStore.h", "PhoneStore_8h.html", "PhoneStore_8h" ],
+    [ "PhoneTypes.h", "PhoneTypes_8h.html", "PhoneTypes_8h" ],
+    [ "PhoneWindowFocus.cpp", "PhoneWindowFocus_8cpp.html", "PhoneWindowFocus_8cpp" ],
+    [ "PhoneWindowFocus.h", "PhoneWindowFocus_8h.html", "PhoneWindowFocus_8h" ],
+    [ "PinnedAppsDialog.cpp", "PinnedAppsDialog_8cpp.html", null ],
+    [ "PinnedAppsDialog.h", "PinnedAppsDialog_8h.html", "PinnedAppsDialog_8h" ]
+];

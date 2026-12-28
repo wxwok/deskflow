@@ -1,0 +1,5 @@
+<map id="deskflow::phone::PhoneBatteryIcon" name="deskflow::phone::PhoneBatteryIcon">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,78,234,103"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="83,5,156,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="121,44,122,79,117,76,118,48"/>
+</map>

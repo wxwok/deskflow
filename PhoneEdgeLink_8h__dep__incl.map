@@ -1,0 +1,19 @@
+<map id="src/lib/common/PhoneEdgeLink.h" name="src/lib/common/PhoneEdgeLink.h">
+<area shape="rect" id="Node000001" title=" " alt="" coords="689,5,870,44"/>
+<area shape="rect" id="Node000002" href="$deskflow-core_8cpp.html" title=" " alt="" coords="5,92,162,131"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="671,35,444,60,175,95,163,97,162,91,174,89,443,55,676,34"/>
+<area shape="rect" id="Node000003" href="$PhoneEdgeLink_8cpp.html" title=" " alt="" coords="186,92,368,131"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="677,43,380,95,368,97,368,91,379,89,671,43"/>
+<area shape="rect" id="Node000004" href="$CoreIpcServer_8cpp.html" title=" " alt="" coords="391,92,525,131"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="696,48,527,95,525,90,691,49"/>
+<area shape="rect" id="Node000005" href="$CoreProcess_8cpp.html" title=" " alt="" coords="550,99,761,124"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="742,52,674,101,672,96,737,54"/>
+<area shape="rect" id="Node000006" href="$PhoneController_8cpp.html" title=" " alt="" coords="786,99,1024,124"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="820,50,890,99,885,98,819,55"/>
+<area shape="rect" id="Node000007" href="$EiComputer_8cpp.html" title=" " alt="" coords="1048,99,1253,124"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="877,45,1102,98,1096,98,876,51"/>
+<area shape="rect" id="Node000008" href="$PortalInputCapture_8cpp.html" title=" " alt="" coords="1277,92,1452,131"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="885,36,1265,89,1279,94,1274,94,1264,95,885,42"/>
+<area shape="rect" id="Node000009" href="$Server_8cpp.html" title=" " alt="" coords="1476,99,1640,124"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="886,30,1150,53,1308,69,1465,89,1505,99,1500,98,1464,95,1307,74,1149,58,886,36"/>
+</map>

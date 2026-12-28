@@ -1,0 +1,5 @@
+<map id="deskflow::phone::PhoneExitSensor" name="deskflow::phone::PhoneExitSensor">
+<area shape="rect" id="Node000001" title="Sits on the desktop side of the bezel so leaving the phone can be seen without a global cursor." alt="" coords="5,78,189,117"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="61,5,133,30"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="99,44,99,78,95,76,95,48"/>
+</map>
