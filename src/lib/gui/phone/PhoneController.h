@@ -88,6 +88,8 @@ private:
     int autoHideDelayMs = 3000;
     int pointerOutsideMs = 0;
     qint64 bezelShownAt = 0;
+    qint64 prewarmHideStartedAt = 0;
+    int prewarmHideGeneration = 0;
   };
 
   struct Panel
@@ -162,14 +164,15 @@ private:
   QString noticeText(const QString &code) const;
   QString limitationText() const;
   qint64 findRunningScrcpy(const QString &serial, const QString &phoneId) const;
-  void hideHiddenScrcpy(const QString &id, int attempt);
+  void hideHiddenScrcpy(const QString &id, int generation);
   void retryPresentMove(const QString &id, int attempt);
   void runToolAsync(
       const QString &program, const QStringList &args, int timeoutMs,
       const std::function<void(int exitCode, const QString &output)> &done
   );
   void moveForeignWindow(
-      const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done = {}
+      const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done = {},
+      bool onlyVisible = false
   );
   void injectKeys(const QString &title, const QString &combo, const std::function<void(bool ok)> &done = {});
   void positionForeign(const QString &id);

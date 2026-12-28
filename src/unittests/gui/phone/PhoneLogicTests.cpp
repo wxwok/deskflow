@@ -161,6 +161,7 @@ private Q_SLOTS:
   void wirelessActivationSpawnsOwnedScrcpyAfterReset();
   void rapidScrcpyExitDuringPresentKeepsDockGeometrySane();
   void prewarmHideRetriesUntilTheWindowIsUnmapped();
+  void concurrentPrewarmHideWatchesStayIndependentAndCatchLateMaps();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -2008,9 +2009,91 @@ void PhoneLogicTests::prewarmHideRetriesUntilTheWindowIsUnmapped()
 
   QVERIFY(prewarmHideShouldRetry(false, false, 0));
   QVERIFY(prewarmHideShouldRetry(false, false, 2400));
+  QVERIFY(prewarmHideShouldRetry(false, false, 14999));
   QVERIFY(!prewarmHideShouldRetry(true, false, 80));
   QVERIFY(!prewarmHideShouldRetry(false, true, 80));
-  QVERIFY(!prewarmHideShouldRetry(false, false, 3000));
+  QVERIFY(!prewarmHideShouldRetry(false, false, 15000));
+  QCOMPARE(
+      xdotoolSearchWindowArgs(QStringLiteral("deskflow-phone-R3CM4006YGJ"), true),
+      QStringList(
+          {QStringLiteral("search"), QStringLiteral("--onlyvisible"), QStringLiteral("--name"),
+           QStringLiteral("deskflow-phone-R3CM4006YGJ")}
+      )
+  );
+}
+
+void PhoneLogicTests::concurrentPrewarmHideWatchesStayIndependentAndCatchLateMaps()
+{
+  struct Watch
+  {
+    QString id;
+    int generation = 1;
+    int elapsedMs = 0;
+    bool processAlive = true;
+    bool presentRequested = false;
+    bool visible = false;
+    bool unmappedVisible = false;
+    PrewarmHideStep last = PrewarmHideStep::Retry;
+  };
+
+  auto tick = [](Watch &watch, bool visibleNow) {
+    watch.visible = visibleNow;
+    watch.last = prewarmHideStep(watch.processAlive, watch.presentRequested, watch.visible, watch.elapsedMs);
+    if (watch.last == PrewarmHideStep::UnmapVisible) {
+      watch.visible = false;
+      watch.unmappedVisible = true;
+    }
+  };
+
+  Watch s10{QStringLiteral("R3CM4006YGJ")};
+  Watch s9{QStringLiteral("2c58e618dc0b7ece")};
+  Watch flip{QStringLiteral("R5CWB21DYYX")};
+
+  // t=0: windows exist but are still unmapped, so --onlyvisible finds nothing.
+  tick(s10, false);
+  tick(s9, false);
+  tick(flip, true);
+  QCOMPARE(s10.last, PrewarmHideStep::Retry);
+  QCOMPARE(s9.last, PrewarmHideStep::Retry);
+  QCOMPARE(flip.last, PrewarmHideStep::UnmapVisible);
+  QVERIFY(flip.unmappedVisible);
+  QVERIFY(!s10.unmappedVisible);
+  QVERIFY(!s9.unmappedVisible);
+
+  // Late first frames must not be treated as already hidden.
+  s10.elapsedMs = 1800;
+  s9.elapsedMs = 4200;
+  tick(s10, true);
+  tick(s9, false);
+  QCOMPARE(s10.last, PrewarmHideStep::UnmapVisible);
+  QCOMPARE(s9.last, PrewarmHideStep::Retry);
+  QVERIFY(s10.unmappedVisible);
+  QVERIFY(!s9.unmappedVisible);
+
+  s9.elapsedMs = 5100;
+  tick(s9, true);
+  QCOMPARE(s9.last, PrewarmHideStep::UnmapVisible);
+  QVERIFY(s9.unmappedVisible);
+
+  // One phone presenting or exiting must not stop the others.
+  s10.presentRequested = true;
+  flip.processAlive = false;
+  s10.elapsedMs = 5200;
+  s9.elapsedMs = 5200;
+  flip.elapsedMs = 5200;
+  tick(s10, true);
+  tick(s9, true);
+  tick(flip, true);
+  QCOMPARE(s10.last, PrewarmHideStep::Abort);
+  QCOMPARE(s9.last, PrewarmHideStep::UnmapVisible);
+  QCOMPARE(flip.last, PrewarmHideStep::Abort);
+
+  s9.elapsedMs = 15000;
+  tick(s9, false);
+  QCOMPARE(s9.last, PrewarmHideStep::FinishReady);
+  QVERIFY(s9.generation == 1);
+  QVERIFY(s10.generation == 1);
+  QVERIFY(flip.generation == 1);
 }
 
 QTEST_MAIN(PhoneLogicTests)

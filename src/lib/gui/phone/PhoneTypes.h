@@ -651,7 +651,22 @@ QRect hiddenScrcpyPlacement(const QRect &monitor);
 //! Clamp a dock rectangle so a corrupt size cannot allocate a huge window buffer.
 QRect sanitizedPhoneDockRect(const QRect &rect);
 //! Continue polling to hide a newly mapped prewarm window.
-bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, int timeoutMs = 3000);
+bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, int timeoutMs = 15000);
+//! xdotool search arguments. Prewarm hide uses --onlyvisible so an unmapped
+//! window is not treated as already hidden.
+QStringList xdotoolSearchWindowArgs(const QString &title, bool onlyVisible);
+enum class PrewarmHideStep
+{
+  Retry,
+  UnmapVisible,
+  FinishReady,
+  Abort
+};
+//! One tick of a per-phone prewarm hide watch. Visible windows are unmapped and
+//! the watch continues until timeout, present, or process exit.
+PrewarmHideStep prewarmHideStep(
+    bool processAlive, bool presentRequested, bool visibleWindowFound, int elapsedMs, int timeoutMs = 15000
+);
 //! Retry mapping the phone onto its dock after the first move races with map.
 bool presentMoveShouldRetry(bool moved, int attempt, int maxAttempts = 8);
 QList<SinkInput> parsePactlSinkInputs(const QString &text);

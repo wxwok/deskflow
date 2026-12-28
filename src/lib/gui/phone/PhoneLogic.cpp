@@ -2119,6 +2119,31 @@ bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, i
   return elapsedMs < timeoutMs;
 }
 
+QStringList xdotoolSearchWindowArgs(const QString &title, bool onlyVisible)
+{
+  QStringList args{QStringLiteral("search")};
+  if (onlyVisible) {
+    args << QStringLiteral("--onlyvisible");
+  }
+  args << QStringLiteral("--name") << title;
+  return args;
+}
+
+PrewarmHideStep
+prewarmHideStep(bool processAlive, bool presentRequested, bool visibleWindowFound, int elapsedMs, int timeoutMs)
+{
+  if (!processAlive || presentRequested) {
+    return PrewarmHideStep::Abort;
+  }
+  if (visibleWindowFound) {
+    return PrewarmHideStep::UnmapVisible;
+  }
+  if (elapsedMs >= timeoutMs) {
+    return PrewarmHideStep::FinishReady;
+  }
+  return PrewarmHideStep::Retry;
+}
+
 bool presentMoveShouldRetry(bool moved, int attempt, int maxAttempts)
 {
   return !moved && attempt < maxAttempts;

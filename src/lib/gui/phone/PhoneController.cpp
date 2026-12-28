@@ -1677,6 +1677,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   connect(process, &QProcess::finished, this, [this, id, process](int, QProcess::ExitStatus) {
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
+      runtime.prewarmHideGeneration += 1;
       const bool restart = runtime.restartAfterStop;
       const bool showAgain = runtime.restartShow;
       runtime.process = nullptr;
@@ -1713,14 +1714,22 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   if (show) {
     present(id);
   } else {
-    hideHiddenScrcpy(id, 0);
+    auto &hiddenRuntime = runtimeFor(id);
+    hiddenRuntime.prewarmHideStartedAt = QDateTime::currentMSecsSinceEpoch();
+    hiddenRuntime.prewarmHideGeneration += 1;
+    hideHiddenScrcpy(id, hiddenRuntime.prewarmHideGeneration);
   }
 }
 
-void PhoneController::hideHiddenScrcpy(const QString &id, int attempt)
+void PhoneController::hideHiddenScrcpy(const QString &id, int generation)
 {
   auto &runtime = runtimeFor(id);
-  if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
+  if (runtime.prewarmHideGeneration != generation) {
+    return;
+  }
+  const bool presentRequested =
+      runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady;
+  if (prewarmHideStep(scrcpyRuntimeAlive(runtime), presentRequested, false, 0) == PrewarmHideStep::Abort) {
     return;
   }
   const QRect hidden = runtime.dock.video.isValid()
@@ -1728,23 +1737,32 @@ void PhoneController::hideHiddenScrcpy(const QString &id, int attempt)
                            : hiddenScrcpyPlacement(runtime.monitor);
   moveForeignWindow(
       scrcpyWindowMatch(id), hidden.isValid() ? hidden : hiddenScrcpyPlacement(runtime.monitor), false,
-      [this, id, attempt](bool hiddenOk) {
+      [this, id, generation](bool hiddenOk) {
         auto &runtime = runtimeFor(id);
-        if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
+        if (runtime.prewarmHideGeneration != generation) {
           return;
         }
-        if (hiddenOk) {
+        const bool presentRequested =
+            runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady;
+        const int elapsedMs = runtime.prewarmHideStartedAt > 0
+                                  ? static_cast<int>(QDateTime::currentMSecsSinceEpoch() - runtime.prewarmHideStartedAt)
+                                  : 0;
+        const auto step = prewarmHideStep(scrcpyRuntimeAlive(runtime), presentRequested, hiddenOk, elapsedMs);
+        if (step == PrewarmHideStep::Abort) {
+          return;
+        }
+        if (hiddenOk && runtime.state.phase == SessionPhase::Prewarming) {
           runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
+        }
+        if (elapsedMs >= 15000) {
+          if (runtime.state.phase == SessionPhase::Prewarming) {
+            runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
+          }
           return;
         }
-        const int elapsedMs = attempt * 80;
-        if (prewarmHideShouldRetry(false, false, elapsedMs)) {
-          QTimer::singleShot(80, this, [this, id, attempt]() { hideHiddenScrcpy(id, attempt + 1); });
-          return;
-        }
-        applyStep(id, reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmFailed), false, nullptr);
-        stopOwned(id);
-      }
+        QTimer::singleShot(80, this, [this, id, generation]() { hideHiddenScrcpy(id, generation); });
+      },
+      true
   );
 }
 
@@ -1771,7 +1789,7 @@ void PhoneController::retryPresentMove(const QString &id, int attempt)
 }
 
 void PhoneController::moveForeignWindow(
-    const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done
+    const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done, bool onlyVisible
 )
 {
   if (!m_control.findWindow) {
@@ -1781,7 +1799,7 @@ void PhoneController::moveForeignWindow(
     return;
   }
   runToolAsync(
-      QStringLiteral("xdotool"), {QStringLiteral("search"), QStringLiteral("--name"), title}, 1500,
+      QStringLiteral("xdotool"), xdotoolSearchWindowArgs(title, onlyVisible && !show), 1500,
       [this, geometry, show, done](int, const QString &listed) {
         const auto id = listed.trimmed().split(QLatin1Char('\n'), Qt::SkipEmptyParts).value(0);
         if (id.isEmpty()) {
@@ -1882,6 +1900,7 @@ void PhoneController::present(const QString &id)
     return;
   }
   m_presenting.insert(id);
+  runtimeFor(id).prewarmHideGeneration += 1;
   resetDeadSession(id);
   auto &runtime = runtimeFor(id);
   runtime.dock.video = sanitizedPhoneDockRect(runtime.dock.video);
@@ -2049,6 +2068,7 @@ void PhoneController::conceal(const QString &id)
   if (runtime.sensor != nullptr) {
     runtime.sensor->hide();
   }
+  runtime.prewarmHideGeneration += 1;
   if (m_control.hideWindow) {
     moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
   }
