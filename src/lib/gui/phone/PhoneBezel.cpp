@@ -10,11 +10,14 @@
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
+#include <QEvent>
 #include <QLabel>
 #include <QMimeData>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace deskflow::phone {
 
@@ -24,18 +27,22 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
       m_userPlaced(userPlaced)
 {
   if (m_userPlaced) {
-    setWindowFlags(Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint | Qt::WindowStaysOnTopHint);
+    setWindowFlags(Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
     setWindowTitle(tr("Phone controls"));
     resize(240, 560);
   } else {
-    setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
+    setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
   }
   setAcceptDrops(true);
   setFocusPolicy(Qt::ClickFocus);
+  setAutoFillBackground(true);
+  QFont bezelFont = font();
+  bezelFont.setPixelSize(25);
+  setFont(bezelFont);
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(6, 6, 6, 6);
-  layout->setSpacing(4);
-  m_battery = new QLabel(tr("Battery --"), this);
+  layout->setSpacing(3);
+  m_battery = new QLabel(phoneBatteryLabel(-1), this);
   m_battery->setObjectName(QStringLiteral("phone-battery"));
   layout->addWidget(m_battery);
   m_pin = new QPushButton(tr("Pin"), this);
@@ -91,26 +98,41 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   hide->setToolTip(tr("Hide the phone window"));
   layout->addWidget(hide);
   connect(hide, &QPushButton::clicked, this, [this]() { Q_EMIT hideRequested(m_phoneId); });
-  layout->addStretch(1);
-  auto *dropHint = new QLabel(tr("Drop files here or on the phone picture"), this);
-  dropHint->setWordWrap(true);
+  auto *dropHint = new QLabel(tr("Drop"), this);
+  dropHint->setAlignment(Qt::AlignCenter);
+  dropHint->setToolTip(tr("Drop files here or on the phone picture"));
   layout->addWidget(dropHint);
   applyChrome();
 }
 
 void PhoneBezel::applyChrome()
 {
-  // Button text uses the palette button colors. A white-only rule disappears on a light button.
   setStyleSheet(QStringLiteral(
-      "PhoneBezel { background: palette(window); color: palette(window-text); }"
-      "QLabel { color: palette(window-text); background: transparent; }"
+      "PhoneBezel { background: palette(window); color: palette(window-text); font-size: 25px; }"
+      "QLabel { color: palette(window-text); background: transparent; font-size: 25px; }"
       "QPushButton { color: palette(button-text); background: palette(button);"
-      " border: 1px solid palette(mid); padding: 4px 8px; min-height: 26px; }"
+      " border: 1px solid palette(mid); padding: 2px 8px; font-size: 25px; }"
   ));
+  const int buttonHeight = fontMetrics().height() + 8;
   for (auto *button : findChildren<QPushButton *>()) {
-    button->setMinimumHeight(28);
+    button->setMinimumHeight(buttonHeight);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   }
+}
+
+void PhoneBezel::applyTheme(const QPalette &palette)
+{
+  setPalette(palette);
+  for (auto *child : findChildren<QWidget *>()) {
+    child->setPalette(palette);
+  }
+  applyChrome();
+}
+
+QSize PhoneBezel::compactSize() const
+{
+  const QSize hint = sizeHint();
+  return QSize(std::max(32, hint.width()), std::max(1, hint.height()));
 }
 
 QPushButton *PhoneBezel::addButton(const QString &text, const QString &tip, PhoneKey key)
@@ -132,11 +154,8 @@ void PhoneBezel::setPinned(bool pinned)
 
 void PhoneBezel::setBattery(int percent)
 {
-  if (percent < 0) {
-    m_battery->setText(tr("Battery --"));
-    return;
-  }
-  m_battery->setText(tr("Battery %1%").arg(percent));
+  m_battery->setText(phoneBatteryLabel(percent));
+  m_battery->setToolTip(percent < 0 ? tr("Battery unknown") : tr("Battery %1%").arg(percent));
 }
 
 void PhoneBezel::setDisplayName(const QString &name)
@@ -172,7 +191,7 @@ void PhoneBezel::rebuildApps()
   }
   for (const auto &app : m_apps) {
     auto *button = new QPushButton(app.label.isEmpty() ? app.packageName : app.label, this);
-    button->setMinimumHeight(28);
+    button->setMinimumHeight(fontMetrics().height() + 8);
     button->setToolTip(app.packageName);
     const auto package = app.packageName;
     connect(button, &QPushButton::clicked, this, [this, package]() { Q_EMIT appLaunchRequested(m_phoneId, package); });
@@ -185,6 +204,14 @@ void PhoneBezel::closeEvent(QCloseEvent *event)
 {
   QWidget::closeEvent(event);
   Q_EMIT hideRequested(m_phoneId);
+}
+
+void PhoneBezel::changeEvent(QEvent *event)
+{
+  QWidget::changeEvent(event);
+  if (event->type() == QEvent::WindowDeactivate) {
+    Q_EMIT windowDeactivated(m_phoneId);
+  }
 }
 
 void PhoneBezel::dragEnterEvent(QDragEnterEvent *event)

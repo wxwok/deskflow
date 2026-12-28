@@ -1654,10 +1654,6 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
 <context>
     <name>deskflow::phone::PhoneBezel</name>
     <message>
-        <source>Battery --</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pin</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1791,6 +1787,14 @@ Al habilitar esta opción, se deshabilitará la interfaz gráfica de usuario (GU
     </message>
     <message>
         <source>Hide the phone window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Battery unknown</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

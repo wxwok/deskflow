@@ -1653,10 +1653,6 @@ Enabling this setting will disable the server config GUI.</source>
 <context>
     <name>deskflow::phone::PhoneBezel</name>
     <message>
-        <source>Battery --</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pin</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1790,6 +1786,14 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Hide the phone window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Battery unknown</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

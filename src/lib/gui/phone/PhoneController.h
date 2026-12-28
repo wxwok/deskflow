@@ -77,6 +77,7 @@ private:
     bool controlsOpened = false;
     bool chromeSeen = false;
     int battery = -1;
+    qint64 bezelShownAt = 0;
   };
 
   struct Panel
@@ -120,6 +121,7 @@ private:
   void stopBezelHelper();
   BezelHelperCommand bezelHelperCommand(const QString &id, const QString &cmd) const;
   void watchLeave();
+  void watchBezelFocus();
   void sendKey(const QString &id, PhoneKey key);
   void executeClipboard(const QString &id, ClipboardIntent intent, const QString &text);
   void launchApp(const QString &id, const QString &packageName);

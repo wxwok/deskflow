@@ -18,6 +18,7 @@
 #include <QEnterEvent>
 #include <QEvent>
 #include <QFontMetrics>
+#include <QLabel>
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -128,6 +129,9 @@ private Q_SLOTS:
   void waylandTopRightTriggerDocksFlushAndKeepsTheBezelInside();
   void bezelHelperProtocolRoundTripsShowHideUpdateAndAction();
   void xwaylandNativeBezelMapsBackToQtLogicalGeometry();
+  void compactBezelFitsContentAndStaysFlushToThePhone();
+  void helperProtocolCarriesThemeAndPhoneAnchor();
+  void batteryLabelIsConciseAndFocusHideWaitsForGrace();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -868,7 +872,7 @@ void PhoneLogicTests::registeredPhonesSurviveServerConfigCommit()
 void PhoneLogicTests::phoneBezelButtonsKeepVisibleLabels()
 {
   PhoneBezel docked(QStringLiteral("ABC123"));
-  docked.resize(148, 640);
+  docked.resize(docked.compactSize());
   docked.show();
   QApplication::processEvents();
 
@@ -1160,6 +1164,71 @@ void PhoneLogicTests::xwaylandNativeBezelMapsBackToQtLogicalGeometry()
   bezel.resize(148, 1728);
   QVERIFY(bezel.minimumWidth() <= 148);
   QVERIFY(bezel.minimumHeight() <= 1728);
+}
+
+void PhoneLogicTests::compactBezelFitsContentAndStaysFlushToThePhone()
+{
+  PhoneBezel bezel(QStringLiteral("ABC123"));
+  bezel.setBattery(85);
+  const QSize content = bezel.compactSize();
+  qInfo("compact bezel logical size %dx%d at 25px", content.width(), content.height());
+  QVERIFY(content.width() >= 32);
+  QVERIFY(content.height() < 1728);
+  QCOMPARE(bezel.font().pixelSize(), 25);
+
+  const QRect work(1080, 224, 3072, 1696);
+  auto dock = placePhoneDock(work, work, ScreenEdge::Top, 1080, 2280, QPoint(4078, 192), 148);
+  dock = fitBezelToContent(dock, content, work);
+  QCOMPARE(dock.bezel.size(), QSize(content.width(), qMin(content.height(), dock.video.height())));
+  QCOMPARE(dock.bezel.top(), dock.video.top());
+  QCOMPARE(dock.bezel.right() + 1, dock.video.left());
+  QVERIFY(dock.bezel.height() < dock.video.height());
+  QVERIFY(work.contains(dock.bezel));
+
+  auto left = placePhoneDock(
+      QRect(0, 0, 1920, 1080), QRect(0, 0, 1920, 1080), ScreenEdge::Left, 1080, 1920, QPoint(0, 400), 148
+  );
+  left = fitBezelToContent(left, content, QRect(0, 0, 1920, 1080));
+  QCOMPARE(left.bezel.left(), left.video.right() + 1);
+  QCOMPARE(left.bezel.top(), left.video.top());
+}
+
+void PhoneLogicTests::helperProtocolCarriesThemeAndPhoneAnchor()
+{
+  BezelHelperCommand show;
+  show.cmd = QStringLiteral("show");
+  show.phoneId = QStringLiteral("R3CM4006YGJ");
+  show.geometry = QRect(6370, 384, 296, 800);
+  show.video = QRect(6666, 384, 1638, 3456);
+  show.side = static_cast<int>(ScreenEdge::Top);
+  show.phoneTitle = scrcpyWindowMatch(show.phoneId);
+  show.colorScheme = QStringLiteral("dark");
+  show.windowColor = QStringLiteral("#1e1e1e");
+  show.windowTextColor = QStringLiteral("#f2f2f2");
+  show.buttonColor = QStringLiteral("#2b2b2b");
+  show.buttonTextColor = QStringLiteral("#f2f2f2");
+  show.midColor = QStringLiteral("#555555");
+  const auto decoded = decodeBezelHelperCommand(encodeBezelHelperCommand(show));
+  QVERIFY(decoded.has_value());
+  QCOMPARE(decoded->video, show.video);
+  QCOMPARE(decoded->side, show.side);
+  QCOMPARE(decoded->phoneTitle, show.phoneTitle);
+  QCOMPARE(decoded->colorScheme, QStringLiteral("dark"));
+  QCOMPARE(decoded->windowColor, show.windowColor);
+  QCOMPARE(decoded->buttonTextColor, show.buttonTextColor);
+}
+
+void PhoneLogicTests::batteryLabelIsConciseAndFocusHideWaitsForGrace()
+{
+  QCOMPARE(phoneBatteryLabel(85), QStringLiteral("85%"));
+  QCOMPARE(phoneBatteryLabel(-1), QStringLiteral("--%"));
+  PhoneBezel bezel(QStringLiteral("ABC123"));
+  bezel.setBattery(85);
+  QCOMPARE(bezel.findChild<QLabel *>(QStringLiteral("phone-battery"))->text(), QStringLiteral("85%"));
+  QVERIFY(phoneBezelKeepsFocus(true, false, false));
+  QVERIFY(phoneBezelKeepsFocus(false, true, false));
+  QVERIFY(phoneBezelKeepsFocus(false, false, true));
+  QVERIFY(!phoneBezelKeepsFocus(false, false, false));
 }
 
 void PhoneLogicTests::xwaylandIsNotTreatedAsNativeWayland()

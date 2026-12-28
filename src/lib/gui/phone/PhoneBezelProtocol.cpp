@@ -136,6 +136,18 @@ QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command)
   object.insert(QStringLiteral("y"), command.geometry.y());
   object.insert(QStringLiteral("w"), command.geometry.width());
   object.insert(QStringLiteral("h"), command.geometry.height());
+  object.insert(QStringLiteral("videoX"), command.video.x());
+  object.insert(QStringLiteral("videoY"), command.video.y());
+  object.insert(QStringLiteral("videoW"), command.video.width());
+  object.insert(QStringLiteral("videoH"), command.video.height());
+  object.insert(QStringLiteral("side"), command.side);
+  object.insert(QStringLiteral("phoneTitle"), command.phoneTitle);
+  object.insert(QStringLiteral("colorScheme"), command.colorScheme);
+  object.insert(QStringLiteral("windowColor"), command.windowColor);
+  object.insert(QStringLiteral("windowTextColor"), command.windowTextColor);
+  object.insert(QStringLiteral("buttonColor"), command.buttonColor);
+  object.insert(QStringLiteral("buttonTextColor"), command.buttonTextColor);
+  object.insert(QStringLiteral("midColor"), command.midColor);
   object.insert(QStringLiteral("pinned"), command.pinned);
   object.insert(QStringLiteral("muted"), command.muted);
   object.insert(QStringLiteral("battery"), command.battery);
@@ -160,6 +172,18 @@ std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &lin
       object->value(QStringLiteral("x")).toInt(), object->value(QStringLiteral("y")).toInt(),
       object->value(QStringLiteral("w")).toInt(), object->value(QStringLiteral("h")).toInt()
   );
+  command.video = QRect(
+      object->value(QStringLiteral("videoX")).toInt(), object->value(QStringLiteral("videoY")).toInt(),
+      object->value(QStringLiteral("videoW")).toInt(), object->value(QStringLiteral("videoH")).toInt()
+  );
+  command.side = object->value(QStringLiteral("side")).toInt();
+  command.phoneTitle = object->value(QStringLiteral("phoneTitle")).toString();
+  command.colorScheme = object->value(QStringLiteral("colorScheme")).toString();
+  command.windowColor = object->value(QStringLiteral("windowColor")).toString();
+  command.windowTextColor = object->value(QStringLiteral("windowTextColor")).toString();
+  command.buttonColor = object->value(QStringLiteral("buttonColor")).toString();
+  command.buttonTextColor = object->value(QStringLiteral("buttonTextColor")).toString();
+  command.midColor = object->value(QStringLiteral("midColor")).toString();
   command.pinned = object->value(QStringLiteral("pinned")).toBool();
   command.muted = object->value(QStringLiteral("muted")).toBool();
   command.battery = object->value(QStringLiteral("battery")).toInt(-1);

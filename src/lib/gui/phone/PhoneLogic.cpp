@@ -694,10 +694,11 @@ int clampSpanOrigin(int origin, int size, int minEdge, int maxEdge)
   return std::clamp(origin, minEdge, maxOrigin);
 }
 
+} // namespace
+
 DockGeometry placeBezelBesideVideo(DockGeometry dock, const QRect &available)
 {
   const int bezelW = std::max(32, dock.bezel.width() > 0 ? dock.bezel.width() : 148);
-  const int bezelH = std::max(1, dock.video.height());
   bool bezelOnLeft = false;
   switch (dock.side) {
   case ScreenEdge::Left:
@@ -719,12 +720,12 @@ DockGeometry placeBezelBesideVideo(DockGeometry dock, const QRect &available)
     bezelX = available.right() - bezelW + 1;
     dock.video.moveRight(bezelX - 1);
   }
+  const int bezelH = dock.bezel.height() > 0 ? std::min(dock.bezel.height(), std::max(1, dock.video.height()))
+                                             : std::max(1, dock.video.height());
   dock.bezel = QRect(bezelX, dock.video.top(), bezelW, bezelH);
   dock.combined = dock.video.united(dock.bezel);
   return dock;
 }
-
-} // namespace
 
 DockGeometry dockOnMonitor(
     const QRect &monitor, ScreenEdge side, int phoneWidth, int phoneHeight, double alongFraction, int bezelThickness,
@@ -1256,6 +1257,30 @@ int xcbScreenIndexForNativeRect(const QRect &nativeRect, const QList<XcbScreenSc
     }
   }
   return best;
+}
+
+QString phoneBatteryLabel(int percent)
+{
+  if (percent < 0) {
+    return QStringLiteral("--%");
+  }
+  return QStringLiteral("%1%").arg(percent);
+}
+
+DockGeometry fitBezelToContent(DockGeometry dock, const QSize &content, const QRect &available)
+{
+  if (!dock.video.isValid()) {
+    return dock;
+  }
+  const int width = std::max(32, content.width());
+  const int height = std::clamp(content.height(), 1, std::max(1, dock.video.height()));
+  dock.bezel = QRect(dock.bezel.x(), dock.video.top(), width, height);
+  return placeBezelBesideVideo(dock, available.isValid() ? available : dock.video);
+}
+
+bool phoneBezelKeepsFocus(bool graceActive, bool bezelActive, bool phoneActive)
+{
+  return graceActive || bezelActive || phoneActive;
 }
 
 QRect mapXwaylandNativeRectToQtLogical(const QRect &nativeRect, const QList<XcbScreenScale> &screens)

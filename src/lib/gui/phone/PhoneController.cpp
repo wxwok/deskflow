@@ -17,13 +17,16 @@
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
 #include "gui/phone/PhoneStore.h"
+#include "gui/phone/PhoneWindowFocus.h"
 #include "gui/phone/PinnedAppsDialog.h"
 #include "gui/widgets/MonitorLayoutWidget.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -43,6 +46,7 @@
 #include <QSet>
 #include <QShortcut>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -253,6 +257,17 @@ BezelHelperCommand PhoneController::bezelHelperCommand(const QString &id, const 
   command.phoneId = id;
   const auto runtime = m_runtimes.value(id);
   command.geometry = mapDockRectToWindowSystem(runtime.dock.bezel);
+  command.video = mapDockRectToWindowSystem(runtime.dock.video);
+  command.side = static_cast<int>(runtime.side);
+  command.phoneTitle = scrcpyWindowMatch(id);
+  const auto scheme = QGuiApplication::styleHints()->colorScheme();
+  command.colorScheme = scheme == Qt::ColorScheme::Dark ? QStringLiteral("dark") : QStringLiteral("light");
+  const QPalette palette = QApplication::palette();
+  command.windowColor = palette.color(QPalette::Window).name();
+  command.windowTextColor = palette.color(QPalette::WindowText).name();
+  command.buttonColor = palette.color(QPalette::Button).name();
+  command.buttonTextColor = palette.color(QPalette::ButtonText).name();
+  command.midColor = palette.color(QPalette::Mid).name();
   command.pinned = runtime.state.pinned;
   command.muted = false;
   command.battery = runtime.battery;
@@ -1026,6 +1041,9 @@ void PhoneController::refreshPhoneGeometry()
           if (auto *bezel = runtimeFor(job.id).bezel) {
             bezel->setBattery(battery);
           }
+          if (m_bezelHelperReady) {
+            sendBezelHelper(bezelHelperCommand(job.id, QStringLiteral("update")));
+          }
           runToolAsync(
               program,
               {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("wm"), QStringLiteral("size")},
@@ -1528,6 +1546,9 @@ void PhoneController::present(const QString &id)
   if (record.has_value()) {
     runtime.bezel->setApps(record->apps);
   }
+  runtime.bezel->applyTheme(QApplication::palette());
+  runtime.dock = fitBezelToContent(runtime.dock, runtime.bezel->compactSize(), workAreaForMonitor(runtime.monitor));
+  runtime.bezelShownAt = QDateTime::currentMSecsSinceEpoch();
   const bool helperShown = ensureBezelHelper();
   if (helperShown) {
     runtime.bezel->hide();
@@ -1644,11 +1665,41 @@ void PhoneController::enterPhone(
   applyStep(id, step, true, &dock);
 }
 
+void PhoneController::watchBezelFocus()
+{
+  if (m_bezelHelper != nullptr && !m_bezelHelperFailed) {
+    return;
+  }
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  const quintptr active = activeDesktopWindow();
+  const auto ids = m_runtimes.keys();
+  for (const auto &id : ids) {
+    auto &runtime = m_runtimes[id];
+    if (runtime.state.phase != SessionPhase::Visible || runtime.bezel == nullptr || runtime.bezel->userPlaced()) {
+      continue;
+    }
+    const bool grace = now - runtime.bezelShownAt < 500;
+    const bool bezelActive = runtime.bezel->isVisible() && static_cast<quintptr>(runtime.bezel->winId()) == active;
+    const bool phoneActive = active != 0 && desktopWindowTitleContains(active, scrcpyWindowMatch(id));
+    if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
+      if (!runtime.bezel->isVisible() && phoneActive) {
+        runtime.bezelShownAt = now;
+        runtime.bezel->setGeometry(runtime.dock.bezel);
+        runtime.bezel->show();
+        runtime.bezel->raise();
+      }
+      continue;
+    }
+    runtime.bezel->hide();
+  }
+}
+
 void PhoneController::watchLeave()
 {
   if (!featureEnabled()) {
     return;
   }
+  watchBezelFocus();
   const auto ids = m_runtimes.keys();
   for (const auto &id : ids) {
     auto &runtime = m_runtimes[id];

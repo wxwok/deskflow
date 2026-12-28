@@ -8,13 +8,19 @@
 
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneWindowFocus.h"
 
 #include <QApplication>
+#include <QColor>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QHash>
+#include <QPalette>
 #include <QScreen>
+#include <QSet>
 #include <QSocketNotifier>
 #include <QTextStream>
+#include <QTimer>
 #include <QWindow>
 
 #if defined(Q_OS_UNIX)
@@ -48,14 +54,49 @@ QList<XcbScreenScale> currentXcbScreens()
   return screens;
 }
 
-void placeHelperBezel(PhoneBezel *bezel, const QRect &nativeRect)
+void applyHelperTheme(PhoneBezel *bezel, const BezelHelperCommand &command)
 {
-  if (bezel == nullptr || !nativeRect.isValid()) {
+  if (bezel == nullptr) {
+    return;
+  }
+  QPalette palette = QApplication::palette();
+  const auto apply = [&](QPalette::ColorRole role, const QString &name) {
+    const QColor color(name);
+    if (color.isValid()) {
+      palette.setColor(role, color);
+    }
+  };
+  apply(QPalette::Window, command.windowColor);
+  apply(QPalette::WindowText, command.windowTextColor);
+  apply(QPalette::Button, command.buttonColor);
+  apply(QPalette::ButtonText, command.buttonTextColor);
+  apply(QPalette::Mid, command.midColor);
+  QApplication::setPalette(palette);
+  bezel->applyTheme(palette);
+}
+
+QRect compactHelperGeometry(PhoneBezel *bezel, const BezelHelperCommand &command, const QList<XcbScreenScale> &screens)
+{
+  const QRect mappedBezel = mapXwaylandNativeRectToQtLogical(command.geometry, screens);
+  if (!command.video.isValid() || bezel == nullptr) {
+    return mappedBezel;
+  }
+  const QRect video = mapXwaylandNativeRectToQtLogical(command.video, screens);
+  DockGeometry dock;
+  dock.side = static_cast<ScreenEdge>(command.side);
+  dock.video = video;
+  dock.bezel = mappedBezel;
+  const QRect fitted = fitBezelToContent(dock, bezel->compactSize(), video).bezel;
+  return fitted.isValid() ? fitted : mappedBezel;
+}
+
+void placeHelperBezel(PhoneBezel *bezel, const QRect &logical, const QRect &nativeAnchor)
+{
+  if (bezel == nullptr || !logical.isValid()) {
     return;
   }
   const auto screens = currentXcbScreens();
-  const QRect logical = mapXwaylandNativeRectToQtLogical(nativeRect, screens);
-  const int screenIndex = xcbScreenIndexForNativeRect(nativeRect, screens);
+  const int screenIndex = xcbScreenIndexForNativeRect(nativeAnchor.isValid() ? nativeAnchor : logical, screens);
   bezel->setMinimumSize(1, 1);
   bezel->setAttribute(Qt::WA_NativeWindow, true);
   bezel->winId();
@@ -88,6 +129,10 @@ public:
     m_input = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, this);
     connect(m_input, &QSocketNotifier::activated, this, [this]() { readInput(); });
 #endif
+    m_focusTimer = new QTimer(this);
+    m_focusTimer->setInterval(120);
+    connect(m_focusTimer, &QTimer::timeout, this, [this]() { watchFocus(); });
+    m_focusTimer->start();
     BezelHelperEvent ready;
     ready.event = QStringLiteral("ready");
     writeEvent(ready);
@@ -129,6 +174,7 @@ private:
       return;
     }
     if (command->cmd == QLatin1String("hide")) {
+      m_wanted.remove(command->phoneId);
       if (auto *bezel = m_bezels.value(command->phoneId, nullptr)) {
         bezel->hide();
       }
@@ -143,13 +189,47 @@ private:
       m_bezels.insert(command->phoneId, bezel);
       wire(bezel);
     }
+    applyHelperTheme(bezel, *command);
     bezel->setDisplayName(command->title);
     bezel->setPinned(command->pinned);
     bezel->setMuted(command->muted);
     bezel->setBattery(command->battery);
     bezel->setApps(command->apps);
-    if (command->cmd == QLatin1String("show") || bezel->isVisible()) {
-      placeHelperBezel(bezel, command->geometry);
+    m_titles.insert(command->phoneId, command->phoneTitle);
+    m_commands.insert(command->phoneId, *command);
+    if (command->cmd == QLatin1String("show")) {
+      m_wanted.insert(command->phoneId);
+      m_shownAt.insert(command->phoneId, QDateTime::currentMSecsSinceEpoch());
+    }
+    if (m_wanted.contains(command->phoneId) && (command->cmd == QLatin1String("show") || bezel->isVisible())) {
+      const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
+      placeHelperBezel(bezel, compactHelperGeometry(bezel, *command, currentXcbScreens()), nativeAnchor);
+    }
+  }
+
+  void watchFocus()
+  {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const quintptr active = activeDesktopWindow();
+    for (auto it = m_bezels.begin(); it != m_bezels.end(); ++it) {
+      auto *bezel = it.value();
+      if (bezel == nullptr || !m_wanted.contains(it.key())) {
+        continue;
+      }
+      const bool grace = now - m_shownAt.value(it.key(), 0) < 500;
+      const bool bezelActive = bezel->isVisible() && static_cast<quintptr>(bezel->winId()) == active;
+      const QString needle = m_titles.value(it.key(), scrcpyWindowMatch(it.key()));
+      const bool phoneActive = active != 0 && desktopWindowTitleContains(active, needle);
+      if (phoneBezelKeepsFocus(grace, bezelActive, phoneActive)) {
+        if (!bezel->isVisible() && phoneActive) {
+          m_shownAt.insert(it.key(), now);
+          const auto command = m_commands.value(it.key());
+          const QRect nativeAnchor = command.video.isValid() ? command.video : command.geometry;
+          placeHelperBezel(bezel, compactHelperGeometry(bezel, command, currentXcbScreens()), nativeAnchor);
+        }
+        continue;
+      }
+      bezel->hide();
     }
   }
 
@@ -227,8 +307,13 @@ private:
   }
 
   QSocketNotifier *m_input = nullptr;
+  QTimer *m_focusTimer = nullptr;
   QByteArray m_pending;
   QHash<QString, PhoneBezel *> m_bezels;
+  QHash<QString, BezelHelperCommand> m_commands;
+  QHash<QString, QString> m_titles;
+  QHash<QString, qint64> m_shownAt;
+  QSet<QString> m_wanted;
 };
 
 } // namespace

@@ -1654,10 +1654,6 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
 <context>
     <name>deskflow::phone::PhoneBezel</name>
     <message>
-        <source>Battery --</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Pin</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1791,6 +1787,14 @@ L&apos;abilitazione di questa impostazione disabiliterà l&apos;interfaccia graf
     </message>
     <message>
         <source>Hide the phone window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Drop</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Battery unknown</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

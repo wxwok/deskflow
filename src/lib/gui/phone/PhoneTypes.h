@@ -501,6 +501,12 @@ QRect xcbNativeScreenRect(const XcbScreenScale &screen);
 QRect mapXwaylandNativeRectToQtLogical(const QRect &nativeRect, const QList<XcbScreenScale> &screens);
 //! Screen index chosen for that native rectangle, or -1 when no screen was given.
 int xcbScreenIndexForNativeRect(const QRect &nativeRect, const QList<XcbScreenScale> &screens);
+//! Short battery label for the compact bezel, such as 85% or --%.
+QString phoneBatteryLabel(int percent);
+//! Shrink the bezel to the control size, keep it on the phone's top edge, and stay flush to the picture.
+DockGeometry fitBezelToContent(DockGeometry dock, const QSize &content, const QRect &available);
+//! After the show grace period, keep the bezel only while the bezel or the phone window is active.
+bool phoneBezelKeepsFocus(bool graceActive, bool bezelActive, bool phoneActive);
 QString scrcpyWindowMatch(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId);
 QString scrcpyWindowTitle(const QString &phoneId, const QString &displayName);

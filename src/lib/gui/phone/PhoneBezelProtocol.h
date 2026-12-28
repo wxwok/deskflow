@@ -21,6 +21,15 @@ struct BezelHelperCommand
   QString phoneId;
   QString title;
   QRect geometry;
+  QRect video;
+  int side = 0;
+  QString phoneTitle;
+  QString colorScheme;
+  QString windowColor;
+  QString windowTextColor;
+  QString buttonColor;
+  QString buttonTextColor;
+  QString midColor;
   bool pinned = false;
   bool muted = false;
   int battery = -1;

@@ -8,6 +8,8 @@
 
 #include "gui/phone/PhoneTypes.h"
 
+#include <QPalette>
+#include <QSize>
 #include <QWidget>
 
 class QLabel;
@@ -37,6 +39,8 @@ public:
   void setMuted(bool muted);
   void setDisplayName(const QString &name);
   void setApps(const QList<PhoneApp> &apps);
+  void applyTheme(const QPalette &palette);
+  QSize compactSize() const;
   bool dragActive() const
   {
     return m_dragActive;
@@ -52,9 +56,11 @@ Q_SIGNALS:
   void appsRequested(const QString &phoneId);
   void appLaunchRequested(const QString &phoneId, const QString &packageName);
   void filesDropped(const QString &phoneId, const QStringList &paths);
+  void windowDeactivated(const QString &phoneId);
 
 protected:
   void closeEvent(QCloseEvent *event) override;
+  void changeEvent(QEvent *event) override;
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dragLeaveEvent(QDragLeaveEvent *event) override;
   void dropEvent(QDropEvent *event) override;
