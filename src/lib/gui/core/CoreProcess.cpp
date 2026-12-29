@@ -706,6 +706,20 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
       return;
     }
     Q_EMIT phonePassThrough(phoneId);
+  } else if (command == "phoneIndicator") {
+    const auto fields = args.split(QLatin1Char(','));
+    if (fields.size() < 2 || fields.at(0).isEmpty()) {
+      qWarning("core ipc phone indicator is invalid");
+      return;
+    }
+    bool sideOk = false;
+    const int side = fields.at(1).toInt(&sideOk);
+    if (!sideOk) {
+      qWarning("core ipc phone indicator side is invalid");
+      return;
+    }
+    const QString mode = fields.size() >= 3 ? fields.at(2) : QString();
+    Q_EMIT phoneIndicatorChanged(fields.at(0), side, mode);
   }
 }
 

@@ -1148,6 +1148,16 @@ void EiComputer::onKeyEvent(ei_event *event)
     return;
   }
 
+  if (m_portalInputCapture != nullptr && m_portalInputCapture->phoneEdgePending() && pressed && keyid == kKeyEscape) {
+    m_portalInputCapture->notePhoneEdgeCancel();
+    return;
+  }
+  if (m_portalInputCapture != nullptr && m_portalInputCapture->phoneEdgePending() &&
+      (keyid == kKeyShift_L || keyid == kKeyShift_R) && pressed) {
+    m_portalInputCapture->notePhoneEdgeShift();
+    return;
+  }
+
   if (keyid != kKeyNone) {
     m_keyState->sendKeyEvent(getEventTarget(), pressed, repeat, keyid, mask, 1, keybutton);
   }
@@ -1166,6 +1176,11 @@ void EiComputer::onButtonEvent(ei_event *event)
   // While the portal grab is still held, button events are delivered here
   // instead of to the focused application. PrimaryClient ignores them, so a
   // click would vanish. Release the grab and do not treat the event as input.
+  if (m_portalInputCapture != nullptr && m_portalInputCapture->phoneEdgePending()) {
+    m_portalInputCapture->notePhoneEdgeCancel();
+    return;
+  }
+
   if (m_isOnComputer && m_portalInputCapture != nullptr &&
       (m_portalInputCapture->isActive() || m_portalInputCapture->isEmulating())) {
     if (m_portalInputCapture->release()) {
@@ -1282,6 +1297,11 @@ void EiComputer::onMotionEvent(ei_event *event)
 
   auto dx = ei_event_pointer_get_dx(event);
   auto dy = ei_event_pointer_get_dy(event);
+
+  if (m_portalInputCapture != nullptr && m_portalInputCapture->phoneEdgePending()) {
+    m_portalInputCapture->notePhoneEdgeMotion(dx, dy);
+    return;
+  }
 
   if (m_isOnComputer) {
     // On this computer the relative sample is unused; the portal reports the

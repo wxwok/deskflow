@@ -20,4 +20,6 @@ private Q_SLOTS:
   void undoRedoRestoresPropertyAndMoveSnapshots();
   void listInspectorAndCanvasStayInSync();
   void propertyAndActionPanelsScrollAndListKeepsScrollPosition();
+  void newlyBoundLayoutReceivesPhonesAfterAnEarlierRefresh();
+  void screenListDelegateKeepsSelectionVisible();
 };

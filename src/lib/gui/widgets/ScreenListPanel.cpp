@@ -11,7 +11,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
 #include <QScrollBar>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 namespace {
@@ -37,6 +40,62 @@ QString groupTitle(deskflow::gui::LayoutItemKind kind)
   return {};
 }
 
+class ScreenListDelegate : public QStyledItemDelegate
+{
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+
+  void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+  {
+    QStyleOptionViewItem styled = option;
+    initStyleOption(&styled, index);
+    const bool header = !(index.flags() & Qt::ItemIsSelectable);
+    const QPalette &palette = styled.palette;
+    QColor background = palette.color(QPalette::Base);
+    if (header) {
+      background = palette.color(QPalette::AlternateBase);
+    } else if (styled.state & QStyle::State_Selected) {
+      background = palette.color(QPalette::Highlight);
+    } else if (styled.state & QStyle::State_MouseOver) {
+      background = palette.color(QPalette::Midlight);
+    } else if (groupIndex(index) % 2 == 1) {
+      background = palette.color(QPalette::AlternateBase);
+    }
+    painter->save();
+    painter->fillRect(styled.rect, background);
+    painter->setPen(palette.color(QPalette::Mid));
+    painter->drawLine(styled.rect.bottomLeft(), styled.rect.bottomRight());
+    styled.rect.adjust(8, 4, -8, -4);
+    styled.backgroundBrush = Qt::NoBrush;
+    if (styled.state & QStyle::State_Selected) {
+      painter->setPen(palette.color(QPalette::HighlightedText));
+    }
+    QStyledItemDelegate::paint(painter, styled, index);
+    painter->restore();
+  }
+
+  QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+  {
+    QSize size = QStyledItemDelegate::sizeHint(option, index);
+    size.setHeight(size.height() + 8);
+    return size;
+  }
+
+private:
+  static int groupIndex(const QModelIndex &index)
+  {
+    int count = 0;
+    for (int row = index.row() - 1; row >= 0; --row) {
+      const QModelIndex previous = index.sibling(row, 0);
+      if (!(previous.flags() & Qt::ItemIsSelectable)) {
+        break;
+      }
+      ++count;
+    }
+    return count;
+  }
+};
+
 } // namespace
 
 ScreenListPanel::ScreenListPanel(QWidget *parent) : QWidget(parent)
@@ -61,6 +120,9 @@ ScreenListPanel::ScreenListPanel(QWidget *parent) : QWidget(parent)
   m_list->setObjectName(QStringLiteral("screen-list"));
   m_list->setSelectionMode(QAbstractItemView::SingleSelection);
   m_list->setUniformItemSizes(false);
+  m_list->setMouseTracking(true);
+  m_list->setItemDelegate(new ScreenListDelegate(m_list));
+  m_list->setAlternatingRowColors(false);
   layout->addWidget(heading);
   layout->addWidget(m_search);
   layout->addWidget(m_filter);

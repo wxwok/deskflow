@@ -425,6 +425,7 @@ private:
   // True after a watchdog return has started, until the pointer is home.
   // Stops a reconnect during that window from starting a second return.
   bool m_forcedReturn = false;
+  std::string m_pendingPhonePassId;
 
   // delay for double-tap computer switching
   double m_switchTwoTapDelay = 0.0;

@@ -120,6 +120,9 @@ private:
   void publishPortalEdges(const QList<HotEdge> &edges);
   void onPortalEdge(const QString &phoneId, int x, int y, int side);
   void onPhonePassThrough(const QString &phoneId);
+  void onPhoneIndicator(const QString &phoneId, int side, const QString &mode);
+  void showEdgeIndicator(const QString &phoneId, int side, const QString &mode);
+  void hideEdgeIndicator();
   void publishPhoneLayout(const QList<PhoneLayoutItem> &phones);
   void noteStatus(const QString &text);
   void poll();
@@ -215,7 +218,6 @@ private:
   int m_pollGeneration = 0;
   QString m_status;
   QSet<QString> m_presenting;
-  QString m_panelSignature;
 };
 
 } // namespace deskflow::phone

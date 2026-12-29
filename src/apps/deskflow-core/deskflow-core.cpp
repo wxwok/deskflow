@@ -131,6 +131,9 @@ int main(int argc, char **argv)
   deskflow::PhoneEdgeHub::instance().setHitHandler([](const deskflow::PhonePortalHit &hit) {
     ipcSendToClient(QStringLiteral("phoneEdge"), deskflow::encodePhoneHit(hit));
   });
+  deskflow::PhoneEdgeHub::instance().setIndicatorHandler([](const QString &phoneId, int side, const QString &mode) {
+    ipcSendToClient(QStringLiteral("phoneIndicator"), QStringLiteral("%1,%2,%3").arg(phoneId).arg(side).arg(mode));
+  });
 
   QThread coreThread;
   QObject::connect(&coreThread, &QThread::finished, &app, &QApplication::quit);

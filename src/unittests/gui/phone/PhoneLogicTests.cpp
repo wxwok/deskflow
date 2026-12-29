@@ -10,6 +10,7 @@
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
 
@@ -166,6 +167,7 @@ private Q_SLOTS:
   void wholeBezelScrollsFromPinToDropWhenCapped();
   void identicalBezelUpdatesDoNotRebuildOrResetScroll();
   void changedAppsStayInsideTheScrollContentAndKeepScroll();
+  void edgeIndicatorShowsAnimatesAndHidesOnEverySide();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -2225,6 +2227,38 @@ void PhoneLogicTests::changedAppsStayInsideTheScrollContentAndKeepScroll()
   QVERIFY(scroll->verticalScrollBar()->value() <= scroll->verticalScrollBar()->maximum());
   QVERIFY(scroll->verticalScrollBar()->value() > 0);
   Q_UNUSED(kept);
+}
+
+void PhoneLogicTests::edgeIndicatorShowsAnimatesAndHidesOnEverySide()
+{
+  PhoneEdgeIndicator indicator;
+  const int sides[] = {0, 1, 2, 3};
+  for (const int side : sides) {
+    const QRect rect = phoneEdgeIndicatorRect(side, side < 2 ? 100 : 50, 10, 210);
+    QVERIFY(rect.isValid());
+    if (side < 2) {
+      QCOMPARE(rect.width(), 8);
+      QCOMPARE(rect.height(), 200);
+    } else {
+      QCOMPARE(rect.height(), 8);
+      QCOMPARE(rect.width(), 200);
+    }
+    indicator.showIndicator(rect, side, QStringLiteral("dwell"));
+    QApplication::processEvents();
+    QVERIFY(indicator.isVisible());
+    QVERIFY(indicator.animating());
+    QVERIFY(
+        !indicator.windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus) ||
+        indicator.testAttribute(Qt::WA_ShowWithoutActivating)
+    );
+    QVERIFY(indicator.testAttribute(Qt::WA_TransparentForMouseEvents));
+    QCOMPARE(indicator.mode(), QStringLiteral("dwell"));
+    indicator.showIndicator(rect, side, QStringLiteral("loading"));
+    QCOMPARE(indicator.mode(), QStringLiteral("loading"));
+    indicator.hideIndicator();
+    QVERIFY(!indicator.isVisible());
+    QVERIFY(!indicator.animating());
+  }
 }
 
 QTEST_MAIN(PhoneLogicTests)

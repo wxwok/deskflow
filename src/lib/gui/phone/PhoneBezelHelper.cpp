@@ -8,6 +8,7 @@
 
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneTypes.h"
 #include "gui/phone/PhoneWindowFocus.h"
 
@@ -217,6 +218,23 @@ private:
     }
     if (command->cmd == QLatin1String("quit")) {
       QApplication::quit();
+      return;
+    }
+    if (command->cmd == QLatin1String("edge-indicator-hide")) {
+      if (m_indicator != nullptr) {
+        m_indicator->hideIndicator();
+      }
+      return;
+    }
+    if (command->cmd == QLatin1String("edge-indicator-show")) {
+      if (m_indicator == nullptr) {
+        m_indicator = new PhoneEdgeIndicator();
+      }
+      const auto screens = currentXcbScreens();
+      const QRect logical = mapXwaylandNativeRectToQtLogical(command->geometry, screens);
+      m_indicator->showIndicator(
+          logical.isValid() ? logical : command->geometry, command->side, command->indicatorMode
+      );
       return;
     }
     if (command->cmd == QLatin1String("hide")) {
@@ -505,6 +523,7 @@ private:
   QHash<QString, int> m_pointerOutsideMs;
   QSet<QString> m_wanted;
   QHash<QString, qint64> m_blurSentAt;
+  PhoneEdgeIndicator *m_indicator = nullptr;
 };
 
 } // namespace

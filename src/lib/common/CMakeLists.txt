@@ -28,6 +28,8 @@ add_library(common STATIC
   PlatformInfo.h
   Settings.h
   Settings.cpp
+  PhoneEdgeDwell.cpp
+  PhoneEdgeDwell.h
   PhoneEdgeLink.cpp
   PhoneEdgeLink.h
   QSettingsProxy.cpp

@@ -344,13 +344,46 @@ void PhoneEdgeHub::setPassHandler(std::function<void(int, int)> handler)
 
 void PhoneEdgeHub::notifyPass(int x, int y)
 {
+  notifyPass({}, x, y);
+}
+
+void PhoneEdgeHub::setPassPhoneHandler(std::function<void(const QString &, int, int)> handler)
+{
+  std::lock_guard lock(m_mutex);
+  m_passPhone = std::move(handler);
+}
+
+void PhoneEdgeHub::notifyPass(const QString &phoneId, int x, int y)
+{
   std::function<void(int, int)> handler;
+  std::function<void(const QString &, int, int)> phoneHandler;
   {
     std::lock_guard lock(m_mutex);
     handler = m_pass;
+    phoneHandler = m_passPhone;
+  }
+  if (phoneHandler) {
+    phoneHandler(phoneId, x, y);
+  } else if (handler) {
+    handler(x, y);
+  }
+}
+
+void PhoneEdgeHub::setIndicatorHandler(std::function<void(const QString &, int, const QString &)> handler)
+{
+  std::lock_guard lock(m_mutex);
+  m_indicator = std::move(handler);
+}
+
+void PhoneEdgeHub::notifyIndicator(const QString &phoneId, int side, const QString &mode)
+{
+  std::function<void(const QString &, int, const QString &)> handler;
+  {
+    std::lock_guard lock(m_mutex);
+    handler = m_indicator;
   }
   if (handler) {
-    handler(x, y);
+    handler(phoneId, side, mode);
   }
 }
 

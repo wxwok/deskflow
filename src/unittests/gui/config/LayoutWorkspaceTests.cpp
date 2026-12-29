@@ -12,6 +12,8 @@
 #include "gui/layout/LayoutPropertyValidator.h"
 #include "gui/layout/LayoutUndoStack.h"
 #include "gui/layout/LayoutWorkspaceModel.h"
+#include "gui/phone/PhoneController.h"
+#include "gui/phone/PhoneStore.h"
 #include "gui/widgets/MonitorLayoutWidget.h"
 #include "gui/widgets/ScreenActionPanel.h"
 #include "gui/widgets/ScreenListPanel.h"
@@ -260,6 +262,55 @@ void LayoutWorkspaceTests::propertyAndActionPanelsScrollAndListKeepsScrollPositi
   list.refresh();
   QApplication::processEvents();
   QCOMPARE(widget->verticalScrollBar()->value(), kept);
+}
+
+void LayoutWorkspaceTests::newlyBoundLayoutReceivesPhonesAfterAnEarlierRefresh()
+{
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
+  deskflow::phone::PhoneRecord record;
+  record.id = QStringLiteral("R3CM4006YGJ");
+  record.label = QStringLiteral("S10");
+  record.placed = true;
+  deskflow::phone::PhoneStore store(Settings::store());
+  store.save(record);
+
+  ServerConfig config;
+  deskflow::phone::PhoneController controller(config);
+  MonitorLayoutWidget first(config);
+  controller.bind(&first);
+  QVERIFY(!first.phoneDevices().isEmpty());
+
+  MonitorLayoutWidget second(config);
+  controller.bind(&second);
+  QVERIFY(!second.phoneDevices().isEmpty());
+  QCOMPARE(second.phoneDevices().front().id, QStringLiteral("R3CM4006YGJ"));
+}
+
+void LayoutWorkspaceTests::screenListDelegateKeepsSelectionVisible()
+{
+  LayoutWorkspaceModel model;
+  QList<PhoneWorkspaceDevice> phones;
+  PhoneWorkspaceDevice phone;
+  phone.id = QStringLiteral("R3CM4006YGJ");
+  phone.label = QStringLiteral("S10");
+  phone.registered = true;
+  phone.online = true;
+  phones.append(phone);
+  model.rebuild(twoComputerLayout(), QStringLiteral("work"), {QStringLiteral("client")}, {}, phones);
+
+  ScreenListPanel list;
+  list.resize(240, 320);
+  list.setModel(&model);
+  list.show();
+  QApplication::processEvents();
+  auto *widget = list.findChild<QListWidget *>(QStringLiteral("screen-list"));
+  QVERIFY(widget != nullptr);
+  QVERIFY(widget->itemDelegate() != nullptr);
+  list.setSelection(LayoutSelection::registeredPhone(QStringLiteral("R3CM4006YGJ")));
+  QApplication::processEvents();
+  QVERIFY(widget->currentItem() != nullptr);
+  QVERIFY(widget->currentItem()->isSelected());
+  widget->viewport()->repaint();
 }
 
 QTEST_MAIN(LayoutWorkspaceTests)

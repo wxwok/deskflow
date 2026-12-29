@@ -173,6 +173,7 @@ QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command)
   object.insert(QStringLiteral("autoHideDelayMs"), command.autoHideDelayMs);
   object.insert(QStringLiteral("popupOpen"), command.popupOpen);
   object.insert(QStringLiteral("apps"), appsToJson(command.apps));
+  object.insert(QStringLiteral("indicatorMode"), command.indicatorMode);
   return compactLine(object);
 }
 
@@ -213,6 +214,7 @@ std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &lin
   command.autoHideDelayMs = clampPhoneAutoHideDelayMs(object->value(QStringLiteral("autoHideDelayMs")).toInt(3000));
   command.popupOpen = object->value(QStringLiteral("popupOpen")).toBool();
   command.apps = appsFromJson(object->value(QStringLiteral("apps")).toArray());
+  command.indicatorMode = object->value(QStringLiteral("indicatorMode")).toString();
   return command;
 }
 

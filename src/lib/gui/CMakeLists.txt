@@ -92,6 +92,8 @@ add_library(${target} STATIC
   phone/PhoneBezel.h
   phone/PhoneBezelHelper.cpp
   phone/PhoneBezelHelper.h
+  phone/PhoneEdgeIndicator.cpp
+  phone/PhoneEdgeIndicator.h
   phone/PhoneBezelProtocol.cpp
   phone/PhoneBezelProtocol.h
   phone/PhoneWindowFocus.cpp

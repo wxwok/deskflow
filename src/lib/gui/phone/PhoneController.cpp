@@ -18,6 +18,7 @@
 #include "gui/phone/PairingDialog.h"
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneWindowFocus.h"
 #include "gui/phone/PinnedAppsDialog.h"
@@ -439,6 +440,18 @@ bool PhoneController::ensureBezelHelper()
 
 void PhoneController::sendBezelHelper(const BezelHelperCommand &command)
 {
+  if (command.cmd.startsWith(QLatin1String("edge-indicator-"))) {
+    const auto line = encodeBezelHelperCommand(command);
+    if (!m_bezelHelperReady) {
+      m_bezelHelperQueue.append(line);
+      return;
+    }
+    if (m_bezelHelper == nullptr || m_bezelHelper->state() == QProcess::NotRunning) {
+      return;
+    }
+    m_bezelHelper->write(line);
+    return;
+  }
   auto &runtime = runtimeFor(command.phoneId);
   if (command.cmd == QLatin1String("hide")) {
     runtime.helperBezelShown = false;
@@ -974,6 +987,9 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
     }
     for (auto &panel : m_panels) {
       panel.signature.clear();
+      if (panel.widget != nullptr && !checked) {
+        panel.widget->setPhoneDevices({});
+      }
     }
     refreshPanels();
   });
@@ -1897,6 +1913,7 @@ void PhoneController::positionForeign(const QString &id)
     }
     applyPhoneWindowAbove(id);
     reshowHelperBezel(id);
+    hideEdgeIndicator();
   });
   runtime.phoneMapped = true;
   if (m_control.warpPointer) {
@@ -2089,6 +2106,7 @@ void PhoneController::conceal(const QString &id)
   }
   runtime.phoneMapped = false;
   runtime.pointerOutsideMs = 0;
+  hideEdgeIndicator();
   refreshEdges();
 }
 
@@ -2168,9 +2186,11 @@ void PhoneController::handlePhoneEdgeHit(
     return;
   }
   if (decision.intent == PhoneEdgeIntent::PassThrough) {
+    hideEdgeIndicator();
     passThroughPhone(id, trigger, decision.concealPhone);
     return;
   }
+  showEdgeIndicator(id, static_cast<int>(side), QStringLiteral("loading"));
   enterPhone(id, fraction, monitor, side, trigger);
 }
 
@@ -2181,6 +2201,7 @@ void PhoneController::enterPhone(
   PhoneStore store(Settings::store());
   const auto record = store.phone(id);
   if (!record.has_value() || !record->placed) {
+    hideEdgeIndicator();
     return;
   }
   resetDeadSession(id);
@@ -2848,15 +2869,11 @@ void PhoneController::refreshPanels()
                      .arg(row.battery)
                      .arg(row.pinnedApps);
   }
-  if (signature == m_panelSignature) {
-    return;
-  }
-  m_panelSignature = signature;
-
   for (auto &panel : m_panels) {
-    if (panel.widget == nullptr) {
+    if (panel.widget == nullptr || panel.signature == signature) {
       continue;
     }
+    panel.signature = signature;
     panel.widget->setPhoneLayouts(featureEnabled() ? placed : QList<PhoneLayoutItem>{});
     panel.widget->setPhoneDevices(featureEnabled() ? devices : QList<deskflow::gui::PhoneWorkspaceDevice>{});
     ensurePanel(panel.widget);
@@ -2871,6 +2888,10 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
   }
   connect(m_core, &deskflow::gui::CoreProcess::phoneEdgeActivated, this, &PhoneController::onPortalEdge);
   connect(m_core, &deskflow::gui::CoreProcess::phonePassThrough, this, &PhoneController::onPhonePassThrough);
+  connect(
+      m_core, &deskflow::gui::CoreProcess::phoneIndicatorChanged, this,
+      [this](const QString &phoneId, int side, const QString &mode) { onPhoneIndicator(phoneId, side, mode); }
+  );
   connect(m_core, &deskflow::gui::CoreProcess::coreIpcConnected, this, [this] {
     if (m_core != nullptr) {
       m_core->sendPhoneEdges(m_portalPayload);
@@ -2950,8 +2971,53 @@ void PhoneController::onPortalEdge(const QString &phoneId, int x, int y, int sid
   }
 }
 
+void PhoneController::hideEdgeIndicator()
+{
+  if (!ensureBezelHelper()) {
+    return;
+  }
+  BezelHelperCommand command;
+  command.cmd = QStringLiteral("edge-indicator-hide");
+  sendBezelHelper(command);
+}
+
+void PhoneController::showEdgeIndicator(const QString &phoneId, int side, const QString &mode)
+{
+  if (mode.isEmpty()) {
+    hideEdgeIndicator();
+    return;
+  }
+  for (const auto &edge : m_armedEdges) {
+    if (edge.phoneId != phoneId || static_cast<int>(edge.side) != side) {
+      continue;
+    }
+    if (!ensureBezelHelper()) {
+      return;
+    }
+    BezelHelperCommand command;
+    command.cmd = QStringLiteral("edge-indicator-show");
+    command.phoneId = phoneId;
+    command.side = side;
+    command.indicatorMode = mode;
+    command.geometry =
+        mapDockRectToWindowSystem(phoneEdgeIndicatorRect(side, edge.edgePosition, edge.alongBegin, edge.alongEnd));
+    sendBezelHelper(command);
+    return;
+  }
+}
+
+void PhoneController::onPhoneIndicator(const QString &phoneId, int side, const QString &mode)
+{
+  if (mode.isEmpty()) {
+    hideEdgeIndicator();
+    return;
+  }
+  showEdgeIndicator(phoneId, side, mode);
+}
+
 void PhoneController::onPhonePassThrough(const QString &phoneId)
 {
+  hideEdgeIndicator();
   auto &runtime = runtimeFor(phoneId);
   if (phoneHideModeKeepsVisible(runtime.hideMode)) {
     return;

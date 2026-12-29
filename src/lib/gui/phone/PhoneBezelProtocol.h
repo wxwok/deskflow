@@ -38,6 +38,7 @@ struct BezelHelperCommand
   int autoHideDelayMs = 3000;
   bool popupOpen = false;
   QList<PhoneApp> apps;
+  QString indicatorMode;
 };
 
 struct BezelHelperEvent

@@ -124,6 +124,10 @@ Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Com
   deskflow::PhoneEdgeHub::instance().addChangedHandler([this] {
     m_events->addEvent(Event(EventTypes::PhoneLayoutChanged, this));
   });
+  deskflow::PhoneEdgeHub::instance().setPassPhoneHandler([this](const QString &phoneId, int x, int y) {
+    m_pendingPhonePassId = phoneId.toStdString();
+    m_events->addEvent(Event(EventTypes::PhoneBridgePassThrough, this, IPlatformComputer::MotionInfo::alloc(x, y)));
+  });
   deskflow::PhoneEdgeHub::instance().setPassHandler([this](int x, int y) {
     m_events->addEvent(Event(EventTypes::PhoneBridgePassThrough, this, IPlatformComputer::MotionInfo::alloc(x, y)));
   });
@@ -1628,20 +1632,22 @@ void Server::handlePhoneBridgePassThrough(int32_t x, int32_t y)
     return;
   }
   if (switchByLayout(*crossing, x, y)) {
-    QString phoneId;
-    for (const auto &phone : deskflow::PhoneEdgeHub::instance().phones()) {
-      phoneId = phone.phoneId;
-      break;
-    }
-    for (const auto &edge : deskflow::PhoneEdgeHub::instance().edges()) {
-      if (!edge.bridgeTarget.isEmpty()) {
-        phoneId = edge.phoneId;
-        break;
+    QString phoneId = QString::fromStdString(m_pendingPhonePassId);
+    if (phoneId.isEmpty()) {
+      for (const auto &edge : deskflow::PhoneEdgeHub::instance().edges()) {
+        if (!edge.bridgeTarget.isEmpty() && phoneEdgeContains(edge, x, y, 8)) {
+          phoneId = edge.phoneId;
+          break;
+        }
       }
     }
+    m_pendingPhonePassId.clear();
     ipcSendToClient(QStringLiteral("phonePass"), deskflow::encodePhonePass(phoneId, x, y));
     LOG_INFO("passed through the phone to \"%s\"", crossing->computer.c_str());
+    return;
   }
+  m_pendingPhonePassId.clear();
+  LOG_INFO("phone pass-through failed to switch at %d,%d", x, y);
 }
 
 void Server::handleMotionSecondaryEvent(const Event &event)
