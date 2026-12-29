@@ -49,6 +49,7 @@
 #include <QTemporaryFile>
 #include <QTimer>
 #include <memory>
+#include <optional>
 
 using deskflow::gui::LayoutPropertyValidator;
 using deskflow::gui::LayoutSelection;
@@ -1232,6 +1233,57 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
         controller->runtimeFor(id).state.phase == SessionPhase::Idle && controller->runtimeFor(id).process == nullptr,
         10000
     );
+  }
+
+  // Trigger the real portal and local hot-edge entry points. Opening rebuilds both edge lists,
+  // so neither entry point may retain a reference into the old list.
+  {
+    LayoutComputer work;
+    work.name = QStringLiteral("work");
+    work.monitors.append({QStringLiteral("work"), 0, 0, 1920, 1080});
+    Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+    Settings::setValue(Settings::Server::ExternalConfig, false);
+    config.setUseMonitorLayout(true);
+    config.setMonitorLayout({work});
+    controller->m_cachedLayout.clear();
+    for (int cycle = 0; cycle < 4; ++cycle) {
+      controller->refreshEdges();
+      std::optional<HotEdge> target;
+      for (const auto &candidate : controller->m_armedEdges) {
+        if (candidate.phoneId == id && candidate.side == ScreenEdge::Left) {
+          target = candidate;
+        }
+      }
+      QVERIFY(target.has_value());
+      QVERIFY(!controller->m_presenting.contains(id));
+      if (cycle % 2 == 0) {
+        const QString portalId(id.constData(), id.size());
+        controller->onPortalEdge(
+            portalId, target->edgePosition, (target->alongBegin + target->alongEnd) / 2, static_cast<int>(target->side)
+        );
+      } else {
+        HotEdgeBar *local = nullptr;
+        for (auto *bar : controller->m_edges) {
+          if (bar->phoneId() == id) {
+            local = bar;
+            break;
+          }
+        }
+        QVERIFY(local != nullptr);
+        Q_EMIT local->entered(id, 0.5);
+      }
+      QTRY_VERIFY(
+          controller->runtimeFor(id).process != nullptr &&
+          controller->runtimeFor(id).process->state() == QProcess::Running
+      );
+      QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Visible);
+      QVERIFY(!controller->m_presenting.contains(id));
+      QVERIFY(controller->m_presenting.isEmpty());
+      QCOMPARE(controller->m_runtimes.size(), 2);
+      controller->conceal(id);
+      QTRY_VERIFY(controller->runtimeFor(id).process == nullptr);
+      QVERIFY(controller->m_renderedEdgeBars.isEmpty());
+    }
   }
 
   // Individual mute settings remain effective.

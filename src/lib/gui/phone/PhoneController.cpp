@@ -2479,9 +2479,11 @@ void PhoneController::passThroughPhone(const QString &id, const QPoint &trigger,
 }
 
 void PhoneController::handlePhoneEdgeHit(
-    const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger, bool shiftHeld
+    const QString &phoneId, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger, bool shiftHeld
 )
 {
+  // Keep the identifier alive: opening or hiding a phone rebuilds the portal edges and local edge bars.
+  const QString id = phoneId;
   auto &runtime = runtimeFor(id);
   const bool visible = phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(id));
   const bool pinned = phoneHideModeKeepsVisible(runtime.hideMode);
