@@ -29,6 +29,7 @@ void PhoneEdgeDwellSession::begin(
   m_outward = 0;
   m_tangential = 0;
   m_startedMs = nowMs;
+  m_lastDecision = snapshot(PhoneEdgeDwellAction::None);
 }
 
 void PhoneEdgeDwellSession::clear()
@@ -58,21 +59,41 @@ double PhoneEdgeDwellSession::tangentialDelta(double dx, double dy) const
   return (m_side == 0 || m_side == 1) ? dy : dx;
 }
 
-PhoneEdgeDwellAction PhoneEdgeDwellSession::finish(PhoneEdgeDwellAction action)
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::snapshot(PhoneEdgeDwellAction action) const
 {
-  if (action != PhoneEdgeDwellAction::ShowDwell) {
-    clear();
-  }
-  return action;
+  PhoneEdgeDwellDecision decision;
+  decision.action = action;
+  decision.activationId = m_activationId;
+  decision.phoneId = m_phoneId;
+  decision.side = m_side;
+  decision.alongBegin = m_alongBegin;
+  decision.alongEnd = m_alongEnd;
+  decision.x = m_x;
+  decision.y = m_y;
+  return decision;
 }
 
-PhoneEdgeDwellAction PhoneEdgeDwellSession::onMotion(double dx, double dy, std::int64_t nowMs)
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::none() const
+{
+  return snapshot(PhoneEdgeDwellAction::None);
+}
+
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::finish(PhoneEdgeDwellAction action)
+{
+  m_lastDecision = snapshot(action);
+  if (action != PhoneEdgeDwellAction::ShowDwell && action != PhoneEdgeDwellAction::None) {
+    clear();
+  }
+  return m_lastDecision;
+}
+
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::onMotion(double dx, double dy, std::int64_t nowMs)
 {
   if (!m_pending) {
-    return PhoneEdgeDwellAction::None;
+    return none();
   }
   if (!std::isfinite(dx) || !std::isfinite(dy)) {
-    return PhoneEdgeDwellAction::None;
+    return none();
   }
   const double outward = outwardDelta(dx, dy);
   const double tangential = tangentialDelta(dx, dy);
@@ -103,10 +124,10 @@ PhoneEdgeDwellAction PhoneEdgeDwellSession::onMotion(double dx, double dy, std::
   return onTick(nowMs);
 }
 
-PhoneEdgeDwellAction PhoneEdgeDwellSession::onTick(std::int64_t nowMs)
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::onTick(std::int64_t nowMs)
 {
   if (!m_pending) {
-    return PhoneEdgeDwellAction::None;
+    return none();
   }
   const auto elapsed = nowMs - m_startedMs;
   if (elapsed >= kSafetyMs) {
@@ -117,31 +138,31 @@ PhoneEdgeDwellAction PhoneEdgeDwellSession::onTick(std::int64_t nowMs)
   }
   if (!m_dwellShown && elapsed >= kDwellIndicatorMs) {
     m_dwellShown = true;
-    return PhoneEdgeDwellAction::ShowDwell;
+    return finish(PhoneEdgeDwellAction::ShowDwell);
   }
-  return PhoneEdgeDwellAction::None;
+  return none();
 }
 
-PhoneEdgeDwellAction PhoneEdgeDwellSession::onShift()
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::onShift()
 {
   if (!m_pending) {
-    return PhoneEdgeDwellAction::None;
+    return none();
   }
   return finish(PhoneEdgeDwellAction::PassThrough);
 }
 
-PhoneEdgeDwellAction PhoneEdgeDwellSession::onCancelInput()
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::onCancelInput()
 {
   if (!m_pending) {
-    return PhoneEdgeDwellAction::None;
+    return none();
   }
   return finish(PhoneEdgeDwellAction::Cancel);
 }
 
-PhoneEdgeDwellAction PhoneEdgeDwellSession::onDeactivated(std::uint32_t activationId)
+PhoneEdgeDwellDecision PhoneEdgeDwellSession::onDeactivated(std::uint32_t activationId)
 {
   if (!m_pending || activationId != m_activationId) {
-    return PhoneEdgeDwellAction::None;
+    return none();
   }
   return finish(PhoneEdgeDwellAction::Cancel);
 }

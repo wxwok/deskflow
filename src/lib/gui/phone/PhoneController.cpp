@@ -1782,9 +1782,16 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   runtime.process = process;
   runtime.spawnedByUs = true;
   runtime.adoptedPid = 0;
-  connect(process, &QProcess::finished, this, [this, id, process](int, QProcess::ExitStatus) {
+  connect(process, &QProcess::finished, this, [this, id, process](int exitCode, QProcess::ExitStatus status) {
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
+      const auto stderrText = QString::fromUtf8(process->readAllStandardError()).trimmed();
+      qWarning(
+          "phone %s scrcpy exited: code %d status %s%s%s", qPrintable(id), exitCode,
+          status == QProcess::CrashExit ? "crash" : "normal",
+          stderrText.isEmpty() ? "" : " stderr: ", qPrintable(stderrText)
+      );
+      settleEdgeIndicator(id);
       runtime.prewarmHideGeneration += 1;
       const bool restart = runtime.restartAfterStop;
       const bool showAgain = runtime.restartShow;
@@ -1811,6 +1818,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
       qWarning("phone %s scrcpy failed to start", qPrintable(id));
+      settleEdgeIndicator(id);
       runtime.process = nullptr;
       runtime.spawnedByUs = false;
       runtime.state.phase = SessionPhase::Idle;
@@ -3073,6 +3081,7 @@ void PhoneController::clearLocalEdgeBars()
 
 void PhoneController::hideEdgeIndicator()
 {
+  m_edgeSafety.clearAll();
   m_edgeBars.clear();
   clearLocalEdgeBars();
   if (!ensureBezelHelper()) {
@@ -3085,8 +3094,32 @@ void PhoneController::hideEdgeIndicator()
 
 void PhoneController::settleEdgeIndicator(const QString &phoneId, int side)
 {
+  m_edgeSafety.clear(phoneId, side);
   m_edgeBars.settle(phoneId, side);
   syncPersistentEdgeBars();
+}
+
+void PhoneController::armEdgeSafetyTimer(const QString &phoneId, int side, const QString &mode)
+{
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  const int generation = m_edgeSafety.arm(phoneId, side, mode, now);
+  const int timeout = phoneEdgeSafetyTimeoutMs(mode);
+  if (generation <= 0 || timeout <= 0) {
+    return;
+  }
+  QTimer::singleShot(timeout, this, [this, phoneId, side, generation]() {
+    if (m_edgeSafety.generation(phoneId, side) != generation) {
+      return;
+    }
+    const auto expired = m_edgeSafety.takeExpired(QDateTime::currentMSecsSinceEpoch());
+    for (const auto &bar : expired) {
+      qWarning(
+          "phone %s edge %d stayed in %s too long; returning the bar to idle", qPrintable(bar.phoneId), bar.side,
+          qPrintable(bar.mode)
+      );
+      settleEdgeIndicator(bar.phoneId, bar.side);
+    }
+  });
 }
 
 void PhoneController::showEdgeIndicator(const QString &phoneId, int side, const QString &mode)
@@ -3096,6 +3129,7 @@ void PhoneController::showEdgeIndicator(const QString &phoneId, int side, const 
     return;
   }
   m_edgeBars.setMode(phoneId, side, mode);
+  armEdgeSafetyTimer(phoneId, side, mode);
   syncPersistentEdgeBars();
 }
 

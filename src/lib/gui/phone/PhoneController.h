@@ -130,6 +130,7 @@ private:
   void settleEdgeIndicator(const QString &phoneId, int side = -1);
   void hideEdgeIndicator();
   void syncPersistentEdgeBars();
+  void armEdgeSafetyTimer(const QString &phoneId, int side, const QString &mode);
   void refreshXwaylandMonitors() const;
   void clearLocalEdgeBars();
   void publishPhoneLayout(const QList<PhoneLayoutItem> &phones);
@@ -206,6 +207,7 @@ private:
   QList<HotEdgeBar *> m_edges;
   QString m_edgeSignature;
   PhoneEdgeBarBook m_edgeBars;
+  PhoneEdgeSafetyWatch m_edgeSafety;
   QHash<QString, PhoneEdgeIndicator *> m_localEdgeBars;
   mutable QList<QRect> m_xwaylandMonitors;
   mutable qint64 m_xwaylandMonitorsAt = 0;

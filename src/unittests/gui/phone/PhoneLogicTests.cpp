@@ -171,6 +171,7 @@ private Q_SLOTS:
   void mixedDpiWaylandRectsMapToUniformXwaylandDesktop();
   void dockedPhoneLeavesTheHotEdgeBarUncoveredOnEverySide();
   void persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates();
+  void stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -2417,6 +2418,55 @@ void PhoneLogicTests::persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates
   first.hideIndicator();
   QVERIFY(!first.isVisible());
   QVERIFY(second.isVisible());
+}
+
+void PhoneLogicTests::stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved()
+{
+  QCOMPARE(phoneEdgeSafetyTimeoutMs(QStringLiteral("dwell")), 2500);
+  QCOMPARE(phoneEdgeSafetyTimeoutMs(QStringLiteral("loading")), 8000);
+  QCOMPARE(phoneEdgeSafetyTimeoutMs(QStringLiteral("idle")), 0);
+
+  PhoneEdgeBarBook book;
+  PhoneEdgeBar bar;
+  bar.phoneId = QStringLiteral("R5CWB21DYYX");
+  bar.side = 1;
+  bar.mode = QStringLiteral("idle");
+  book.sync({bar});
+
+  PhoneEdgeSafetyWatch watch;
+  book.setMode(bar.phoneId, bar.side, QStringLiteral("dwell"));
+  const int dwellGeneration = watch.arm(bar.phoneId, bar.side, QStringLiteral("dwell"), 1000);
+  QVERIFY(dwellGeneration > 0);
+  QCOMPARE(watch.deadline(bar.phoneId, bar.side), 3500);
+  QCOMPARE(watch.arm(bar.phoneId, bar.side, QStringLiteral("dwell"), 1800), dwellGeneration);
+  QCOMPARE(watch.deadline(bar.phoneId, bar.side), 3500);
+  QVERIFY(watch.takeExpired(3499).isEmpty());
+  QCOMPARE(book.mode(bar.phoneId, bar.side), QStringLiteral("dwell"));
+
+  const auto dwellExpired = watch.takeExpired(3500);
+  QCOMPARE(dwellExpired.size(), 1);
+  book.settle(dwellExpired.first().phoneId, dwellExpired.first().side);
+  QCOMPARE(book.mode(bar.phoneId, bar.side), QStringLiteral("idle"));
+  QVERIFY(book.contains(bar.phoneId, bar.side));
+  QVERIFY(!watch.armed(bar.phoneId, bar.side));
+
+  book.setMode(bar.phoneId, bar.side, QStringLiteral("loading"));
+  watch.arm(bar.phoneId, bar.side, QStringLiteral("loading"), 4000);
+  QVERIFY(watch.takeExpired(11999).isEmpty());
+  const auto loadingExpired = watch.takeExpired(12000);
+  QCOMPARE(loadingExpired.size(), 1);
+  book.settle(loadingExpired.first().phoneId, loadingExpired.first().side);
+  QCOMPARE(book.mode(bar.phoneId, bar.side), QStringLiteral("idle"));
+  QVERIFY(book.contains(bar.phoneId, bar.side));
+  QCOMPARE(book.bars().size(), 1);
+
+  PhoneEdgeIndicator indicator;
+  indicator.showIndicator(QRect(3418, 3840, 12, 400), 1, QStringLiteral("dwell"));
+  QApplication::processEvents();
+  QVERIFY(indicator.isVisible());
+  indicator.showIndicator(indicator.geometry(), 1, QStringLiteral("idle"));
+  QVERIFY(indicator.isVisible());
+  QCOMPARE(indicator.mode(), QStringLiteral("idle"));
 }
 
 QTEST_MAIN(PhoneLogicTests)

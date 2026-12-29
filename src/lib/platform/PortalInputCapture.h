@@ -95,7 +95,7 @@ private:
   void scheduleBarrierRetry();
   void scheduleDeferredBarrierApply();
   void onCaptureBecameIdle();
-  void applyPhoneEdgeAction(int action);
+  void applyPhoneEdgeAction(const deskflow::PhoneEdgeDwellDecision &decision);
   void cancelPhoneEdgePending();
   static gboolean phoneEdgeTick(gpointer data);
   /// Release a live grab and Close the portal session. Safe to call once.

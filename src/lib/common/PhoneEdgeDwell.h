@@ -20,6 +20,19 @@ enum class PhoneEdgeDwellAction
   Cancel
 };
 
+//! Snapshot of a dwell decision, including the phone identity captured before the session clears.
+struct PhoneEdgeDwellDecision
+{
+  PhoneEdgeDwellAction action = PhoneEdgeDwellAction::None;
+  std::uint32_t activationId = 0;
+  std::string phoneId;
+  int side = 0;
+  int alongBegin = 0;
+  int alongEnd = 0;
+  int x = 0;
+  int y = 0;
+};
+
 //! Pure dwell/velocity classifier for a bridged phone hot edge.
 class PhoneEdgeDwellSession
 {
@@ -64,17 +77,23 @@ public:
   {
     return m_y;
   }
+  const PhoneEdgeDwellDecision &lastDecision() const
+  {
+    return m_lastDecision;
+  }
 
-  PhoneEdgeDwellAction onMotion(double dx, double dy, std::int64_t nowMs);
-  PhoneEdgeDwellAction onTick(std::int64_t nowMs);
-  PhoneEdgeDwellAction onShift();
-  PhoneEdgeDwellAction onCancelInput();
-  PhoneEdgeDwellAction onDeactivated(std::uint32_t activationId);
+  PhoneEdgeDwellDecision onMotion(double dx, double dy, std::int64_t nowMs);
+  PhoneEdgeDwellDecision onTick(std::int64_t nowMs);
+  PhoneEdgeDwellDecision onShift();
+  PhoneEdgeDwellDecision onCancelInput();
+  PhoneEdgeDwellDecision onDeactivated(std::uint32_t activationId);
 
 private:
   double outwardDelta(double dx, double dy) const;
   double tangentialDelta(double dx, double dy) const;
-  PhoneEdgeDwellAction finish(PhoneEdgeDwellAction action);
+  PhoneEdgeDwellDecision snapshot(PhoneEdgeDwellAction action) const;
+  PhoneEdgeDwellDecision finish(PhoneEdgeDwellAction action);
+  PhoneEdgeDwellDecision none() const;
 
   bool m_pending = false;
   bool m_dwellShown = false;
@@ -90,6 +109,7 @@ private:
   double m_outward = 0;
   double m_tangential = 0;
   std::int64_t m_startedMs = 0;
+  PhoneEdgeDwellDecision m_lastDecision;
 };
 
 } // namespace deskflow

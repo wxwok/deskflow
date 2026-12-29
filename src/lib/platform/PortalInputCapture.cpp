@@ -1625,7 +1625,7 @@ void PortalInputCapture::notePhoneEdgeMotion(double dx, double dy)
   if (!m_phoneDwell.pending()) {
     return;
   }
-  applyPhoneEdgeAction(static_cast<int>(m_phoneDwell.onMotion(dx, dy, g_get_monotonic_time() / 1000)));
+  applyPhoneEdgeAction(m_phoneDwell.onMotion(dx, dy, g_get_monotonic_time() / 1000));
 }
 
 void PortalInputCapture::notePhoneEdgeCancel()
@@ -1633,7 +1633,7 @@ void PortalInputCapture::notePhoneEdgeCancel()
   if (!m_phoneDwell.pending()) {
     return;
   }
-  applyPhoneEdgeAction(static_cast<int>(m_phoneDwell.onCancelInput()));
+  applyPhoneEdgeAction(m_phoneDwell.onCancelInput());
 }
 
 void PortalInputCapture::notePhoneEdgeShift()
@@ -1641,7 +1641,7 @@ void PortalInputCapture::notePhoneEdgeShift()
   if (!m_phoneDwell.pending()) {
     return;
   }
-  applyPhoneEdgeAction(static_cast<int>(m_phoneDwell.onShift()));
+  applyPhoneEdgeAction(m_phoneDwell.onShift());
 }
 
 gboolean PortalInputCapture::phoneEdgeTick(gpointer data)
@@ -1654,7 +1654,7 @@ gboolean PortalInputCapture::phoneEdgeTick(gpointer data)
   if (PhoneEdgeHub::instance().shiftHeld()) {
     self->notePhoneEdgeShift();
   } else {
-    self->applyPhoneEdgeAction(static_cast<int>(self->m_phoneDwell.onTick(g_get_monotonic_time() / 1000)));
+    self->applyPhoneEdgeAction(self->m_phoneDwell.onTick(g_get_monotonic_time() / 1000));
   }
   if (!self->m_phoneDwell.pending()) {
     self->m_phoneDwellTick = 0;
@@ -1668,20 +1668,19 @@ void PortalInputCapture::cancelPhoneEdgePending()
   if (!m_phoneDwell.pending()) {
     return;
   }
-  applyPhoneEdgeAction(static_cast<int>(m_phoneDwell.onCancelInput()));
+  applyPhoneEdgeAction(m_phoneDwell.onCancelInput());
 }
 
-void PortalInputCapture::applyPhoneEdgeAction(int action)
+void PortalInputCapture::applyPhoneEdgeAction(const deskflow::PhoneEdgeDwellDecision &decision)
 {
-  const auto decision = static_cast<deskflow::PhoneEdgeDwellAction>(action);
-  if (decision == deskflow::PhoneEdgeDwellAction::None) {
+  if (decision.action == deskflow::PhoneEdgeDwellAction::None) {
     return;
   }
-  const QString phoneId = QString::fromStdString(m_phoneDwell.phoneId());
-  const int side = m_phoneDwell.side();
-  const int x = m_phoneDwell.x();
-  const int y = m_phoneDwell.y();
-  if (decision == deskflow::PhoneEdgeDwellAction::ShowDwell) {
+  const QString phoneId = QString::fromStdString(decision.phoneId);
+  const int side = decision.side;
+  const int x = decision.x;
+  const int y = decision.y;
+  if (decision.action == deskflow::PhoneEdgeDwellAction::ShowDwell) {
     PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QStringLiteral("dwell"));
     return;
   }
@@ -1689,7 +1688,7 @@ void PortalInputCapture::applyPhoneEdgeAction(int action)
     g_source_remove(m_phoneDwellTick);
     m_phoneDwellTick = 0;
   }
-  if (decision == deskflow::PhoneEdgeDwellAction::PassThrough) {
+  if (decision.action == deskflow::PhoneEdgeDwellAction::PassThrough) {
     PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QString());
     m_computer->warpCursor(x, y);
     PhoneEdgeHub::instance().notifyPass(phoneId, x, y);
@@ -1709,7 +1708,7 @@ void PortalInputCapture::applyPhoneEdgeAction(int action)
     releaseY -= kInset;
   }
   release(releaseX, releaseY);
-  if (decision == deskflow::PhoneEdgeDwellAction::OpenPhone) {
+  if (decision.action == deskflow::PhoneEdgeDwellAction::OpenPhone) {
     PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QStringLiteral("loading"));
     PhoneEdgeHub::instance().notifyHit({phoneId, side, x, y});
   } else {
@@ -1724,10 +1723,8 @@ void PortalInputCapture::handleDeactivated(
 {
   LOG_DEBUG("cb deactivated, id=%i", activationId);
   if (m_phoneDwell.pending() && activationId == m_phoneDwell.activationId()) {
-    PhoneEdgeHub::instance().notifyIndicator(
-        QString::fromStdString(m_phoneDwell.phoneId()), m_phoneDwell.side(), QString()
-    );
-    m_phoneDwell.clear();
+    const auto decision = m_phoneDwell.onDeactivated(activationId);
+    PhoneEdgeHub::instance().notifyIndicator(QString::fromStdString(decision.phoneId), decision.side, QString());
   }
   const bool wasCaptured = m_recovery.captured();
   m_recovery.setDeactivated(activationId);

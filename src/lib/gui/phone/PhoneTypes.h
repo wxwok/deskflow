@@ -588,6 +588,34 @@ private:
 };
 
 QString phoneEdgeBarKey(const QString &phoneId, int side);
+//! Safety timeout that returns a stuck dwell or loading bar to idle.
+int phoneEdgeSafetyTimeoutMs(const QString &mode);
+
+//! Generation-tagged dwell/loading watchdog. Re-arming the same mode keeps the original deadline.
+class PhoneEdgeSafetyWatch
+{
+public:
+  int arm(const QString &phoneId, int side, const QString &mode, qint64 nowMs);
+  void clear(const QString &phoneId, int side = -1);
+  void clearAll();
+  bool armed(const QString &phoneId, int side) const;
+  int generation(const QString &phoneId, int side) const;
+  qint64 deadline(const QString &phoneId, int side) const;
+  QList<PhoneEdgeBar> takeExpired(qint64 nowMs);
+
+private:
+  struct Entry
+  {
+    QString phoneId;
+    int side = 0;
+    QString mode;
+    int generation = 0;
+    qint64 deadlineMs = 0;
+  };
+
+  QList<Entry> m_entries;
+  int m_generation = 0;
+};
 bool phoneBezelAutoShows(const QString &platformName);
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
 //! Native Wayland can host the toolbar in an XWayland helper when DISPLAY is set.

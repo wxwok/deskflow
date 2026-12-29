@@ -129,9 +129,17 @@ int main(int argc, char **argv)
   );
   ipcServer->listen();
   deskflow::PhoneEdgeHub::instance().setHitHandler([](const deskflow::PhonePortalHit &hit) {
+    if (hit.phoneId.trimmed().isEmpty()) {
+      LOG_WARN("refusing phone edge IPC with an empty phone id");
+      return;
+    }
     ipcSendToClient(QStringLiteral("phoneEdge"), deskflow::encodePhoneHit(hit));
   });
   deskflow::PhoneEdgeHub::instance().setIndicatorHandler([](const QString &phoneId, int side, const QString &mode) {
+    if (phoneId.trimmed().isEmpty()) {
+      LOG_WARN("refusing phone indicator IPC with an empty phone id");
+      return;
+    }
     ipcSendToClient(QStringLiteral("phoneIndicator"), QStringLiteral("%1,%2,%3").arg(phoneId).arg(side).arg(mode));
   });
 

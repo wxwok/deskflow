@@ -1627,6 +1627,106 @@ QList<PhoneEdgeBar> PhoneEdgeBarBook::bars() const
   return m_bars;
 }
 
+int phoneEdgeSafetyTimeoutMs(const QString &mode)
+{
+  if (mode == QLatin1String("dwell")) {
+    return 2500;
+  }
+  if (mode == QLatin1String("loading")) {
+    return 8000;
+  }
+  return 0;
+}
+
+int PhoneEdgeSafetyWatch::arm(const QString &phoneId, int side, const QString &mode, qint64 nowMs)
+{
+  const int timeout = phoneEdgeSafetyTimeoutMs(mode);
+  if (phoneId.isEmpty() || timeout <= 0) {
+    clear(phoneId, side);
+    return 0;
+  }
+  for (auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      if (entry.mode == mode) {
+        return entry.generation;
+      }
+      entry.mode = mode;
+      entry.generation = ++m_generation;
+      entry.deadlineMs = nowMs + timeout;
+      return entry.generation;
+    }
+  }
+  Entry entry;
+  entry.phoneId = phoneId;
+  entry.side = side;
+  entry.mode = mode;
+  entry.generation = ++m_generation;
+  entry.deadlineMs = nowMs + timeout;
+  m_entries.append(entry);
+  return entry.generation;
+}
+
+void PhoneEdgeSafetyWatch::clear(const QString &phoneId, int side)
+{
+  for (int index = m_entries.size() - 1; index >= 0; --index) {
+    if (m_entries.at(index).phoneId == phoneId && (side < 0 || m_entries.at(index).side == side)) {
+      m_entries.removeAt(index);
+    }
+  }
+}
+
+void PhoneEdgeSafetyWatch::clearAll()
+{
+  m_entries.clear();
+}
+
+bool PhoneEdgeSafetyWatch::armed(const QString &phoneId, int side) const
+{
+  for (const auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      return true;
+    }
+  }
+  return false;
+}
+
+int PhoneEdgeSafetyWatch::generation(const QString &phoneId, int side) const
+{
+  for (const auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      return entry.generation;
+    }
+  }
+  return 0;
+}
+
+qint64 PhoneEdgeSafetyWatch::deadline(const QString &phoneId, int side) const
+{
+  for (const auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      return entry.deadlineMs;
+    }
+  }
+  return 0;
+}
+
+QList<PhoneEdgeBar> PhoneEdgeSafetyWatch::takeExpired(qint64 nowMs)
+{
+  QList<PhoneEdgeBar> expired;
+  for (int index = m_entries.size() - 1; index >= 0; --index) {
+    if (m_entries.at(index).deadlineMs > nowMs) {
+      continue;
+    }
+    PhoneEdgeBar bar;
+    bar.phoneId = m_entries.at(index).phoneId;
+    bar.side = m_entries.at(index).side;
+    bar.mode = m_entries.at(index).mode;
+    expired.append(bar);
+    m_entries.removeAt(index);
+  }
+  return expired;
+}
+
 bool phoneBezelAutoShows(const QString &platformName)
 {
   return !platformName.trimmed().toLower().startsWith(QLatin1String("wayland"));
