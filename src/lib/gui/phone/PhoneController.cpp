@@ -1417,7 +1417,8 @@ void PhoneController::rememberSerials()
         program,
         {QStringLiteral("-s"), serialArg, QStringLiteral("shell"), QStringLiteral("getprop"),
          QStringLiteral("ro.serialno")},
-        2000, [this, device](int, const QString &output) {
+        2000,
+        [this, device](int, const QString &output) {
           const auto serial = output.trimmed();
           static const QRegularExpression hardwareSerial(QStringLiteral("^[A-Za-z0-9]{4,32}$"));
           if (hardwareSerial.match(serial).hasMatch()) {
@@ -1523,7 +1524,8 @@ void PhoneController::refreshPhoneGeometry()
         program,
         {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("dumpsys"),
          QStringLiteral("battery")},
-        2000, [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
+        2000,
+        [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
           if (!phoneIsActive(job.id)) {
             if (--(*remaining) <= 0) {
               m_geometryBusy = false;
@@ -1547,7 +1549,8 @@ void PhoneController::refreshPhoneGeometry()
           runToolAsync(
               program,
               {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("wm"), QStringLiteral("size")},
-              2000, [this, job, remaining, scrcpy](int, const QString &sizeText) {
+              2000,
+              [this, job, remaining, scrcpy](int, const QString &sizeText) {
                 const auto finish = [this, remaining]() {
                   if (--(*remaining) <= 0) {
                     m_geometryBusy = false;
@@ -2044,7 +2047,8 @@ void PhoneController::moveForeignWindow(
         }
         if (!show) {
           runToolAsync(
-              QStringLiteral("xdotool"), {QStringLiteral("windowunmap"), id}, 1500, [done](int code, const QString &) {
+              QStringLiteral("xdotool"), {QStringLiteral("windowunmap"), id}, 1500,
+              [done](int code, const QString &) {
                 if (done) {
                   done(code == 0);
                 }
@@ -2058,7 +2062,8 @@ void PhoneController::moveForeignWindow(
              QString::number(geometry.x()), QString::number(geometry.y()), QStringLiteral("windowsize"), id,
              QString::number(geometry.width()), QString::number(geometry.height()), QStringLiteral("windowraise"), id,
              QStringLiteral("windowactivate"), id},
-            2000, [done](int code, const QString &) {
+            2000,
+            [done](int code, const QString &) {
               if (done) {
                 done(code == 0);
               }
@@ -2080,7 +2085,8 @@ void PhoneController::injectKeys(const QString &title, const QString &combo, con
       QStringLiteral("xdotool"),
       {QStringLiteral("search"), QStringLiteral("--name"), title, QStringLiteral("windowactivate"),
        QStringLiteral("--sync"), QStringLiteral("key"), QStringLiteral("--clearmodifiers"), combo},
-      2000, [done](int code, const QString &) {
+      2000,
+      [done](int code, const QString &) {
         if (done) {
           done(code == 0);
         }
@@ -2923,7 +2929,8 @@ void PhoneController::openPinnedApps(const QString &phoneId, QWidget *dialogPare
             adbProgram(),
             {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
              QStringLiteral("packages"), QStringLiteral("-3")},
-            4000, [this, finish](int fallbackCode, const QString &fallbackListed) {
+            4000,
+            [this, finish](int fallbackCode, const QString &fallbackListed) {
               const auto fallbackApps = parseLauncherPackages(fallbackListed);
               QString error;
               if (fallbackCode != 0) {
