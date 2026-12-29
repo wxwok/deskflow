@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace deskflow::phone {
 
@@ -822,6 +823,19 @@ PhoneEdgeDecision decidePhoneEdgeHit(const PhoneEdgeHit &hit)
   return decision;
 }
 
+bool phoneEdgeReportsVisible(bool phoneMapped, bool presenting)
+{
+  return phoneMapped || presenting;
+}
+
+SessionState phoneSessionAfterHide(SessionState state, const SessionConfig &config)
+{
+  if (state.phase == SessionPhase::Visible || state.phase == SessionPhase::Prewarming) {
+    return reduceSession(state, config, SessionEvent::HideRequested).state;
+  }
+  return state;
+}
+
 int phonePassThroughGraceMs()
 {
   return 400;
@@ -941,11 +955,49 @@ DockGeometry placeBezelBesideVideo(DockGeometry dock, const QRect &available)
   return dock;
 }
 
+int phoneHotEdgeBarThickness()
+{
+  return 6;
+}
+
+int phoneHotEdgeReservePx()
+{
+  return phoneHotEdgeBarThickness() + 4;
+}
+
+QRect insetRectForHotEdge(const QRect &area, ScreenEdge side, int reservePx)
+{
+  if (!area.isValid()) {
+    return area;
+  }
+  const int reserve = reservePx >= 0 ? reservePx : phoneHotEdgeReservePx();
+  if (reserve <= 0) {
+    return area;
+  }
+  QRect inset = area;
+  switch (side) {
+  case ScreenEdge::Left:
+    inset.setLeft(std::min(area.right(), area.left() + reserve));
+    break;
+  case ScreenEdge::Right:
+    inset.setRight(std::max(area.left(), area.right() - reserve));
+    break;
+  case ScreenEdge::Top:
+    inset.setTop(std::min(area.bottom(), area.top() + reserve));
+    break;
+  case ScreenEdge::Bottom:
+    inset.setBottom(std::max(area.top(), area.bottom() - reserve));
+    break;
+  }
+  return inset.isValid() ? inset : area;
+}
+
 DockGeometry dockOnMonitor(
     const QRect &monitor, ScreenEdge side, int phoneWidth, int phoneHeight, double alongFraction, int bezelThickness,
-    double maxAlongFraction
+    double maxAlongFraction, int hotEdgeReservePx
 )
 {
+  const QRect area = insetRectForHotEdge(monitor, side, hotEdgeReservePx);
   DockGeometry dock;
   dock.side = side;
   const int bezel = std::max(32, bezelThickness);
@@ -953,8 +1005,8 @@ DockGeometry dockOnMonitor(
   const double alongCap = std::clamp(maxAlongFraction, 0.30, 1.0);
   const bool verticalEdge = side == ScreenEdge::Left || side == ScreenEdge::Right;
   // The bezel is a vertical strip beside the picture on every edge, so it always consumes width.
-  const int alongAvailable = verticalEdge ? monitor.height() : std::max(1, monitor.width() - bezel);
-  const int thickAvailable = std::max(1, verticalEdge ? monitor.width() - bezel : monitor.height());
+  const int alongAvailable = verticalEdge ? area.height() : std::max(1, area.width() - bezel);
+  const int thickAvailable = std::max(1, verticalEdge ? area.width() - bezel : area.height());
   const int safePhoneW = std::max(1, phoneWidth);
   const int safePhoneH = std::max(1, phoneHeight);
   int along = std::max(1, static_cast<int>(std::lround(alongAvailable * alongCap)));
@@ -970,19 +1022,19 @@ DockGeometry dockOnMonitor(
   const int alongOffset = std::max(0, (alongAvailable - along) / 2);
 
   if (side == ScreenEdge::Left || side == ScreenEdge::Right) {
-    const int x = side == ScreenEdge::Left ? monitor.left() : monitor.left() + monitor.width() - thick - bezel;
-    const int y = monitor.top() + alongOffset;
+    const int x = side == ScreenEdge::Left ? area.left() : area.left() + area.width() - thick - bezel;
+    const int y = area.top() + alongOffset;
     const int videoX = side == ScreenEdge::Left ? x : x + bezel;
     const int bezelX = side == ScreenEdge::Left ? x + thick : x;
     dock.video = QRect(videoX, y, thick, along);
     dock.bezel = QRect(bezelX, y, bezel, along);
   } else {
-    const int videoY = side == ScreenEdge::Top ? monitor.top() : monitor.top() + monitor.height() - thick;
-    const int x = monitor.left() + alongOffset;
+    const int videoY = side == ScreenEdge::Top ? area.top() : area.top() + area.height() - thick;
+    const int x = area.left() + alongOffset;
     dock.video = QRect(x, videoY, along, thick);
     dock.bezel = QRect(x, videoY, bezel, thick);
   }
-  dock = placeBezelBesideVideo(dock, monitor);
+  dock = placeBezelBesideVideo(dock, area);
   dock.combined = dock.video.united(dock.bezel);
   const int alongPos = verticalEdge
                            ? dock.video.top() + static_cast<int>(std::lround(fraction * (dock.video.height() - 1)))
@@ -999,6 +1051,7 @@ DockGeometry dockOnMonitor(
 
 DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &monitor)
 {
+  const QRect area = insetRectForHotEdge(monitor, dock.side);
   const bool verticalEdge = dock.side == ScreenEdge::Left || dock.side == ScreenEdge::Right;
   int delta = verticalEdge ? cursor.y() - dock.pointer.y() : cursor.x() - dock.pointer.x();
   auto shift = [&](int amount) {
@@ -1015,21 +1068,21 @@ DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &
   };
   shift(delta);
   if (verticalEdge) {
-    if (dock.combined.top() < monitor.top()) {
-      shift(monitor.top() - dock.combined.top());
+    if (dock.combined.top() < area.top()) {
+      shift(area.top() - dock.combined.top());
     }
-    if (dock.combined.bottom() > monitor.bottom()) {
-      shift(monitor.bottom() - dock.combined.bottom());
+    if (dock.combined.bottom() > area.bottom()) {
+      shift(area.bottom() - dock.combined.bottom());
     }
   } else {
-    if (dock.combined.left() < monitor.left()) {
-      shift(monitor.left() - dock.combined.left());
+    if (dock.combined.left() < area.left()) {
+      shift(area.left() - dock.combined.left());
     }
-    if (dock.combined.right() > monitor.right()) {
-      shift(monitor.right() - dock.combined.right());
+    if (dock.combined.right() > area.right()) {
+      shift(area.right() - dock.combined.right());
     }
   }
-  dock = placeBezelBesideVideo(dock, monitor);
+  dock = placeBezelBesideVideo(dock, area);
   return dock;
 }
 
@@ -1117,7 +1170,8 @@ DockGeometry placePhoneDock(
   if (!area.isValid()) {
     area = monitor;
   }
-  auto dock = dockOnMonitor(area, side, phoneWidth, phoneHeight, 0.5, bezelThickness);
+  area = insetRectForHotEdge(area, side);
+  auto dock = dockOnMonitor(area, side, phoneWidth, phoneHeight, 0.5, bezelThickness, 0.90, 0);
   return alignDockToTrigger(dock, trigger, area);
 }
 
@@ -1403,6 +1457,294 @@ QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScr
   return mapped.intersected(xwaylandScreen);
 }
 
+qreal xwaylandScaleForPixelRatios(const QList<qreal> &pixelRatios)
+{
+  qreal scale = 1.0;
+  for (const qreal ratio : pixelRatios) {
+    const qreal usable = ratio > 0.0 ? ratio : 1.0;
+    scale = std::max(scale, std::ceil(usable));
+  }
+  return scale;
+}
+
+QRect scaleLogicalRectToXwayland(const QRect &logical, qreal scale)
+{
+  const qreal usable = scale > 0.0 ? scale : 1.0;
+  return QRect(
+      static_cast<int>(std::lround(logical.x() * usable)), static_cast<int>(std::lround(logical.y() * usable)),
+      std::max(1, static_cast<int>(std::lround(logical.width() * usable))),
+      std::max(1, static_cast<int>(std::lround(logical.height() * usable)))
+  );
+}
+
+QList<QRect> xwaylandMonitorsFromLogical(const QList<QRect> &logicalMonitors, qreal scale)
+{
+  QList<QRect> mapped;
+  mapped.reserve(logicalMonitors.size());
+  for (const auto &logical : logicalMonitors) {
+    mapped.append(scaleLogicalRectToXwayland(logical, scale));
+  }
+  return mapped;
+}
+
+QList<QRect> parseXrandrMonitorGeometries(const QString &xrandrOutput)
+{
+  QList<QRect> monitors;
+  const QRegularExpression connected(
+      QStringLiteral(R"((?:^|\n)[^\s]+ connected(?: primary)? (\d+)x(\d+)\+(-?\d+)\+(-?\d+))")
+  );
+  auto matches = connected.globalMatch(xrandrOutput);
+  while (matches.hasNext()) {
+    const auto match = matches.next();
+    monitors.append(QRect(
+        match.captured(3).toInt(), match.captured(4).toInt(), match.captured(1).toInt(), match.captured(2).toInt()
+    ));
+  }
+  if (!monitors.isEmpty()) {
+    return monitors;
+  }
+  const QRegularExpression listed(QStringLiteral(R"((\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+))"));
+  matches = listed.globalMatch(xrandrOutput);
+  while (matches.hasNext()) {
+    const auto match = matches.next();
+    monitors.append(QRect(
+        match.captured(3).toInt(), match.captured(4).toInt(), match.captured(1).toInt(), match.captured(2).toInt()
+    ));
+  }
+  return monitors;
+}
+
+QRect matchXwaylandMonitor(const QRect &logicalMonitor, const QList<QRect> &xwaylandMonitors, qreal scale)
+{
+  const QRect expected = scaleLogicalRectToXwayland(logicalMonitor, scale);
+  if (xwaylandMonitors.isEmpty()) {
+    return expected;
+  }
+  int best = 0;
+  qint64 bestScore = std::numeric_limits<qint64>::max();
+  for (int index = 0; index < xwaylandMonitors.size(); ++index) {
+    const QRect &candidate = xwaylandMonitors.at(index);
+    const qint64 score = qAbs(candidate.x() - expected.x()) + qAbs(candidate.y() - expected.y()) +
+                         qAbs(candidate.width() - expected.width()) + qAbs(candidate.height() - expected.height());
+    if (score < bestScore) {
+      bestScore = score;
+      best = index;
+    }
+  }
+  return xwaylandMonitors.at(best);
+}
+
+QRect mapLogicalRectToXwaylandDesktop(
+    const QRect &logicalRect, const QList<QRect> &logicalMonitors, const QList<QRect> &xwaylandMonitors, qreal scale
+)
+{
+  if (!logicalRect.isValid() || logicalMonitors.isEmpty()) {
+    return scaleLogicalRectToXwayland(logicalRect, scale > 0.0 ? scale : 1.0);
+  }
+  int best = 0;
+  int bestOverlap = -1;
+  qint64 bestDistance = std::numeric_limits<qint64>::max();
+  const QPoint center = logicalRect.center();
+  for (int index = 0; index < logicalMonitors.size(); ++index) {
+    const QRect &monitor = logicalMonitors.at(index);
+    const QRect overlap = monitor.intersected(logicalRect);
+    const int area = overlap.isValid() ? overlap.width() * overlap.height() : 0;
+    const qint64 dx = static_cast<qint64>(center.x()) - monitor.center().x();
+    const qint64 dy = static_cast<qint64>(center.y()) - monitor.center().y();
+    const qint64 distance = dx * dx + dy * dy;
+    if (area > bestOverlap || (area == bestOverlap && distance < bestDistance)) {
+      bestOverlap = area;
+      bestDistance = distance;
+      best = index;
+    }
+  }
+  const QRect logicalMonitor = logicalMonitors.at(best);
+  const QRect xwaylandMonitor = matchXwaylandMonitor(logicalMonitor, xwaylandMonitors, scale);
+  return mapLogicalRectToXwayland(logicalRect, logicalMonitor, xwaylandMonitor);
+}
+
+QString phoneEdgeBarKey(const QString &phoneId, int side)
+{
+  return phoneId + QLatin1Char(':') + QString::number(side);
+}
+
+void PhoneEdgeBarBook::sync(const QList<PhoneEdgeBar> &edges)
+{
+  QList<PhoneEdgeBar> next;
+  next.reserve(edges.size());
+  for (const auto &edge : edges) {
+    PhoneEdgeBar bar = edge;
+    const QString previous = mode(edge.phoneId, edge.side);
+    if (!previous.isEmpty() && bar.mode == QLatin1String("idle")) {
+      bar.mode = previous;
+    }
+    if (bar.mode.isEmpty()) {
+      bar.mode = QStringLiteral("idle");
+    }
+    next.append(bar);
+  }
+  m_bars = next;
+}
+
+void PhoneEdgeBarBook::setMode(const QString &phoneId, int side, const QString &mode)
+{
+  for (auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && bar.side == side) {
+      bar.mode = mode.isEmpty() ? QStringLiteral("idle") : mode;
+      return;
+    }
+  }
+  PhoneEdgeBar bar;
+  bar.phoneId = phoneId;
+  bar.side = side;
+  bar.mode = mode.isEmpty() ? QStringLiteral("idle") : mode;
+  m_bars.append(bar);
+}
+
+void PhoneEdgeBarBook::settle(const QString &phoneId, int side)
+{
+  for (auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && (side < 0 || bar.side == side)) {
+      bar.mode = QStringLiteral("idle");
+    }
+  }
+}
+
+void PhoneEdgeBarBook::clear()
+{
+  m_bars.clear();
+}
+
+bool PhoneEdgeBarBook::contains(const QString &phoneId, int side) const
+{
+  for (const auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && bar.side == side) {
+      return true;
+    }
+  }
+  return false;
+}
+
+QString PhoneEdgeBarBook::mode(const QString &phoneId, int side) const
+{
+  for (const auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && bar.side == side) {
+      return bar.mode;
+    }
+  }
+  return {};
+}
+
+QList<PhoneEdgeBar> PhoneEdgeBarBook::bars() const
+{
+  return m_bars;
+}
+
+bool phoneHotEdgesShown(bool showAll, SessionPhase phase, bool edgeActive)
+{
+  return showAll || phase == SessionPhase::Visible || edgeActive;
+}
+
+int phoneEdgeSafetyTimeoutMs(const QString &mode)
+{
+  if (mode == QLatin1String("dwell")) {
+    return 2500;
+  }
+  if (mode == QLatin1String("loading")) {
+    return 8000;
+  }
+  return 0;
+}
+
+int PhoneEdgeSafetyWatch::arm(const QString &phoneId, int side, const QString &mode, qint64 nowMs)
+{
+  const int timeout = phoneEdgeSafetyTimeoutMs(mode);
+  if (phoneId.isEmpty() || timeout <= 0) {
+    clear(phoneId, side);
+    return 0;
+  }
+  for (auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      if (entry.mode == mode) {
+        return entry.generation;
+      }
+      entry.mode = mode;
+      entry.generation = ++m_generation;
+      entry.deadlineMs = nowMs + timeout;
+      return entry.generation;
+    }
+  }
+  Entry entry;
+  entry.phoneId = phoneId;
+  entry.side = side;
+  entry.mode = mode;
+  entry.generation = ++m_generation;
+  entry.deadlineMs = nowMs + timeout;
+  m_entries.append(entry);
+  return entry.generation;
+}
+
+void PhoneEdgeSafetyWatch::clear(const QString &phoneId, int side)
+{
+  for (int index = m_entries.size() - 1; index >= 0; --index) {
+    if (m_entries.at(index).phoneId == phoneId && (side < 0 || m_entries.at(index).side == side)) {
+      m_entries.removeAt(index);
+    }
+  }
+}
+
+void PhoneEdgeSafetyWatch::clearAll()
+{
+  m_entries.clear();
+}
+
+bool PhoneEdgeSafetyWatch::armed(const QString &phoneId, int side) const
+{
+  for (const auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      return true;
+    }
+  }
+  return false;
+}
+
+int PhoneEdgeSafetyWatch::generation(const QString &phoneId, int side) const
+{
+  for (const auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      return entry.generation;
+    }
+  }
+  return 0;
+}
+
+qint64 PhoneEdgeSafetyWatch::deadline(const QString &phoneId, int side) const
+{
+  for (const auto &entry : m_entries) {
+    if (entry.phoneId == phoneId && entry.side == side) {
+      return entry.deadlineMs;
+    }
+  }
+  return 0;
+}
+
+QList<PhoneEdgeBar> PhoneEdgeSafetyWatch::takeExpired(qint64 nowMs)
+{
+  QList<PhoneEdgeBar> expired;
+  for (int index = m_entries.size() - 1; index >= 0; --index) {
+    if (m_entries.at(index).deadlineMs > nowMs) {
+      continue;
+    }
+    PhoneEdgeBar bar;
+    bar.phoneId = m_entries.at(index).phoneId;
+    bar.side = m_entries.at(index).side;
+    bar.mode = m_entries.at(index).mode;
+    expired.append(bar);
+    m_entries.removeAt(index);
+  }
+  return expired;
+}
+
 bool phoneBezelAutoShows(const QString &platformName)
 {
   return !platformName.trimmed().toLower().startsWith(QLatin1String("wayland"));
@@ -1623,6 +1965,12 @@ PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, in
 bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible)
 {
   return showCommand || wasVisible;
+}
+
+bool phoneHelperUpdateMayShowBezel(bool showCommand, bool currentlyVisible)
+{
+  Q_UNUSED(currentlyVisible);
+  return showCommand;
 }
 
 bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode)
@@ -2030,6 +2378,34 @@ PhoneRecord followPhoneModel(PhoneRecord record, const QString &model)
   return record;
 }
 
+namespace {
+
+bool scrcpySerialTokenMatches(const QString &wanted, const QString &candidate)
+{
+  if (wanted.isEmpty() || candidate.isEmpty()) {
+    return false;
+  }
+  if (wanted == candidate) {
+    return true;
+  }
+  const auto stripPort = [](const QString &value) {
+    if (value.startsWith(QLatin1Char('['))) {
+      const int close = value.indexOf(QLatin1Char(']'));
+      return close > 0 ? value.left(close + 1) : value;
+    }
+    const int colon = value.lastIndexOf(QLatin1Char(':'));
+    if (colon <= 0 || value.indexOf(QLatin1Char(':')) != colon) {
+      return value;
+    }
+    bool portOk = false;
+    value.mid(colon + 1).toInt(&portOk);
+    return portOk ? value.left(colon) : value;
+  };
+  return stripPort(wanted) == stripPort(candidate);
+}
+
+} // namespace
+
 bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial)
 {
   if (serial.isEmpty() || !scrcpyCommandIsSession(args)) {
@@ -2037,15 +2413,88 @@ bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial)
   }
   const auto parts = args.split(QLatin1Char(' '), Qt::SkipEmptyParts);
   for (int index = 0; index < parts.size(); ++index) {
-    if ((parts.at(index) == QLatin1String("-s") || parts.at(index) == QLatin1String("--serial")) &&
-        index + 1 < parts.size() && parts.at(index + 1) == serial) {
+    const auto &part = parts.at(index);
+    if ((part == QLatin1String("-s") || part == QLatin1String("--serial") || part == QLatin1String("--tcpip")) &&
+        index + 1 < parts.size() && scrcpySerialTokenMatches(serial, parts.at(index + 1))) {
       return true;
     }
-    if (parts.at(index) == QStringLiteral("--serial=%1").arg(serial)) {
+    if (part.startsWith(QLatin1String("--serial=")) &&
+        scrcpySerialTokenMatches(serial, part.mid(QStringLiteral("--serial=").size()))) {
+      return true;
+    }
+    if (part.startsWith(QLatin1String("--tcpip=")) &&
+        scrcpySerialTokenMatches(serial, part.mid(QStringLiteral("--tcpip=").size()))) {
       return true;
     }
   }
   return false;
+}
+
+bool scrcpyCommandIsDeskflowManaged(const QString &args, const QString &phoneId)
+{
+  if (phoneId.isEmpty() || !scrcpyCommandIsSession(args)) {
+    return false;
+  }
+  return args.contains(scrcpyWindowMatch(phoneId));
+}
+
+bool shouldAdoptRunningScrcpy(const QString &args, const QString &serial, const QString &phoneId)
+{
+  return scrcpyCommandOwnsSerial(args, serial) && scrcpyCommandIsDeskflowManaged(args, phoneId);
+}
+
+QRect hiddenScrcpyPlacement(const QRect &monitor)
+{
+  if (monitor.width() > 0 && monitor.height() > 0) {
+    return {monitor.x() + 8, monitor.y() + 8, 200, 400};
+  }
+  return {8, 8, 200, 400};
+}
+
+QRect sanitizedPhoneDockRect(const QRect &rect)
+{
+  if (rect.width() < 1 || rect.height() < 1 || rect.width() > 16384 || rect.height() > 16384) {
+    return {};
+  }
+  return rect;
+}
+
+bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, int timeoutMs)
+{
+  if (hidden || presentRequested) {
+    return false;
+  }
+  return elapsedMs < timeoutMs;
+}
+
+QStringList xdotoolSearchWindowArgs(const QString &title, bool onlyVisible)
+{
+  QStringList args{QStringLiteral("search")};
+  if (onlyVisible) {
+    args << QStringLiteral("--onlyvisible");
+  }
+  args << QStringLiteral("--name") << title;
+  return args;
+}
+
+PrewarmHideStep
+prewarmHideStep(bool processAlive, bool presentRequested, bool visibleWindowFound, int elapsedMs, int timeoutMs)
+{
+  if (!processAlive || presentRequested) {
+    return PrewarmHideStep::Abort;
+  }
+  if (visibleWindowFound) {
+    return PrewarmHideStep::UnmapVisible;
+  }
+  if (elapsedMs >= timeoutMs) {
+    return PrewarmHideStep::FinishReady;
+  }
+  return PrewarmHideStep::Retry;
+}
+
+bool presentMoveShouldRetry(bool moved, int attempt, int maxAttempts)
+{
+  return !moved && attempt < maxAttempts;
 }
 
 QList<SinkInput> parsePactlSinkInputs(const QString &text)

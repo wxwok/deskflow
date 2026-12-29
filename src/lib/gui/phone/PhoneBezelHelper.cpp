@@ -8,6 +8,7 @@
 
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneTypes.h"
 #include "gui/phone/PhoneWindowFocus.h"
 
@@ -115,6 +116,34 @@ QRect qtLogicalRectToXwaylandNative(
   return QRect(x, y, qMax(1, qRound(logical.width() * dpr)), qMax(1, qRound(logical.height() * dpr)));
 }
 
+void placeEdgeIndicator(PhoneEdgeIndicator *indicator, const QRect &native, int side, const QString &mode)
+{
+  if (indicator == nullptr) {
+    return;
+  }
+  const auto screens = currentXcbScreens();
+  const QRect logical = mapXwaylandNativeRectToQtLogical(native, screens);
+  const QRect placed = logical.isValid() ? logical : native;
+  const int screenIndex = xcbScreenIndexForNativeRect(native.isValid() ? native : placed, screens);
+  indicator->setAttribute(Qt::WA_NativeWindow, true);
+  indicator->winId();
+  if (screenIndex >= 0) {
+    const auto liveScreens = QGuiApplication::screens();
+    if (screenIndex < liveScreens.size() && indicator->windowHandle() != nullptr) {
+      indicator->windowHandle()->setScreen(liveScreens.at(screenIndex));
+    }
+  }
+  indicator->showIndicator(placed, side, mode);
+  indicator->setGeometry(placed);
+  indicator->move(placed.topLeft());
+  indicator->raise();
+}
+
+QString edgeIndicatorKey(const QString &phoneId, int side)
+{
+  return phoneEdgeBarKey(phoneId, side);
+}
+
 BezelDesktopSample sampleHelperGroup(quintptr active)
 {
   BezelDesktopSample sample;
@@ -122,6 +151,9 @@ BezelDesktopSample sampleHelperGroup(quintptr active)
   bool underMouse = false;
   for (auto *widget : QApplication::topLevelWidgets()) {
     if (widget == nullptr || !widget->isVisible()) {
+      continue;
+    }
+    if (qobject_cast<PhoneEdgeIndicator *>(widget) != nullptr) {
       continue;
     }
     const quintptr window = static_cast<quintptr>(widget->winId());
@@ -219,6 +251,34 @@ private:
       QApplication::quit();
       return;
     }
+    if (command->cmd == QLatin1String("edge-indicator-hide")) {
+      if (command->phoneId.isEmpty()) {
+        for (auto *indicator : m_indicators) {
+          if (indicator != nullptr) {
+            indicator->hideIndicator();
+            indicator->deleteLater();
+          }
+        }
+        m_indicators.clear();
+        return;
+      }
+      const QString key = edgeIndicatorKey(command->phoneId, command->side);
+      if (auto *indicator = m_indicators.take(key)) {
+        indicator->hideIndicator();
+        indicator->deleteLater();
+      }
+      return;
+    }
+    if (command->cmd == QLatin1String("edge-indicator-show")) {
+      const QString key = edgeIndicatorKey(command->phoneId, command->side);
+      auto *indicator = m_indicators.value(key, nullptr);
+      if (indicator == nullptr) {
+        indicator = new PhoneEdgeIndicator();
+        m_indicators.insert(key, indicator);
+      }
+      placeEdgeIndicator(indicator, command->geometry, command->side, command->indicatorMode);
+      return;
+    }
     if (command->cmd == QLatin1String("hide")) {
       m_wanted.remove(command->phoneId);
       m_blurSentAt.remove(command->phoneId);
@@ -236,7 +296,11 @@ private:
       m_bezels.insert(command->phoneId, bezel);
       wire(bezel);
     }
-    applyHelperTheme(bezel, *command);
+    const auto previous = m_commands.value(command->phoneId);
+    const bool first = !m_commands.contains(command->phoneId);
+    if (first || !sameBezelHelperTheme(previous, *command)) {
+      applyHelperTheme(bezel, *command);
+    }
     bezel->setDisplayName(command->title);
     bezel->setPinned(command->pinned);
     bezel->setMuted(command->muted);
@@ -246,14 +310,16 @@ private:
     if (!bezel->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
       bezel->setWindowFlag(Qt::WindowStaysOnTopHint, true);
     }
-    const auto previous = m_commands.value(command->phoneId);
     const bool appsChanged = previous.apps != command->apps;
-    bezel->setApps(command->apps);
+    if (appsChanged) {
+      bezel->setApps(command->apps);
+    }
     m_titles.insert(command->phoneId, command->phoneTitle);
     const bool popupClosed = previous.popupOpen && !command->popupOpen;
     const bool leftPin = phoneHideModeLeftPin(previous.hideMode, command->hideMode);
     m_commands.insert(command->phoneId, *command);
-    if (command->cmd == QLatin1String("show")) {
+    const bool showCommand = command->cmd == QLatin1String("show");
+    if (showCommand) {
       m_wanted.insert(command->phoneId);
       m_shownAt.insert(command->phoneId, QDateTime::currentMSecsSinceEpoch());
       m_blurSentAt.remove(command->phoneId);
@@ -265,13 +331,18 @@ private:
       m_pointerOutsideMs.insert(command->phoneId, 0);
       m_blurSentAt.remove(command->phoneId);
     }
-    if (m_wanted.contains(command->phoneId) &&
-        (appsChanged || phoneHelperUpdateKeepsBezelVisible(command->cmd == QLatin1String("show"), wasVisible))) {
+    if (!showCommand && !wasVisible) {
+      return;
+    }
+    if (m_wanted.contains(command->phoneId) && (showCommand || wasVisible)) {
       const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
       const auto screens = currentXcbScreens();
       const QRect logical = compactHelperGeometry(bezel, *command, screens);
+      const QRect previousLogical = bezel->geometry();
       m_bezelNative.insert(command->phoneId, qtLogicalRectToXwaylandNative(logical, screens, nativeAnchor));
-      placeHelperBezel(bezel, logical, nativeAnchor);
+      if (showCommand || !wasVisible || previousLogical != logical) {
+        placeHelperBezel(bezel, logical, nativeAnchor);
+      }
     }
   }
 
@@ -494,6 +565,7 @@ private:
   QHash<QString, int> m_pointerOutsideMs;
   QSet<QString> m_wanted;
   QHash<QString, qint64> m_blurSentAt;
+  QHash<QString, PhoneEdgeIndicator *> m_indicators;
 };
 
 } // namespace

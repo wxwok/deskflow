@@ -758,28 +758,8 @@ Additionally, check you are able to %1 the server config file: %2</source>
 <context>
     <name>MonitorLayoutWidget</name>
     <message>
-        <source>Use monitor layout for pointer switching</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Reload reported geometry</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>No computer selected</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Exact layout origin of the selected computer, in pixels.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Clients not in the layout</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Disable</source>
-        <translation type="unfinished">Отключить</translation>
+        <translation type="obsolete">Отключить</translation>
     </message>
     <message>
         <source>An external server config is in use. Pointer switching follows section: layout in that file. Add writes that section after saving a .bak backup, and registers the computer in the general computer table. This view does not change the internal layout.</source>
@@ -810,34 +790,6 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Connected, reported geometry</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Connected</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Reported geometry</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Add</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Disable the selected computer. Its position is kept, and the pointer will not switch to it.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Enable</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Enable the selected computer and restore pointer switching.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Disabled</source>
         <translation type="unfinished"></translation>
     </message>
@@ -858,10 +810,6 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Reorder computers that overlap. The front screen receives the pointer; screens underneath are paused there, not disabled. These stay off when the selection does not overlap another computer.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation type="unfinished"></translation>
     </message>
@@ -870,19 +818,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source> screen px</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>How close an edge must come before it snaps, measured in screen pixels of this window. The view scales the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale and grows when the layout is zoomed out. Zero does not pull. The default is 12.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Top-left of the selected screen on the shared desktop, in desktop pixels.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Exact layout origin of the selected computer, in desktop pixels.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -910,10 +846,6 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>A phone that disconnects is Offline. It is not marked Disabled.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Unregister phone</source>
         <translation type="unfinished"></translation>
     </message>
@@ -927,6 +859,122 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Rename phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use monitor layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Android phone screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fit all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fit every screen in the canvas. Shortcut: F.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair wireless debugging</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit z-order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toggle lock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toggle disabled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Initial layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nudge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Before edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Switch edge %1 %2–%3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>vertical</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>horizontal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phone hot edge on %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>. 2nd hit or Shift → %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snap to neighbor</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1106,6 +1154,311 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <message>
         <source>Super</source>
         <translation type="unfinished">Super</translation>
+    </message>
+    <message>
+        <source>Displays</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unplaced computers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Android phones</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unregistered phones</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ScreenActionPanel</name>
+    <message>
+        <source>Actions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a screen or phone to see actions.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disable</source>
+        <translation type="unfinished">Отключить</translation>
+    </message>
+    <message>
+        <source>Unlock screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bring to front</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move up one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move down one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Send to back</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Center in view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snap to nearest neighbor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Refresh reported geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Place in layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show / hide phone window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open controls</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove from layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unregister</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Register &amp; place in layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Actions · %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lock screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ScreenListPanel</name>
+    <message>
+        <source>Screens and devices</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation type="unfinished">Поиск</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Online</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unplaced</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phones</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ScreenPropertyPanel</name>
+    <message>
+        <source>Properties</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>adb path, or empty to search PATH</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>scrcpy path, or empty to search PATH</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>adb</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>scrcpy</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Clipboard shortcut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Screens locked together</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Display</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z-order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Switch edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide on focus loss</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto-hide after pointer leaves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished">Имя</translation>
+    </message>
+    <message>
+        <source>Serial / model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transport</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Battery</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Visibility</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto-hide delay</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pinned apps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hot edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Online computers: %1
+Online phones: %2
+Unplaced items: %3
+Unregistered phones: %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing selected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">Нет</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> (Pass-through: %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Discovered serial: %1
+Model: %2
+Transport: %3
+Ready to register. Use Register &amp; place in layout.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not in the layout.
+%2
+Use Place in layout to add it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show all hot edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>When disabled, a phone&apos;s hot edges are shown only while that phone is connecting or visible.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1828,30 +2181,6 @@ Enabling this setting will disable the server config GUI.</source>
 <context>
     <name>deskflow::phone::PhoneController</name>
     <message>
-        <source>Use Android phone screens</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>adb path, or empty to search PATH</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>scrcpy path, or empty to search PATH and /opt/scrcpy-v5.0.1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Pair wireless debugging</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>adb</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>scrcpy</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Android phone screens are off. Existing computers are unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1956,26 +2285,6 @@ Enabling this setting will disable the server config GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>USB</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Wireless</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>No Android phones yet. Plug one in with USB debugging, or pair wireless debugging.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Register</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Unregister</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Drag the phone onto a free edge of this computer. Edges already used by another computer stay theirs.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2028,15 +2337,7 @@ Enabling this setting will disable the server config GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Settings / Devices</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. The phone window is started when the pointer reaches the edge. Phone controls open as a titled window you can drag, because this desktop cannot place a frameless bar. Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in the scrcpy window.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Controls</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2052,7 +2353,27 @@ Enabling this setting will disable the server config GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Rename</source>
+        <source>Drag the phone onto a free edge of this computer before showing its window.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone window did not open in time. Use its hot edge to try again.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

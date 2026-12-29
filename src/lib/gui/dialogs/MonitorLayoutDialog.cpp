@@ -21,7 +21,7 @@ MonitorLayoutDialog::MonitorLayoutDialog(ServerConfig &config, QWidget *parent)
   setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
   auto *layout = new QVBoxLayout(this);
   layout->addWidget(m_layout);
-  resize(1100, 800);
+  resize(1280, 860);
   connect(m_layout, &MonitorLayoutWidget::layoutChanged, this, &MonitorLayoutDialog::persistLayout);
   connect(m_layout, &MonitorLayoutWidget::authoritativeLayoutChanged, this, &MonitorLayoutDialog::persistLayout);
 }

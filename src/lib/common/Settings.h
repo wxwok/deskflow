@@ -89,6 +89,7 @@ public:
     inline static const auto ScrcpyExecutable = QStringLiteral("gui/scrcpyExecutable");
     inline static const auto AdbExecutable = QStringLiteral("gui/adbExecutable");
     inline static const auto PhoneClipboardShortcut = QStringLiteral("gui/phoneClipboardShortcut");
+    inline static const auto ShowPhoneHotEdges = QStringLiteral("gui/showPhoneHotEdges");
   };
   struct Log
   {
@@ -335,6 +336,7 @@ private:
     , Gui::ScrcpyExecutable
     , Gui::AdbExecutable
     , Gui::PhoneClipboardShortcut
+    , Gui::ShowPhoneHotEdges
     , Security::Certificate
     , Security::CheckPeers
     , Security::KeySize
@@ -390,7 +392,8 @@ private:
 
   // When checking the default values this list contains the ones that default to true.
   inline static const QStringList m_defaultTrueValues = {
-      Core::UseHooks
+      Gui::ShowPhoneHotEdges
+    , Core::UseHooks
     , Gui::CloseToTray
     , Gui::CloseReminder
     , Gui::LogExpanded

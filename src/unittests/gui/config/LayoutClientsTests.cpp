@@ -7,9 +7,12 @@
 #include "LayoutClientsTests.h"
 
 #include "common/Settings.h"
+#include "deskflow/MonitorGeometry.h"
 #include "gui/config/LayoutClients.h"
 #include "gui/config/ServerConfig.h"
 #include "gui/dialogs/ServerConfigDialog.h"
+#include "gui/phone/PhoneController.h"
+#include "gui/phone/PhoneTypes.h"
 #include "gui/widgets/MonitorLayoutWidget.h"
 
 #include <QApplication>
@@ -33,7 +36,7 @@ void showFixedLayout(ServerConfigDialog &dialog)
 {
   dialog.show();
   dialog.setWindowState(Qt::WindowNoState);
-  dialog.resize(1200, 900);
+  dialog.resize(1400, 960);
   QApplication::processEvents();
 }
 
@@ -64,7 +67,7 @@ bool dragPlacedComputer(QWidget *dialog, MonitorLayoutWidget *layout, const QStr
   tabs->setCurrentWidget(layout);
   dialog->show();
   dialog->setWindowState(Qt::WindowNoState);
-  dialog->resize(1200, 900);
+  dialog->resize(1400, 960);
   QApplication::processEvents();
   const QPoint start = layout->placedComputerCenter(name);
   if (!layout->rect().contains(start)) {
@@ -496,7 +499,7 @@ void LayoutClientsTests::stackHoverStaysOnTheFrame()
   config.setMonitorLayout(stacked);
   config.setUseMonitorLayout(true);
   MonitorLayoutWidget widget(config);
-  widget.resize(1100, 720);
+  widget.resize(1600, 960);
   widget.show();
   QApplication::processEvents();
 
@@ -586,7 +589,7 @@ void LayoutClientsTests::renderPreview()
   config.setUseMonitorLayout(true);
 
   MonitorLayoutWidget widget(config);
-  widget.resize(1100, 820);
+  widget.resize(1600, 960);
   widget.show();
   QApplication::processEvents();
   QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
@@ -620,7 +623,7 @@ void LayoutClientsTests::renderPreview()
   stackConfig.setMonitorLayout(stacked);
   stackConfig.setUseMonitorLayout(true);
   MonitorLayoutWidget stackWidget(stackConfig);
-  stackWidget.resize(1100, 720);
+  stackWidget.resize(1600, 960);
   stackWidget.show();
   QApplication::processEvents();
   QImage idle(stackWidget.size(), QImage::Format_ARGB32_Premultiplied);
@@ -719,7 +722,7 @@ void LayoutClientsTests::separateToggleAndSnapControl()
   config.setUseMonitorLayout(true);
   config.setMonitorLayout({work, client});
   MonitorLayoutWidget widget(config);
-  widget.resize(900, 700);
+  widget.resize(1500, 900);
   widget.show();
   QApplication::processEvents();
 
@@ -843,6 +846,154 @@ void LayoutClientsTests::reportedGeometryKeepsPlaces()
 
   const auto fresh = deskflow::mergeReportedMonitors({}, {reported});
   QVERIFY(!fresh.at(0).hasPlace);
+}
+
+void LayoutClientsTests::placeholderReportedGeometryIsIgnored()
+{
+  QVERIFY(deskflow::parseMonitorBody(QStringLiteral(",0,0,1,1")).isEmpty());
+  QVERIFY(deskflow::isPlaceholderMonitorBody(QStringLiteral(",0,0,1,1")));
+  QVERIFY(deskflow::isPlaceholderMonitor(deskflow::MonitorRect{"", 0, 0, 1, 1}));
+  QVERIFY(!deskflow::hasUsableMonitors({deskflow::MonitorRect{"", 0, 0, 1, 1}}));
+
+  const QString valid = QStringLiteral(
+      "output-4,0,0,1080,1920;output-3,1080,192,3072,1728;output-2,1709,1920,1920,1080;output-1,4152,840,1920,1080"
+  );
+  QCOMPARE(deskflow::parseMonitorBody(valid).size(), 4);
+  QCOMPARE(deskflow::usableReportedGeometryBody(QStringLiteral(",0,0,1,1"), valid), valid);
+  QCOMPARE(deskflow::usableReportedGeometryBody(valid, QStringLiteral(",0,0,1,1")), valid);
+
+  Settings::setValue(QStringLiteral("internalConfig/reportedGeometry/work"), valid);
+  const auto kept = deskflow::usableReportedGeometryBody(
+      QStringLiteral(",0,0,1,1"), Settings::value(QStringLiteral("internalConfig/reportedGeometry/work")).toString()
+  );
+  QCOMPARE(kept, valid);
+  if (!deskflow::isPlaceholderMonitorBody(QStringLiteral(",0,0,1,1"))) {
+    Settings::setValue(QStringLiteral("internalConfig/reportedGeometry/work"), QStringLiteral(",0,0,1,1"));
+  }
+  QCOMPARE(Settings::value(QStringLiteral("internalConfig/reportedGeometry/work")).toString(), valid);
+  Settings::setValue(QStringLiteral("internalConfig/reportedGeometry/work"), QString());
+}
+
+void LayoutClientsTests::externalConfigLoaderIgnoresStaleInternalLayout()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, true);
+  const auto externalPath = QStringLiteral("%1/deskflow-server.conf").arg(m_settingsPath);
+  Settings::setValue(Settings::Server::ExternalConfigFile, externalPath);
+  Settings::setValue(
+      QStringLiteral("internalConfig/reportedGeometry/work"),
+      QStringLiteral(
+          "output-4,0,0,1080,1920;output-3,1080,192,3072,1728;output-2,1709,1920,1920,1080;output-1,4152,840,1920,1080"
+      )
+  );
+
+  QFile external(externalPath);
+  QVERIFY(external.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  external.write(
+      "section: layout\n"
+      "\twork:\n"
+      "\t\torigin = 0, 0\n"
+      "\t\tmonitor = output-4, 0, 0, 1080, 1920\n"
+      "\t\tmonitor = output-3, 1080, 192, 3072, 1728\n"
+      "\t\tmonitor = output-2, 1709, 1920, 1920, 1080\n"
+      "\t\tmonitor = output-1, 4152, 840, 1920, 1080\n"
+      "\tdream:\n"
+      "\t\torigin = 6072, 840\n"
+      "\t\tmonitor = dream, 0, 0, 1920, 1080\n"
+      "end\n"
+  );
+  external.close();
+
+  ServerConfig config;
+  LayoutComputer staleWork;
+  staleWork.name = QStringLiteral("work");
+  staleWork.monitors.append({QStringLiteral("output-3"), 1080, 192, 3072, 1728});
+  staleWork.monitors.append({QStringLiteral("output-1"), 4152, 564, 1920, 1080});
+  LayoutComputer staleDream;
+  staleDream.name = QStringLiteral("dream");
+  staleDream.originX = 4155;
+  staleDream.originY = -516;
+  staleDream.monitors.append({QStringLiteral("dream"), 0, 0, 1920, 1080});
+  config.setMonitorLayout({staleWork, staleDream});
+
+  const auto loaded = deskflow::loadActiveMonitorLayout(config);
+  QVERIFY(loaded.ok);
+  QCOMPARE(loaded.layout.size(), 2);
+  const LayoutComputer *work = nullptr;
+  const LayoutComputer *dream = nullptr;
+  for (const auto &computer : loaded.layout) {
+    if (computer.name == QLatin1String("work")) {
+      work = &computer;
+    } else if (computer.name == QLatin1String("dream")) {
+      dream = &computer;
+    }
+  }
+  QVERIFY(work != nullptr);
+  QVERIFY(dream != nullptr);
+  QCOMPARE(dream->originX, 6072);
+  QCOMPARE(dream->originY, 840);
+  const LayoutMonitor *dell = nullptr;
+  for (const auto &monitor : work->monitors) {
+    if (monitor.name == QLatin1String("output-1")) {
+      dell = &monitor;
+    }
+  }
+  QVERIFY(dell != nullptr);
+  QCOMPARE(dell->y, 840);
+
+  QList<deskflow::phone::LayoutScreen> screens;
+  for (const auto &computer : loaded.layout) {
+    const bool local = computer.name.compare(QStringLiteral("work"), Qt::CaseInsensitive) == 0;
+    for (const auto &monitor : computer.monitors) {
+      auto screen = deskflow::phone::layoutScreenFromMonitor(
+          computer.name, local, computer.originX, computer.originY, monitor.name,
+          QRect(monitor.x, monitor.y, monitor.width, monitor.height), layoutMonitorRect(computer, monitor)
+      );
+      screen.online = true;
+      screens.append(screen);
+    }
+  }
+  deskflow::phone::PhoneLayoutItem phone;
+  phone.id = QStringLiteral("R5CWB21DYYX");
+  phone.placed = true;
+  phone.online = true;
+  phone.originX = 4152;
+  phone.originY = -1440;
+  phone.width = 1080;
+  phone.height = 2280;
+  const auto edges = deskflow::phone::hotEdges(screens, {phone});
+  const deskflow::phone::HotEdge *samsungRight = nullptr;
+  const deskflow::phone::HotEdge *dellTop = nullptr;
+  for (const auto &edge : edges) {
+    if (edge.monitorName == QLatin1String("output-3") && edge.side == deskflow::phone::ScreenEdge::Right) {
+      samsungRight = &edge;
+    }
+    if (edge.monitorName == QLatin1String("output-1") && edge.side == deskflow::phone::ScreenEdge::Top) {
+      dellTop = &edge;
+    }
+  }
+  QVERIFY(samsungRight != nullptr);
+  QCOMPARE(samsungRight->alongBegin, 192);
+  QCOMPARE(samsungRight->alongEnd, 840);
+  QVERIFY(dellTop != nullptr);
+  QCOMPARE(dellTop->edgePosition, 840);
+  QCOMPARE(dellTop->alongBegin, 4152);
+  QCOMPARE(dellTop->alongEnd, 5232);
+
+  MonitorLayoutWidget widget(config);
+  deskflow::phone::PhoneController controller(config);
+  controller.bind(&widget);
+  widget.close();
+  const auto afterClose = deskflow::loadActiveMonitorLayout(config);
+  QVERIFY(afterClose.ok);
+  QCOMPARE(afterClose.layout.size(), 2);
+
+  QFile::remove(externalPath);
+  const auto failed = deskflow::loadActiveMonitorLayout(config);
+  QVERIFY(!failed.ok);
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+  Settings::setValue(Settings::Server::ExternalConfigFile, QString());
+  Settings::setValue(QStringLiteral("internalConfig/reportedGeometry/work"), QString());
 }
 
 QTEST_MAIN(LayoutClientsTests)

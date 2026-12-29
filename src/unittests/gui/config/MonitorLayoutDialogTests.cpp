@@ -52,7 +52,7 @@ void showDialog(MonitorLayoutDialog &dialog)
 {
   dialog.show();
   dialog.setWindowState(Qt::WindowNoState);
-  dialog.resize(1200, 900);
+  dialog.resize(1400, 960);
   QApplication::processEvents();
 }
 

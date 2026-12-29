@@ -62,6 +62,9 @@ bool decodePhonePass(const QString &payload, QString &phoneId, int &x, int &y);
 //! True when \p x, \p y lies on \p edge, within \p tolerance pixels of the edge line.
 bool phoneEdgeContains(const PhonePortalEdge &edge, int x, int y, int tolerance);
 
+//! Barrier coordinates and pass-through existence. Runtime visible/pinned flags are excluded.
+bool samePhoneBarrierGeometry(const std::vector<PhonePortalEdge> &left, const std::vector<PhonePortalEdge> &right);
+
 //! Native Wayland cannot place a top-level hint on a screen edge. Those sessions
 //! use the core input-capture barriers instead of a HotEdgeBar window.
 bool usesPortalPhoneEdges(const QString &platformName);
@@ -82,6 +85,10 @@ public:
   void notifyHit(const PhonePortalHit &hit);
   void setPassHandler(std::function<void(int, int)> handler);
   void notifyPass(int x, int y);
+  void setPassPhoneHandler(std::function<void(const QString &, int, int)> handler);
+  void notifyPass(const QString &phoneId, int x, int y);
+  void setIndicatorHandler(std::function<void(const QString &, int, const QString &)> handler);
+  void notifyIndicator(const QString &phoneId, int side, const QString &mode);
   void setShiftQuery(std::function<bool()> query);
   bool shiftHeld() const;
 
@@ -96,6 +103,8 @@ private:
   std::vector<std::function<void()>> m_extraChanged;
   std::function<void(const PhonePortalHit &)> m_hit;
   std::function<void(int, int)> m_pass;
+  std::function<void(const QString &, int, int)> m_passPhone;
+  std::function<void(const QString &, int, const QString &)> m_indicator;
   std::function<bool()> m_shiftQuery;
 };
 

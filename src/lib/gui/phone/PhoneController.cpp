@@ -12,11 +12,13 @@
 #include "gui/config/LayoutClients.h"
 #include "gui/config/ServerConfig.h"
 #include "gui/core/CoreProcess.h"
+#include "gui/layout/LayoutWorkspaceModel.h"
 #include "gui/phone/ClipboardEditor.h"
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PairingDialog.h"
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneWindowFocus.h"
 #include "gui/phone/PinnedAppsDialog.h"
@@ -32,6 +34,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -52,6 +55,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QVariant>
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +65,9 @@
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 #include <QDBusInterface>
 #include <QDBusReply>
+#endif
+#if defined(Q_OS_UNIX)
+#include <signal.h>
 #endif
 
 namespace deskflow::phone {
@@ -246,6 +253,19 @@ PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObjec
   m_geometryTimer = new QTimer(this);
   m_geometryTimer->setInterval(1000);
   connect(m_geometryTimer, &QTimer::timeout, this, &PhoneController::refreshPhoneGeometry);
+  m_layoutWatcher = new QFileSystemWatcher(this);
+  connect(m_layoutWatcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
+    watchActiveLayout();
+    refreshEdges();
+    refreshPanels();
+  });
+  connect(Settings::instance(), &Settings::settingsChanged, this, [this](const QString &key) {
+    if (key == Settings::Gui::ShowPhoneHotEdges) {
+      // Only redraw the indicators; keep the input edges and the portal session unchanged.
+      syncPersistentEdgeBars();
+    }
+  });
+  watchActiveLayout();
   loadEndpointMap();
   const auto shortcut = Settings::value(Settings::Gui::PhoneClipboardShortcut).toString();
   auto *keys = new QShortcut(QKeySequence(shortcut), parent);
@@ -261,6 +281,7 @@ PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObjec
 
 PhoneController::~PhoneController()
 {
+  m_destroying = true;
   const auto ids = m_runtimes.keys();
   for (const auto &id : ids) {
     stopOwned(id);
@@ -268,6 +289,7 @@ PhoneController::~PhoneController()
   stopBezelHelper();
   qDeleteAll(m_edges);
   m_edges.clear();
+  clearLocalEdgeBars();
 }
 
 QRect PhoneController::workAreaForMonitor(const QRect &monitor) const
@@ -284,26 +306,53 @@ QRect PhoneController::workAreaForMonitor(const QRect &monitor) const
   return monitor;
 }
 
+void PhoneController::refreshXwaylandMonitors() const
+{
+  if (!scrcpyPrefersXwayland(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY"))) {
+    m_xwaylandMonitors.clear();
+    m_xwaylandMonitorsAt = 0;
+    return;
+  }
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  if (!m_xwaylandMonitors.isEmpty() && now - m_xwaylandMonitorsAt < 1000) {
+    return;
+  }
+  QProcess process;
+  process.setProcessEnvironment(toolEnvironment());
+  process.start(QStringLiteral("xrandr"), {QStringLiteral("--current")});
+  if (!process.waitForFinished(400)) {
+    process.kill();
+    process.waitForFinished(100);
+    return;
+  }
+  const auto parsed = parseXrandrMonitorGeometries(QString::fromUtf8(process.readAllStandardOutput()));
+  if (!parsed.isEmpty()) {
+    m_xwaylandMonitors = parsed;
+    m_xwaylandMonitorsAt = now;
+  }
+}
+
 QRect PhoneController::mapDockRectToWindowSystem(const QRect &logical) const
 {
   if (!scrcpyPrefersXwayland(QGuiApplication::platformName(), qEnvironmentVariable("DISPLAY"))) {
     return logical;
   }
+  QList<QRect> logicalMonitors;
+  QList<qreal> ratios;
   for (auto *screen : QGuiApplication::screens()) {
-    if (screen == nullptr || !screen->geometry().intersects(logical)) {
+    if (screen == nullptr) {
       continue;
     }
-    const qreal scale = screen->devicePixelRatio();
-    const QRect screenLogical = screen->geometry();
-    const QRect xwayland(
-        static_cast<int>(std::lround(screenLogical.x() * scale)),
-        static_cast<int>(std::lround(screenLogical.y() * scale)),
-        static_cast<int>(std::lround(screenLogical.width() * scale)),
-        static_cast<int>(std::lround(screenLogical.height() * scale))
-    );
-    return mapLogicalRectToXwayland(logical, screenLogical, xwayland);
+    logicalMonitors.append(screen->geometry());
+    ratios.append(screen->devicePixelRatio());
   }
-  return logical;
+  const qreal scale = xwaylandScaleForPixelRatios(ratios);
+  refreshXwaylandMonitors();
+  QList<QRect> xwayland = m_xwaylandMonitors;
+  if (xwayland.isEmpty()) {
+    xwayland = xwaylandMonitorsFromLogical(logicalMonitors, scale);
+  }
+  return mapLogicalRectToXwaylandDesktop(logical, logicalMonitors, xwayland, scale);
 }
 
 void PhoneController::logDockPlacement(const QString &id, const DockGeometry &dock) const
@@ -358,6 +407,9 @@ BezelHelperCommand PhoneController::bezelHelperCommand(const QString &id, const 
 
 bool PhoneController::ensureBezelHelper()
 {
+  if (m_testUseBezelHelper) {
+    return true;
+  }
   if (m_bezelHelperFailed) {
     return false;
   }
@@ -438,6 +490,33 @@ bool PhoneController::ensureBezelHelper()
 
 void PhoneController::sendBezelHelper(const BezelHelperCommand &command)
 {
+  if (command.cmd.startsWith(QLatin1String("edge-indicator-"))) {
+    const auto line = encodeBezelHelperCommand(command);
+    if (!m_bezelHelperReady) {
+      m_bezelHelperQueue.append(line);
+      return;
+    }
+    if (m_bezelHelper == nullptr || m_bezelHelper->state() == QProcess::NotRunning) {
+      return;
+    }
+    m_bezelHelper->write(line);
+    return;
+  }
+  auto &runtime = runtimeFor(command.phoneId);
+  if (command.cmd == QLatin1String("hide")) {
+    runtime.helperBezelShown = false;
+  } else if (command.cmd == QLatin1String("show")) {
+    runtime.helperBezelShown = true;
+  } else if (command.cmd == QLatin1String("update")) {
+    if (!runtime.helperBezelShown) {
+      runtime.lastHelperCommand = command;
+      return;
+    }
+    if (sameBezelHelperPayload(command, runtime.lastHelperCommand)) {
+      return;
+    }
+  }
+  runtime.lastHelperCommand = command;
   const auto line = encodeBezelHelperCommand(command);
   if (!m_bezelHelperReady) {
     m_bezelHelperQueue.append(line);
@@ -549,10 +628,8 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     }
     if (phoneHideModeHidesOnFocusLoss(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
-      runtime.state.phase = SessionPhase::Visible;
     } else if (phoneHideModeHidesOnPointerLeave(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
-      runtime.state.phase = SessionPhase::Visible;
     }
     return;
   }
@@ -740,6 +817,7 @@ void PhoneController::restartBezelHelperIfNeeded()
       sendBezelHelper(bezelHelperCommand(it.key(), QStringLiteral("show")));
     }
   }
+  syncPersistentEdgeBars();
 }
 
 bool PhoneController::featureEnabled() const
@@ -750,8 +828,9 @@ bool PhoneController::featureEnabled() const
 SessionConfig PhoneController::sessionConfig() const
 {
   SessionConfig config;
-  config.prewarmHidden = m_control.hideWindow;
-  config.hideKeepsProcess = m_control.hideWindow;
+  // Hidden phones neither stream nor stay prewarmed. Each opening starts a new session.
+  config.prewarmHidden = false;
+  config.hideKeepsProcess = false;
   return config;
 }
 
@@ -788,6 +867,8 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
         ),
         m_panels.end()
     );
+    refreshEdges();
+    refreshPanels();
   });
   connect(widget, &MonitorLayoutWidget::layoutChanged, this, &PhoneController::refreshEdges);
   connect(widget, &MonitorLayoutWidget::participationChanged, this, &PhoneController::refreshEdges);
@@ -807,94 +888,131 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
   connect(widget, &MonitorLayoutWidget::unregisterPhoneRequested, this, [this](const QString &id) {
     unregisterPhone(id);
   });
-  ensurePanel(widget);
-  refreshPanels();
-  refreshEdges();
-}
-
-void PhoneController::openMonitorLayout(QWidget *parent)
-{
-  if (m_layoutDialog == nullptr) {
-    m_layoutDialog = new MonitorLayoutDialog(m_config, parent);
-    m_layoutDialog->setAttribute(Qt::WA_DeleteOnClose);
-    bind(m_layoutDialog->layoutWidget());
-    connect(m_layoutDialog, &QObject::destroyed, this, [this]() { m_layoutDialog = nullptr; });
-  }
-  m_layoutDialog->show();
-  m_layoutDialog->raise();
-  m_layoutDialog->activateWindow();
-}
-
-void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
-{
-  auto *host = widget->phonePanel();
-  if (host == nullptr || host->layout() == nullptr || host->layout()->count() > 0) {
-    return;
-  }
-  host->show();
-  auto *layout = qobject_cast<QVBoxLayout *>(host->layout());
-  if (layout == nullptr) {
-    return;
-  }
-  auto *enabled = new QCheckBox(tr("Use Android phone screens"), host);
-  enabled->setObjectName(QStringLiteral("android-phones-enabled"));
-  enabled->setChecked(featureEnabled());
-  auto *pair = new QPushButton(tr("Pair wireless debugging"), host);
-  pair->setObjectName(QStringLiteral("android-phones-pair"));
-  auto *toggle = new QToolButton(host);
-  toggle->setObjectName(QStringLiteral("android-phones-details"));
-  toggle->setText(tr("Settings / Devices"));
-  toggle->setCheckable(true);
-  toggle->setChecked(false);
-  toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  toggle->setArrowType(Qt::RightArrow);
-  auto *bar = new QHBoxLayout();
-  bar->setContentsMargins(0, 0, 0, 0);
-  bar->addWidget(enabled);
-  bar->addWidget(pair);
-  bar->addWidget(toggle);
-  bar->addStretch(1);
-  layout->addLayout(bar);
-
-  auto *details = new QWidget(host);
-  details->setObjectName(QStringLiteral("phone-details"));
-  auto *detailsLayout = new QVBoxLayout(details);
-  detailsLayout->setContentsMargins(0, 0, 0, 0);
-  auto *limit = new QLabel(limitationText(), details);
-  limit->setWordWrap(true);
-  auto *adb = new QLineEdit(Settings::value(Settings::Gui::AdbExecutable).toString(), details);
-  adb->setPlaceholderText(tr("adb path, or empty to search PATH"));
-  auto *scrcpy = new QLineEdit(Settings::value(Settings::Gui::ScrcpyExecutable).toString(), details);
-  scrcpy->setPlaceholderText(tr("scrcpy path, or empty to search PATH and /opt/scrcpy-v5.0.1"));
-  auto *paths = new QFormLayout();
-  paths->addRow(tr("adb"), adb);
-  paths->addRow(tr("scrcpy"), scrcpy);
-  detailsLayout->addWidget(limit);
-  detailsLayout->addLayout(paths);
-  auto *scroll = new QScrollArea(details);
-  scroll->setWidgetResizable(true);
-  scroll->setMaximumHeight(88);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  auto *rosterHost = new QWidget(scroll);
-  auto *roster = new QVBoxLayout(rosterHost);
-  roster->setObjectName(QStringLiteral("phone-roster"));
-  roster->setContentsMargins(0, 0, 0, 0);
-  scroll->setWidget(rosterHost);
-  detailsLayout->addWidget(scroll);
-  details->hide();
-  layout->addWidget(details);
-
-  const auto syncPhoneChrome = [enabled, pair, toggle, details]() {
-    const bool on = enabled->isChecked();
-    pair->setVisible(on);
-    toggle->setVisible(on);
-    details->setVisible(on && toggle->isChecked());
-    toggle->setArrowType(toggle->isChecked() ? Qt::DownArrow : Qt::RightArrow);
-  };
-  connect(toggle, &QToolButton::toggled, this, [syncPhoneChrome](bool) { syncPhoneChrome(); });
-  syncPhoneChrome();
-  connect(enabled, &QCheckBox::toggled, this, [this, syncPhoneChrome](bool checked) {
-    syncPhoneChrome();
+  connect(widget, &MonitorLayoutWidget::registerPhoneRequested, this, &PhoneController::registerPhone);
+  connect(widget, &MonitorLayoutWidget::placePhoneRequested, this, [this](const QString &id) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    if (!record->placed) {
+      const auto origin = placeBelowExisting(currentRects(), record->width, record->height);
+      record->originX = origin.x;
+      record->originY = origin.y;
+      record->placed = true;
+      store.save(*record);
+    }
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(widget, &MonitorLayoutWidget::removePhoneFromLayoutRequested, this, [this](const QString &id) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    record->placed = false;
+    store.save(*record);
+    conceal(id);
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(widget, &MonitorLayoutWidget::showHidePhoneRequested, this, [this](const QString &id) {
+    auto &runtime = runtimeFor(id);
+    if (runtime.state.phase == SessionPhase::Visible || runtime.phoneMapped) {
+      conceal(id);
+      return;
+    }
+    for (const auto &edge : m_armedEdges) {
+      if (edge.phoneId != id) {
+        continue;
+      }
+      const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
+      const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
+                                 ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
+                                 : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
+      enterPhone(id, 0.5, monitor, edge.side, trigger);
+      return;
+    }
+    noteStatus(tr("Drag the phone onto a free edge of this computer before showing its window."));
+  });
+  connect(widget, &MonitorLayoutWidget::openPhoneControlsRequested, this, [this](const QString &id) {
+    auto &runtime = runtimeFor(id);
+    runtime.controlsOpened = true;
+    if (runtime.state.phase == SessionPhase::Visible && ensureBezelHelper()) {
+      sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
+      return;
+    }
+    if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
+      runtime.bezel->show();
+      runtime.bezel->raise();
+      runtime.bezel->activateWindow();
+      return;
+    }
+    for (const auto &edge : m_armedEdges) {
+      if (edge.phoneId != id) {
+        continue;
+      }
+      const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
+      const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
+                                 ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
+                                 : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
+      enterPhone(id, 0.5, monitor, edge.side, trigger);
+      return;
+    }
+    noteStatus(tr("Drag the phone onto a free edge of this computer before opening its controls."));
+  });
+  connect(widget, &MonitorLayoutWidget::openPhoneAppsRequested, this, [this, widget](const QString &id) {
+    openPinnedApps(id, widget);
+  });
+  connect(widget, &MonitorLayoutWidget::openPhoneClipboardRequested, this, [this](const QString &id) {
+    openClipboardEditor(id);
+  });
+  connect(widget, &MonitorLayoutWidget::pinPhoneRequested, this, [this](const QString &id) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    *record = applyPhonePinButton(*record, !record->pinned);
+    store.save(*record);
+    runtimeFor(id).hideMode = record->hideMode;
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(widget, &MonitorLayoutWidget::phoneRenamed, this, [this](const QString &id, const QString &name) {
+    PhoneStore store(Settings::store());
+    auto record = store.phone(id);
+    if (!record.has_value()) {
+      return;
+    }
+    *record = applyPhoneRename(*record, name);
+    store.save(*record);
+    if (auto *bezel = runtimeFor(id).bezel) {
+      bezel->setDisplayName(phoneDisplayName(*record));
+    }
+    refreshPanels();
+    refreshEdges();
+  });
+  connect(
+      widget, &MonitorLayoutWidget::phoneHideModeChanged, this,
+      [this](const QString &id, const QString &mode, int delayMs) {
+        PhoneStore store(Settings::store());
+        auto record = store.phone(id);
+        if (!record.has_value()) {
+          return;
+        }
+        const auto oldMode = record->hideMode;
+        *record = applyPhoneHideModeChoice(*record, mode, delayMs);
+        store.save(*record);
+        runtimeFor(id).hideMode = record->hideMode;
+        runtimeFor(id).autoHideDelayMs = record->autoHideDelayMs;
+        noteHideModeChange(id, oldMode);
+        refreshPanels();
+        refreshEdges();
+      }
+  );
+  connect(widget, &MonitorLayoutWidget::androidPhonesToggled, this, [this](bool checked) {
     Settings::setValue(Settings::Gui::AndroidPhones, checked);
     if (checked) {
       m_pollTimer->setInterval(2000);
@@ -912,6 +1030,7 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
       }
       qDeleteAll(m_edges);
       m_edges.clear();
+      hideEdgeIndicator();
       for (const auto &panel : m_panels) {
         if (panel.widget != nullptr) {
           panel.widget->setPhoneLayouts({});
@@ -921,16 +1040,13 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
     }
     for (auto &panel : m_panels) {
       panel.signature.clear();
+      if (panel.widget != nullptr && !checked) {
+        panel.widget->setPhoneDevices({});
+      }
     }
     refreshPanels();
   });
-  connect(adb, &QLineEdit::editingFinished, this, [adb]() {
-    Settings::setValue(Settings::Gui::AdbExecutable, adb->text().trimmed());
-  });
-  connect(scrcpy, &QLineEdit::editingFinished, this, [scrcpy]() {
-    Settings::setValue(Settings::Gui::ScrcpyExecutable, scrcpy->text().trimmed());
-  });
-  connect(pair, &QPushButton::clicked, this, [this, widget]() {
+  connect(widget, &MonitorLayoutWidget::pairWirelessRequested, this, [this, widget]() {
     PairingDialog dialog(widget);
     if (dialog.exec() != QDialog::Accepted) {
       return;
@@ -961,17 +1077,80 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
       });
     });
   });
+  ensurePanel(widget);
+  refreshPanels();
+  refreshEdges();
+}
+
+void PhoneController::openMonitorLayout(QWidget *parent)
+{
+  if (m_layoutDialog == nullptr) {
+    m_layoutDialog = new MonitorLayoutDialog(m_config, parent);
+    m_layoutDialog->setAttribute(Qt::WA_DeleteOnClose);
+    bind(m_layoutDialog->layoutWidget());
+    connect(m_layoutDialog, &QObject::destroyed, this, [this]() { m_layoutDialog = nullptr; });
+  }
+  m_layoutDialog->show();
+  m_layoutDialog->raise();
+  m_layoutDialog->activateWindow();
+}
+
+void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
+{
+  if (widget == nullptr) {
+    return;
+  }
+  widget->phonePanel();
+  if (auto *enabled = widget->findChild<QCheckBox *>(QStringLiteral("android-phones-enabled"))) {
+    enabled->setChecked(featureEnabled());
+  }
+}
+
+void PhoneController::watchActiveLayout() const
+{
+  if (m_layoutWatcher == nullptr) {
+    return;
+  }
+  const QString path = m_config.useExternalConfig() ? m_config.configFile() : QString();
+  if (path != m_watchedLayoutFile) {
+    if (!m_watchedLayoutFile.isEmpty()) {
+      m_layoutWatcher->removePath(m_watchedLayoutFile);
+    }
+    m_watchedLayoutFile = path;
+    m_watchedLayoutMtime = 0;
+    if (!path.isEmpty() && QFileInfo::exists(path)) {
+      m_layoutWatcher->addPath(path);
+    }
+  } else if (!path.isEmpty() && !m_layoutWatcher->files().contains(path) && QFileInfo::exists(path)) {
+    m_layoutWatcher->addPath(path);
+  }
+}
+
+QList<LayoutComputer> PhoneController::currentLayout() const
+{
+  for (const auto &panel : m_panels) {
+    if (panel.widget != nullptr) {
+      return panel.widget->layout();
+    }
+  }
+  watchActiveLayout();
+  const QFileInfo info(m_config.configFile());
+  const qint64 mtime = info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0;
+  const auto loaded = deskflow::loadActiveMonitorLayout(m_config);
+  if (loaded.ok && !loaded.layout.isEmpty()) {
+    m_cachedLayout = loaded.layout;
+    m_watchedLayoutMtime = mtime;
+    return loaded.layout;
+  }
+  if (!m_cachedLayout.isEmpty()) {
+    return m_cachedLayout;
+  }
+  return loaded.layout;
 }
 
 QList<LayoutScreen> PhoneController::currentScreens() const
 {
-  QList<LayoutComputer> layout = m_config.monitorLayout();
-  for (const auto &panel : m_panels) {
-    if (panel.widget != nullptr) {
-      layout = panel.widget->layout();
-      break;
-    }
-  }
+  const QList<LayoutComputer> layout = currentLayout();
   QList<LayoutScreen> screens;
   const auto server = m_config.getServerName();
   const auto connected = deskflow::connectedComputerNames();
@@ -1305,11 +1484,18 @@ void PhoneController::acceptDevices(const QString &text)
   refreshEdges();
 }
 
+bool PhoneController::phoneIsActive(const QString &id) const
+{
+  const auto it = m_runtimes.constFind(id);
+  return it != m_runtimes.cend() && it->state.phase == SessionPhase::Visible && !it->stopping;
+}
+
 void PhoneController::refreshPhoneGeometry()
 {
   if (!featureEnabled() || m_geometryBusy) {
     return;
   }
+  m_geometryRefreshPending = false;
   PhoneStore store(Settings::store());
   const auto program = adbProgram();
   const auto scrcpy = scrcpyProgram();
@@ -1321,7 +1507,8 @@ void PhoneController::refreshPhoneGeometry()
   QList<Job> jobs;
   for (const auto &record : store.phones()) {
     for (const auto &candidate : m_devices) {
-      if (candidate.id == record.id && candidate.online && !candidate.scrcpySerial.isEmpty()) {
+      if (candidate.id == record.id && candidate.online && !candidate.scrcpySerial.isEmpty() &&
+          phoneIsActive(record.id)) {
         jobs.append(Job{record.id, candidate.scrcpySerial});
         break;
       }
@@ -1339,13 +1526,24 @@ void PhoneController::refreshPhoneGeometry()
          QStringLiteral("battery")},
         2000,
         [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
+          if (!phoneIsActive(job.id)) {
+            if (--(*remaining) <= 0) {
+              m_geometryBusy = false;
+              refreshPanels();
+              refreshEdges();
+              if (m_geometryRefreshPending) {
+                refreshPhoneGeometry();
+              }
+            }
+            return;
+          }
           const auto battery = parseBatteryPercent(batteryText);
           runtimeFor(job.id).battery = battery;
           runtimeFor(job.id).batteryCharging = parseBatteryCharging(batteryText);
           if (auto *bezel = runtimeFor(job.id).bezel) {
             bezel->setBattery(battery, runtimeFor(job.id).batteryCharging);
           }
-          if (m_bezelHelperReady) {
+          if (m_bezelHelperReady && runtimeFor(job.id).helperBezelShown) {
             sendBezelHelper(bezelHelperCommand(job.id, QStringLiteral("update")));
           }
           runToolAsync(
@@ -1358,8 +1556,15 @@ void PhoneController::refreshPhoneGeometry()
                     m_geometryBusy = false;
                     refreshPanels();
                     refreshEdges();
+                    if (m_geometryRefreshPending) {
+                      refreshPhoneGeometry();
+                    }
                   }
                 };
+                if (!phoneIsActive(job.id)) {
+                  finish();
+                  return;
+                }
                 const auto applyDisplay = [this, job, finish](const QString &displayText, const QSize &wmSize) {
                   PhoneStore store(Settings::store());
                   auto record = store.phone(job.id);
@@ -1489,21 +1694,23 @@ void PhoneController::applyStep(const QString &id, const SessionStep &step, bool
     conceal(id);
     break;
   case SessionAction::Stop:
-    stopOwned(id);
+    conceal(id);
     break;
   case SessionAction::Notify:
   case SessionAction::None:
     if (show) {
       present(id);
+    } else {
+      syncPersistentEdgeBars();
     }
     break;
   }
 }
 
-qint64 PhoneController::findRunningScrcpy(const QString &serial) const
+qint64 PhoneController::findRunningScrcpy(const QString &serial, const QString &phoneId) const
 {
   for (const auto &running : parseScrcpyProcessList(readProcessTable())) {
-    if (scrcpyCommandOwnsSerial(running.args, serial) && scrcpyProcessAlive(running.pid)) {
+    if (shouldAdoptRunningScrcpy(running.args, serial, phoneId) && scrcpyProcessAlive(running.pid)) {
       return running.pid;
     }
   }
@@ -1544,6 +1751,9 @@ void PhoneController::resetDeadSession(const QString &id)
 
 void PhoneController::spawn(const QString &id, bool show, const DockGeometry *dock)
 {
+  if (!show) {
+    return;
+  }
   resetDeadSession(id);
   auto &runtime = runtimeFor(id);
   const bool alive = runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning;
@@ -1559,12 +1769,13 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     return;
   }
   const auto serial = runtime.scrcpySerial;
-  if (const auto existing = findRunningScrcpy(serial); existing > 0) {
+  if (const auto existing = findRunningScrcpy(serial, id); existing > 0) {
     runtime.adoptedPid = existing;
     runtime.spawnedByUs = false;
     runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::Adopted).state;
     qInfo("phone %s adopted running scrcpy pid %lld", qPrintable(id), static_cast<long long>(existing));
     if (show) {
+      startLaunchWatchdog(id);
       present(id);
     }
     noteStatus(tr("Using the scrcpy window that is already open for this phone."));
@@ -1574,6 +1785,7 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   if (program.isEmpty()) {
     runtime.state.phase = SessionPhase::Failed;
     noteStatus(tr("scrcpy was not found. Set its path in Monitor layout. The desktop pointer was not captured."));
+    settleEdgeIndicator(id);
     return;
   }
   PhoneStore store(Settings::store());
@@ -1586,7 +1798,13 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   request.audio = !(record.has_value() && record->audioMuted);
   request.placeWindow = true;
   if (show && dock != nullptr) {
-    const QRect placed = mapDockRectToWindowSystem(dock->video);
+    const QRect placed = sanitizedPhoneDockRect(mapDockRectToWindowSystem(dock->video));
+    if (!placed.isValid()) {
+      qWarning("phone %s dock geometry is unusable; not spawning scrcpy", qPrintable(id));
+      runtime.state.phase = SessionPhase::Failed;
+      settleEdgeIndicator(id);
+      return;
+    }
     request.x = placed.x();
     request.y = placed.y();
     request.width = placed.width();
@@ -1594,21 +1812,72 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     runtime.dock = *dock;
     logDockPlacement(id, *dock);
   } else {
-    request.x = -32000;
-    request.y = -32000;
-    request.width = 200;
-    request.height = 400;
+    const QRect hidden = runtime.dock.video.isValid()
+                             ? sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video))
+                             : hiddenScrcpyPlacement(runtime.monitor);
+    const QRect placed = hidden.isValid() ? hidden : hiddenScrcpyPlacement(runtime.monitor);
+    request.x = placed.x();
+    request.y = placed.y();
+    request.width = placed.width();
+    request.height = placed.height();
   }
   auto *process = new QProcess(this);
   process->setProcessEnvironment(toolEnvironment());
   process->setProgram(program);
   process->setArguments(scrcpyArguments(request));
+#if defined(Q_OS_LINUX)
+  // scrcpy creates its X window before receiving video. Remapping or resizing it before the
+  // first frame can crash scrcpy with a division by zero.
+  if (m_control.findWindow) {
+    const QString stdbuf = QStandardPaths::findExecutable(QStringLiteral("stdbuf"));
+    if (!stdbuf.isEmpty()) {
+      QStringList args{QStringLiteral("-oL"), QStringLiteral("-eL"), program};
+      args.append(scrcpyArguments(request));
+      process->setProgram(stdbuf);
+      process->setArguments(args);
+      process->setProperty("deskflowWaitForVideo", true);
+      process->setProperty("deskflowVideoReady", false);
+      const auto capture = [process](bool error) {
+        const QByteArray data = error ? process->readAllStandardError() : process->readAllStandardOutput();
+        const char *bufferKey = error ? "deskflowErrorBuffer" : "deskflowOutputBuffer";
+        QByteArray buffer = process->property(bufferKey).toByteArray() + data;
+        static const QRegularExpression texture(
+            QStringLiteral(R"(INFO: Texture(?: \([^\r\n]*\))?: [1-9][0-9]*x[1-9][0-9]*)")
+        );
+        if (texture.match(QString::fromUtf8(buffer)).hasMatch()) {
+          process->setProperty("deskflowVideoReady", true);
+        }
+        process->setProperty(bufferKey, buffer.right(1024));
+        if (error) {
+          const QByteArray previous = process->property("deskflowErrorOutput").toByteArray();
+          process->setProperty("deskflowErrorOutput", (previous + data).right(8192));
+        }
+      };
+      connect(process, &QProcess::readyReadStandardOutput, this, [capture]() { capture(false); });
+      connect(process, &QProcess::readyReadStandardError, this, [capture]() { capture(true); });
+    }
+  }
+#endif
   runtime.process = process;
   runtime.spawnedByUs = true;
   runtime.adoptedPid = 0;
-  connect(process, &QProcess::finished, this, [this, id, process](int, QProcess::ExitStatus) {
+  connect(process, &QProcess::finished, this, [this, id, process](int exitCode, QProcess::ExitStatus status) {
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
+      const auto stderrText =
+          QString::fromUtf8(process->property("deskflowErrorOutput").toByteArray() + process->readAllStandardError())
+              .trimmed();
+      if (runtime.stopping) {
+        qInfo("phone %s hidden scrcpy stopped", qPrintable(id));
+      } else {
+        qWarning(
+            "phone %s scrcpy exited: code %d status %s%s%s", qPrintable(id), exitCode,
+            status == QProcess::CrashExit ? "crash" : "normal",
+            stderrText.isEmpty() ? "" : " stderr: ", qPrintable(stderrText)
+        );
+      }
+      settleEdgeIndicator(id);
+      runtime.prewarmHideGeneration += 1;
       const bool restart = runtime.restartAfterStop;
       const bool showAgain = runtime.restartShow;
       runtime.process = nullptr;
@@ -1616,9 +1885,14 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
       runtime.stopping = false;
       runtime.restartAfterStop = false;
       if (restart) {
-        runtime.state.phase = SessionPhase::Idle;
-        runtime.wasOnline = false;
-        spawn(id, showAgain, showAgain ? &runtime.dock : nullptr);
+        runtime.state.phase = showAgain ? SessionPhase::Visible : SessionPhase::Idle;
+        if (showAgain) {
+          showEdgeIndicator(id, static_cast<int>(runtime.side), QStringLiteral("loading"));
+          spawn(id, true, &runtimeFor(id).dock);
+          if (!phoneIsActive(id)) {
+            settleEdgeIndicator(id);
+          }
+        }
       } else if (runtime.state.phase != SessionPhase::Idle && runtime.state.phase != SessionPhase::Failed) {
         runtime.state.phase = SessionPhase::Idle;
         conceal(id);
@@ -1634,40 +1908,111 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
       qWarning("phone %s scrcpy failed to start", qPrintable(id));
+      settleEdgeIndicator(id);
       runtime.process = nullptr;
       runtime.spawnedByUs = false;
+      runtime.stopping = false;
+      runtime.restartAfterStop = false;
       runtime.state.phase = SessionPhase::Idle;
       conceal(id);
     }
   });
   qInfo("phone %s starting scrcpy", qPrintable(id));
+  startLaunchWatchdog(id);
   process->start();
   if (show) {
     present(id);
   } else {
-    QTimer::singleShot(700, this, [this, id]() {
-      auto &runtime = runtimeFor(id);
-      if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
-        return;
-      }
-      moveForeignWindow(scrcpyWindowMatch(id), QRect(-32000, -32000, 200, 400), false, [this, id](bool hidden) {
-        auto &runtime = runtimeFor(id);
-        if (runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady) {
-          return;
-        }
-        if (!hidden) {
-          applyStep(id, reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmFailed), false, nullptr);
-          stopOwned(id);
-          return;
-        }
-        runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
-      });
-    });
+    auto &hiddenRuntime = runtimeFor(id);
+    hiddenRuntime.prewarmHideStartedAt = QDateTime::currentMSecsSinceEpoch();
+    hiddenRuntime.prewarmHideGeneration += 1;
+    hideHiddenScrcpy(id, hiddenRuntime.prewarmHideGeneration);
   }
 }
 
+void PhoneController::hideHiddenScrcpy(const QString &id, int generation)
+{
+  auto &runtime = runtimeFor(id);
+  if (runtime.prewarmHideGeneration != generation) {
+    return;
+  }
+  const bool presentRequested =
+      runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady;
+  if (prewarmHideStep(scrcpyRuntimeAlive(runtime), presentRequested, false, 0) == PrewarmHideStep::Abort) {
+    return;
+  }
+  const QRect hidden = runtime.dock.video.isValid()
+                           ? sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video))
+                           : hiddenScrcpyPlacement(runtime.monitor);
+  moveForeignWindow(
+      scrcpyWindowMatch(id), hidden.isValid() ? hidden : hiddenScrcpyPlacement(runtime.monitor), false,
+      [this, id, generation](bool hiddenOk) {
+        auto &runtime = runtimeFor(id);
+        if (runtime.prewarmHideGeneration != generation) {
+          return;
+        }
+        const bool presentRequested =
+            runtime.state.phase != SessionPhase::Prewarming && runtime.state.phase != SessionPhase::HiddenReady;
+        const int elapsedMs = runtime.prewarmHideStartedAt > 0
+                                  ? static_cast<int>(QDateTime::currentMSecsSinceEpoch() - runtime.prewarmHideStartedAt)
+                                  : 0;
+        const auto step = prewarmHideStep(scrcpyRuntimeAlive(runtime), presentRequested, hiddenOk, elapsedMs);
+        if (step == PrewarmHideStep::Abort) {
+          return;
+        }
+        if (hiddenOk && runtime.state.phase == SessionPhase::Prewarming) {
+          runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
+        }
+        if (elapsedMs >= 15000) {
+          if (runtime.state.phase == SessionPhase::Prewarming) {
+            runtime.state = reduceSession(runtime.state, sessionConfig(), SessionEvent::PrewarmOk).state;
+          }
+          return;
+        }
+        QTimer::singleShot(80, this, [this, id, generation]() { hideHiddenScrcpy(id, generation); });
+      },
+      true
+  );
+}
+
+void PhoneController::retryPresentMove(const QString &id, int attempt)
+{
+  auto &runtime = runtimeFor(id);
+  if (runtime.state.phase != SessionPhase::Visible || runtime.stopping) {
+    return;
+  }
+  const QRect placed = sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video));
+  if (!placed.isValid()) {
+    return;
+  }
+  const int generation = runtime.launchGeneration;
+  const int retryGeneration = runtime.retryGeneration;
+  moveForeignWindow(scrcpyWindowMatch(id), placed, true, [this, id, attempt, generation, retryGeneration](bool moved) {
+    auto &current = runtimeFor(id);
+    if (current.state.phase != SessionPhase::Visible || current.stopping || current.launchGeneration != generation ||
+        current.retryGeneration != retryGeneration) {
+      return;
+    }
+    if (moved) {
+      applyPhoneWindowAbove(id);
+      reshowHelperBezel(id);
+      finishConnection(id);
+      return;
+    }
+    // A cold start needs longer than showing a previously hidden, prewarmed window.
+    if (presentMoveShouldRetry(false, attempt + 1, 100)) {
+      QTimer::singleShot(80, this, [this, id, attempt, generation, retryGeneration]() {
+        const auto &next = runtimeFor(id);
+        if (next.launchGeneration == generation && next.retryGeneration == retryGeneration) {
+          retryPresentMove(id, attempt + 1);
+        }
+      });
+    }
+  });
+}
+
 void PhoneController::moveForeignWindow(
-    const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done
+    const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done, bool onlyVisible
 )
 {
   if (!m_control.findWindow) {
@@ -1677,14 +2022,28 @@ void PhoneController::moveForeignWindow(
     return;
   }
   runToolAsync(
-      QStringLiteral("xdotool"), {QStringLiteral("search"), QStringLiteral("--name"), title}, 1500,
-      [this, geometry, show, done](int, const QString &listed) {
+      QStringLiteral("xdotool"), xdotoolSearchWindowArgs(title, onlyVisible && !show), 1500,
+      [this, geometry, show, done, title](int, const QString &listed) {
         const auto id = listed.trimmed().split(QLatin1Char('\n'), Qt::SkipEmptyParts).value(0);
         if (id.isEmpty()) {
           if (done) {
             done(false);
           }
           return;
+        }
+        if (show) {
+          for (auto it = m_runtimes.cbegin(); it != m_runtimes.cend(); ++it) {
+            const bool waitingForVideo = it->process != nullptr &&
+                                         it->process->property("deskflowWaitForVideo").toBool() &&
+                                         !it->process->property("deskflowVideoReady").toBool();
+            if (scrcpyWindowMatch(it.key()) == title &&
+                (it->state.phase != SessionPhase::Visible || it->stopping || waitingForVideo)) {
+              if (done) {
+                done(false);
+              }
+              return;
+            }
+          }
         }
         if (!show) {
           runToolAsync(
@@ -1747,11 +2106,28 @@ void PhoneController::positionForeign(const QString &id)
   if (!phonePresentNeedsRemap(mapped, phoneActive, bezelActive, phoneHideModeKeepsVisible(runtime.hideMode))) {
     runtime.phoneMapped = true;
     applyPhoneWindowAbove(id);
+    finishConnection(id);
     return;
   }
-  moveForeignWindow(scrcpyWindowMatch(id), mapDockRectToWindowSystem(runtime.dock.video), true, [this, id](bool) {
+  const QRect placed = sanitizedPhoneDockRect(mapDockRectToWindowSystem(runtime.dock.video));
+  if (!placed.isValid()) {
+    return;
+  }
+  const int generation = runtime.launchGeneration;
+  const int retryGeneration = ++runtime.retryGeneration;
+  moveForeignWindow(scrcpyWindowMatch(id), placed, true, [this, id, generation, retryGeneration](bool moved) {
+    auto &current = runtimeFor(id);
+    if (current.state.phase != SessionPhase::Visible || current.stopping || current.launchGeneration != generation ||
+        current.retryGeneration != retryGeneration) {
+      return;
+    }
+    if (!moved) {
+      retryPresentMove(id, 1);
+      return;
+    }
     applyPhoneWindowAbove(id);
     reshowHelperBezel(id);
+    finishConnection(id);
   });
   runtime.phoneMapped = true;
   if (m_control.warpPointer) {
@@ -1766,14 +2142,29 @@ void PhoneController::positionForeign(const QString &id)
 
 void PhoneController::present(const QString &id)
 {
+  if (m_presenting.contains(id)) {
+    return;
+  }
+  m_presenting.insert(id);
+  runtimeFor(id).prewarmHideGeneration += 1;
   resetDeadSession(id);
   auto &runtime = runtimeFor(id);
+  runtime.dock.video = sanitizedPhoneDockRect(runtime.dock.video);
+  if (runtime.dock.bezel.width() > 0 && runtime.dock.bezel.height() > 0) {
+    const QRect bezel = sanitizedPhoneDockRect(runtime.dock.bezel);
+    if (bezel.isValid()) {
+      runtime.dock.bezel = bezel;
+    }
+  }
   if (!runtime.dock.video.isValid()) {
+    m_presenting.remove(id);
+    settleEdgeIndicator(id);
     return;
   }
   if (!scrcpyRuntimeAlive(runtime) && runtime.state.phase != SessionPhase::Failed) {
     qInfo("phone %s present found no scrcpy process; spawning again", qPrintable(id));
-    spawn(id, true, &runtime.dock);
+    m_presenting.remove(id);
+    spawn(id, true, &runtimeFor(id).dock);
     return;
   }
   if (runtime.bezel == nullptr) {
@@ -1908,11 +2299,103 @@ void PhoneController::present(const QString &id)
   refreshEdges();
   QTimer::singleShot(phonePassThroughGraceMs(), this, [this] { refreshEdges(); });
   showKeyboardHint(id);
+  m_presenting.remove(id);
 }
 
 void PhoneController::conceal(const QString &id)
 {
+  if (m_runtimes.contains(id)) {
+    // A hide requested by the user cancels any queued reopening.
+    m_runtimes[id].restartAfterStop = false;
+    m_runtimes[id].restartShow = false;
+  }
+  stopOwned(id);
+}
+
+void PhoneController::stopSessionProcess(const QString &id)
+{
   auto &runtime = runtimeFor(id);
+  if (runtime.spawnedByUs && runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning) {
+    if (!runtime.stopping) {
+      runtime.stopping = true;
+      auto *process = runtime.process;
+      qInfo("phone %s stopping scrcpy", qPrintable(id));
+      process->terminate();
+      QPointer<QProcess> guarded(process);
+      QTimer::singleShot(m_destroying ? 0 : 1000, process, [guarded]() {
+        if (guarded && guarded->state() != QProcess::NotRunning) {
+          guarded->kill();
+        }
+      });
+      if (m_destroying) {
+        if (!process->waitForFinished(200)) {
+          process->kill();
+          process->waitForFinished(200);
+        }
+      }
+    }
+    return;
+  }
+#if defined(Q_OS_UNIX)
+  if (runtime.adoptedPid > 0) {
+    if (runtime.stopping) {
+      return;
+    }
+    const qint64 pid = runtime.adoptedPid;
+    bool managed = false;
+    for (const auto &running : parseScrcpyProcessList(readProcessTable())) {
+      if (running.pid == pid && scrcpyCommandIsDeskflowManaged(running.args, id)) {
+        managed = true;
+        break;
+      }
+    }
+    if (managed && scrcpyProcessAlive(pid)) {
+      runtime.stopping = true;
+      ::kill(static_cast<pid_t>(pid), SIGTERM);
+      auto *timer = new QTimer(this);
+      const qint64 started = QDateTime::currentMSecsSinceEpoch();
+      connect(timer, &QTimer::timeout, this, [this, id, pid, timer, started]() {
+        const auto it = m_runtimes.constFind(id);
+        if (it == m_runtimes.cend() || it->adoptedPid != pid) {
+          timer->stop();
+          timer->deleteLater();
+          return;
+        }
+        if (scrcpyProcessAlive(pid)) {
+          if (QDateTime::currentMSecsSinceEpoch() - started >= 1000) {
+            ::kill(static_cast<pid_t>(pid), SIGKILL);
+          }
+          return;
+        }
+        timer->stop();
+        timer->deleteLater();
+        auto &current = runtimeFor(id);
+        current.adoptedPid = 0;
+        current.stopping = false;
+        current.spawnedByUs = false;
+        const bool restart = current.restartAfterStop && current.restartShow;
+        current.restartAfterStop = false;
+        if (restart) {
+          current.state.phase = SessionPhase::Visible;
+          spawn(id, true, &current.dock);
+        }
+      });
+      timer->start(50);
+      return;
+    }
+    runtime.adoptedPid = 0;
+  }
+#endif
+  runtime.stopping = false;
+  runtime.spawnedByUs = false;
+}
+
+void PhoneController::stopOwned(const QString &id)
+{
+  auto &runtime = runtimeFor(id);
+  runtime.launchGeneration += 1;
+  runtime.windowReady = false;
+  runtime.state = phoneSessionAfterHide(runtime.state, sessionConfig());
   if (runtime.bezel != nullptr) {
     runtime.bezel->hide();
   }
@@ -1923,37 +2406,49 @@ void PhoneController::conceal(const QString &id)
   if (runtime.sensor != nullptr) {
     runtime.sensor->hide();
   }
-  if (m_control.hideWindow) {
-    moveForeignWindow(scrcpyWindowMatch(id), runtime.dock.video, false);
-  }
-  runtime.phoneMapped = false;
-  runtime.pointerOutsideMs = 0;
-  refreshEdges();
-}
+  runtime.prewarmHideGeneration += 1;
 
-void PhoneController::stopOwned(const QString &id)
-{
-  auto &runtime = runtimeFor(id);
-  conceal(id);
-  if (runtime.spawnedByUs && runtime.process != nullptr && runtime.process->state() != QProcess::NotRunning) {
-    runtime.stopping = true;
-    runtime.process->kill();
-  } else {
-    runtime.stopping = false;
-    runtime.spawnedByUs = false;
+  // Terminating the session closes its window without a delayed unmap that could affect a reopened session.
+  stopSessionProcess(id);
+
+  if (runtime.bezel != nullptr) {
+    disconnect(runtime.bezel, nullptr, this, nullptr);
+    if (m_destroying) {
+      delete runtime.bezel;
+    } else {
+      runtime.bezel->deleteLater();
+    }
   }
-  delete runtime.bezel;
-  delete runtime.sensor;
+  if (runtime.sensor != nullptr) {
+    if (m_destroying) {
+      delete runtime.sensor;
+    } else {
+      runtime.sensor->deleteLater();
+    }
+  }
   runtime.bezel = nullptr;
   runtime.sensor = nullptr;
+  runtime.phoneMapped = false;
+  runtime.pointerOutsideMs = 0;
   runtime.state.phase = SessionPhase::Idle;
   runtime.leave = {};
   runtime.bezelHot = false;
   runtime.chromeSeen = false;
+  runtime.optionsOpen = false;
+  if (!m_destroying) {
+    m_edgeSafety.clear(id, -1);
+    m_edgeBars.settle(id, -1);
+    syncPersistentEdgeBars();
+    refreshEdges();
+  }
 }
 
 void PhoneController::restartOwned(const QString &id, bool show)
 {
+  if (!show) {
+    conceal(id);
+    return;
+  }
   auto &runtime = runtimeFor(id);
   const auto dock = runtime.dock;
   const auto monitor = runtime.monitor;
@@ -1971,10 +2466,46 @@ void PhoneController::restartOwned(const QString &id, bool show)
   restarted.trigger = trigger;
   restarted.restartAfterStop = true;
   restarted.restartShow = show;
-  if (!restarted.stopping) {
-    restarted.restartAfterStop = false;
-    spawn(id, show, show ? &restarted.dock : nullptr);
+  restarted.state.phase = SessionPhase::Visible;
+  showEdgeIndicator(id, static_cast<int>(side), QStringLiteral("loading"));
+  if (!runtimeFor(id).stopping) {
+    runtimeFor(id).restartAfterStop = false;
+    spawn(id, true, &runtimeFor(id).dock);
   }
+}
+
+void PhoneController::startLaunchWatchdog(const QString &id)
+{
+  auto &runtime = runtimeFor(id);
+  const int generation = ++runtime.launchGeneration;
+  runtime.windowReady = false;
+  runtime.launchStartedAt = QDateTime::currentMSecsSinceEpoch();
+  if (!m_control.findWindow) {
+    return;
+  }
+  QTimer::singleShot(phoneEdgeSafetyTimeoutMs(QStringLiteral("loading")), this, [this, id, generation]() {
+    auto it = m_runtimes.find(id);
+    if (it == m_runtimes.end() || it->launchGeneration != generation || it->state.phase != SessionPhase::Visible ||
+        it->windowReady) {
+      return;
+    }
+    qWarning("phone %s window did not appear within 8 seconds; stopping scrcpy", qPrintable(id));
+    conceal(id);
+    noteStatus(tr("The phone window did not open in time. Use its hot edge to try again."));
+  });
+}
+
+void PhoneController::finishConnection(const QString &id)
+{
+  auto &runtime = runtimeFor(id);
+  if (!runtime.windowReady && runtime.launchStartedAt > 0) {
+    qInfo(
+        "phone %s window positioned %lld ms after starting scrcpy", qPrintable(id),
+        static_cast<long long>(QDateTime::currentMSecsSinceEpoch() - runtime.launchStartedAt)
+    );
+  }
+  runtime.windowReady = true;
+  settleEdgeIndicator(id);
 }
 
 void PhoneController::passThroughPhone(const QString &id, const QPoint &trigger, bool concealPhone)
@@ -1988,11 +2519,14 @@ void PhoneController::passThroughPhone(const QString &id, const QPoint &trigger,
 }
 
 void PhoneController::handlePhoneEdgeHit(
-    const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger, bool shiftHeld
+    const QString &phoneId, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger,
+    bool shiftHeld
 )
 {
+  // Keep the identifier alive: opening or hiding a phone rebuilds the portal edges and local edge bars.
+  const QString id = phoneId;
   auto &runtime = runtimeFor(id);
-  const bool visible = runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible;
+  const bool visible = phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(id));
   const bool pinned = phoneHideModeKeepsVisible(runtime.hideMode);
   const bool hasBridge = phoneBridgeFor(currentBridges(), id).has_value();
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -2007,9 +2541,11 @@ void PhoneController::handlePhoneEdgeHit(
     return;
   }
   if (decision.intent == PhoneEdgeIntent::PassThrough) {
+    settleEdgeIndicator(id, static_cast<int>(side));
     passThroughPhone(id, trigger, decision.concealPhone);
     return;
   }
+  showEdgeIndicator(id, static_cast<int>(side), QStringLiteral("loading"));
   enterPhone(id, fraction, monitor, side, trigger);
 }
 
@@ -2020,6 +2556,7 @@ void PhoneController::enterPhone(
   PhoneStore store(Settings::store());
   const auto record = store.phone(id);
   if (!record.has_value() || !record->placed) {
+    settleEdgeIndicator(id);
     return;
   }
   resetDeadSession(id);
@@ -2027,10 +2564,12 @@ void PhoneController::enterPhone(
   const bool hasBridge = phoneBridgeFor(currentBridges(), id).has_value();
   if (!phoneHotEdgeStaysArmed(runtime.phoneMapped, runtime.hideMode, hasBridge) &&
       phonePinnedSessionIgnoresHotEdge(runtime.phoneMapped, runtime.hideMode)) {
+    settleEdgeIndicator(id);
     return;
   }
   if (!runtime.wasOnline || runtime.scrcpySerial.isEmpty()) {
     noteStatus(tr("That phone is offline, so the edge does nothing. It is not marked Disabled."));
+    settleEdgeIndicator(id);
     return;
   }
   runtime.fraction = fraction;
@@ -2039,11 +2578,29 @@ void PhoneController::enterPhone(
   runtime.trigger = trigger;
   const QPoint hit = m_control.warpPointer ? QCursor::pos() : trigger;
   runtime.trigger = hit;
-  const auto dock = placePhoneDock(monitor, workAreaForMonitor(monitor), side, record->width, record->height, hit, 148);
+  auto dock = placePhoneDock(monitor, workAreaForMonitor(monitor), side, record->width, record->height, hit, 148);
+  dock.video = sanitizedPhoneDockRect(dock.video);
+  dock.bezel = sanitizedPhoneDockRect(dock.bezel);
+  if (!dock.video.isValid()) {
+    qWarning("phone %s dock geometry is unusable", qPrintable(id));
+    settleEdgeIndicator(id);
+    return;
+  }
   runtime.dock = dock;
   logDockPlacement(id, dock);
+  const bool opening = runtime.state.phase != SessionPhase::Visible;
   const auto step = reduceSession(runtime.state, sessionConfig(), SessionEvent::EdgeEntered);
+  if (opening) {
+    showEdgeIndicator(id, static_cast<int>(side), QStringLiteral("loading"));
+  }
   applyStep(id, step, true, &dock);
+  if (opening && phoneIsActive(id)) {
+    if (m_geometryBusy) {
+      m_geometryRefreshPending = true;
+    } else {
+      refreshPhoneGeometry();
+    }
+  }
 }
 
 void PhoneController::watchBezelFocus()
@@ -2100,7 +2657,6 @@ void PhoneController::watchBezelFocus()
               video.contains(latest) || again.pointerInBezel || again.pointerInOptions || runtime.bezel->optionsOpen();
           if (!stillInside) {
             conceal(id);
-            runtime.state.phase = SessionPhase::Visible;
           }
         }
       }
@@ -2125,7 +2681,6 @@ void PhoneController::watchBezelFocus()
       continue;
     }
     conceal(id);
-    runtime.state.phase = SessionPhase::Visible;
   }
 }
 
@@ -2547,164 +3102,148 @@ void PhoneController::refreshPanels()
 {
   PhoneStore store(Settings::store());
   const auto records = store.phones();
-  QStringList signatureParts;
-  signatureParts.append(featureEnabled() ? QStringLiteral("on") : QStringLiteral("off"));
-  for (const auto &device : m_devices) {
-    signatureParts.append(
-        device.id + QLatin1Char('|') + device.stateDetail + QLatin1Char('|') +
-        (device.online ? QStringLiteral("1") : QStringLiteral("0"))
-    );
-  }
-  for (const auto &record : records) {
-    signatureParts.append(QStringLiteral("saved:") + record.id);
-  }
-  const auto signature = signatureParts.join(QLatin1Char(';'));
   QList<PhoneLayoutItem> placed;
-  for (const auto &record : records) {
-    if (!record.placed || !featureEnabled()) {
-      continue;
+  QList<deskflow::gui::PhoneWorkspaceDevice> devices;
+  const auto screens = currentScreens();
+  const auto bridges = phoneBridges(screens, currentPhones());
+  const auto edges = hotEdges(screens, currentPhones());
+
+  auto transportOf = [](const ResolvedDevice &device) {
+    if (device.usb) {
+      return QStringLiteral("USB");
     }
+    if (device.wireless) {
+      return QStringLiteral("Wi-Fi");
+    }
+    return device.stateDetail;
+  };
+
+  for (const auto &record : records) {
     bool online = false;
+    QString transport;
+    QString serial = record.id;
     for (const auto &device : m_devices) {
       if (device.id == record.id) {
         online = device.online;
+        transport = transportOf(device);
+        serial = device.scrcpySerial.isEmpty() ? device.id : device.scrcpySerial;
       }
     }
-    PhoneLayoutItem item;
-    item.id = record.id;
-    item.label = phoneDisplayName(record);
-    item.placed = true;
-    item.online = online;
-    item.originX = record.originX;
-    item.originY = record.originY;
-    item.width = record.width;
-    item.height = record.height;
-    placed.append(item);
-  }
-  for (auto &panel : m_panels) {
-    if (panel.widget == nullptr) {
-      continue;
-    }
-    panel.widget->setPhoneLayouts(featureEnabled() ? placed : QList<PhoneLayoutItem>{});
-    if (panel.signature == signature) {
-      continue;
-    }
-    panel.signature = signature;
-    ensurePanel(panel.widget);
-    auto *roster = panel.widget->phonePanel()->findChild<QVBoxLayout *>(QStringLiteral("phone-roster"));
-    if (roster == nullptr) {
-      continue;
-    }
-    while (QLayoutItem *item = roster->takeAt(0)) {
-      if (auto *widget = item->widget()) {
-        widget->deleteLater();
-      }
-      delete item;
+    if (record.placed && featureEnabled()) {
+      PhoneLayoutItem item;
+      item.id = record.id;
+      item.label = phoneDisplayName(record);
+      item.placed = true;
+      item.online = online;
+      item.originX = record.originX;
+      item.originY = record.originY;
+      item.width = record.width;
+      item.height = record.height;
+      placed.append(item);
     }
     if (!featureEnabled()) {
       continue;
     }
-    QList<PhoneRosterEntry> rows;
+    deskflow::gui::PhoneWorkspaceDevice row;
+    row.id = record.id;
+    row.label = phoneDisplayName(record);
+    row.model = record.model;
+    row.serial = serial;
+    row.transport = transport.isEmpty() ? tr("Offline") : transport;
+    row.registered = true;
+    row.online = online;
+    row.placed = record.placed;
+    row.pinned = record.pinned;
+    row.hideMode = record.hideMode;
+    row.autoHideDelayMs = record.autoHideDelayMs;
+    row.battery = runtimeFor(record.id).battery;
+    row.originX = record.originX;
+    row.originY = record.originY;
+    row.width = record.width;
+    row.height = record.height;
+    row.pinnedApps = record.apps.size();
+    QStringList edgeNames;
+    for (const auto &edge : edges) {
+      if (edge.phoneId != record.id) {
+        continue;
+      }
+      switch (edge.side) {
+      case ScreenEdge::Left:
+        edgeNames.append(tr("Left"));
+        break;
+      case ScreenEdge::Right:
+        edgeNames.append(tr("Right"));
+        break;
+      case ScreenEdge::Top:
+        edgeNames.append(tr("Top"));
+        break;
+      case ScreenEdge::Bottom:
+        edgeNames.append(tr("Bottom"));
+        break;
+      }
+    }
+    edgeNames.removeDuplicates();
+    row.hotEdges = edgeNames.join(QStringLiteral(" ↔ "));
+    if (const auto bridge = phoneBridgeFor(bridges, record.id); bridge.has_value()) {
+      row.passThroughTarget = bridge->computerB;
+    }
+    devices.append(row);
+  }
+
+  if (featureEnabled()) {
     for (const auto &device : m_devices) {
-      PhoneRosterEntry row;
-      row.id = device.id;
-      row.label = device.label;
-      row.online = device.online;
       bool registered = false;
       for (const auto &record : records) {
         if (record.id == device.id) {
           registered = true;
+          break;
         }
       }
-      row.registered = registered;
-      if (!device.online) {
-        row.detail = device.stateDetail == QLatin1String("unauthorized") ? tr("Unauthorized") : tr("Offline");
-      } else if (device.usb) {
-        row.detail = tr("USB");
-      } else {
-        row.detail = tr("Wireless");
-      }
-      rows.append(row);
-    }
-    for (const auto &record : records) {
-      bool seen = false;
-      for (const auto &row : rows) {
-        if (row.id == record.id) {
-          seen = true;
-        }
-      }
-      if (seen) {
+      if (registered) {
         continue;
       }
-      PhoneRosterEntry row;
-      row.id = record.id;
-      row.label = phoneDisplayName(record);
-      row.registered = true;
-      row.online = false;
-      row.detail = tr("Offline");
-      rows.append(row);
+      deskflow::gui::PhoneWorkspaceDevice row;
+      row.id = device.id;
+      row.label = device.label;
+      row.model = device.model;
+      row.serial = device.scrcpySerial.isEmpty() ? device.id : device.scrcpySerial;
+      row.transport = transportOf(device);
+      row.stateDetail =
+          device.online ? row.transport
+                        : (device.stateDetail == QLatin1String("unauthorized") ? tr("Unauthorized") : tr("Offline"));
+      row.registered = false;
+      row.online = device.online;
+      devices.append(row);
     }
-    if (rows.isEmpty()) {
-      auto *empty = new QLabel(
-          tr("No Android phones yet. Plug one in with USB debugging, or pair wireless debugging."),
-          panel.widget->phonePanel()
-      );
-      empty->setWordWrap(true);
-      roster->addWidget(empty);
+  }
+
+  QString signature = featureEnabled() ? QStringLiteral("on") : QStringLiteral("off");
+  for (const auto &item : placed) {
+    signature += QStringLiteral("|p:%1:%2:%3:%4:%5:%6")
+                     .arg(item.id)
+                     .arg(item.originX)
+                     .arg(item.originY)
+                     .arg(item.width)
+                     .arg(item.height)
+                     .arg(item.online ? 1 : 0);
+  }
+  for (const auto &row : devices) {
+    signature += QStringLiteral("|d:%1:%2:%3:%4:%5:%6:%7:%8:%9")
+                     .arg(row.id, row.label, row.transport, row.stateDetail)
+                     .arg(row.online ? 1 : 0)
+                     .arg(row.placed ? 1 : 0)
+                     .arg(row.pinned ? 1 : 0)
+                     .arg(row.battery)
+                     .arg(row.pinnedApps);
+  }
+  for (auto &panel : m_panels) {
+    if (panel.widget == nullptr || panel.signature == signature) {
+      continue;
     }
-    for (const auto &row : rows) {
-      auto *line = new QWidget(panel.widget->phonePanel());
-      auto *lineLayout = new QHBoxLayout(line);
-      lineLayout->setContentsMargins(0, 0, 0, 0);
-      auto *name = new QLabel(QStringLiteral("%1 — %2").arg(row.label, row.detail), line);
-      name->setToolTip(row.id);
-      lineLayout->addWidget(name);
-      if (!row.registered) {
-        auto *button = new QPushButton(tr("Register"), line);
-        const auto id = row.id;
-        connect(button, &QPushButton::clicked, this, [this, id]() { registerPhone(id); });
-        lineLayout->addWidget(button);
-      } else {
-        const auto id = row.id;
-        if (row.online) {
-          auto *controls = new QPushButton(tr("Controls"), line);
-          connect(controls, &QPushButton::clicked, this, [this, id]() {
-            auto &runtime = runtimeFor(id);
-            runtime.controlsOpened = true;
-            if (runtime.state.phase == SessionPhase::Visible && ensureBezelHelper()) {
-              sendBezelHelper(bezelHelperCommand(id, QStringLiteral("show")));
-              return;
-            }
-            if (runtime.state.phase == SessionPhase::Visible && runtime.bezel != nullptr) {
-              runtime.bezel->show();
-              runtime.bezel->raise();
-              runtime.bezel->activateWindow();
-              return;
-            }
-            for (const auto &edge : m_armedEdges) {
-              if (edge.phoneId != id) {
-                continue;
-              }
-              const QRect monitor(edge.monitorX, edge.monitorY, edge.monitorWidth, edge.monitorHeight);
-              const QPoint trigger = (edge.side == ScreenEdge::Left || edge.side == ScreenEdge::Right)
-                                         ? QPoint(edge.edgePosition, (edge.alongBegin + edge.alongEnd) / 2)
-                                         : QPoint((edge.alongBegin + edge.alongEnd) / 2, edge.edgePosition);
-              enterPhone(id, 0.5, monitor, edge.side, trigger);
-              return;
-            }
-            noteStatus(tr("Drag the phone onto a free edge of this computer before opening its controls."));
-          });
-          lineLayout->addWidget(controls);
-        }
-        auto *rename = new QPushButton(tr("Rename"), line);
-        connect(rename, &QPushButton::clicked, this, [this, id]() { renamePhone(id); });
-        lineLayout->addWidget(rename);
-        auto *button = new QPushButton(tr("Unregister"), line);
-        connect(button, &QPushButton::clicked, this, [this, id]() { unregisterPhone(id); });
-        lineLayout->addWidget(button);
-      }
-      roster->addWidget(line);
-    }
+    panel.signature = signature;
+    panel.widget->setPhoneLayouts(featureEnabled() ? placed : QList<PhoneLayoutItem>{});
+    panel.widget->setPhoneDevices(featureEnabled() ? devices : QList<deskflow::gui::PhoneWorkspaceDevice>{});
+    ensurePanel(panel.widget);
   }
 }
 
@@ -2716,6 +3255,10 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
   }
   connect(m_core, &deskflow::gui::CoreProcess::phoneEdgeActivated, this, &PhoneController::onPortalEdge);
   connect(m_core, &deskflow::gui::CoreProcess::phonePassThrough, this, &PhoneController::onPhonePassThrough);
+  connect(
+      m_core, &deskflow::gui::CoreProcess::phoneIndicatorChanged, this,
+      [this](const QString &phoneId, int side, const QString &mode) { onPhoneIndicator(phoneId, side, mode); }
+  );
   connect(m_core, &deskflow::gui::CoreProcess::coreIpcConnected, this, [this] {
     if (m_core != nullptr) {
       m_core->sendPhoneEdges(m_portalPayload);
@@ -2729,6 +3272,10 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
         panel.widget->update();
       }
     }
+  });
+  connect(m_core, &deskflow::gui::CoreProcess::monitorGeometryChanged, this, [this](const QString &, const QString &) {
+    refreshEdges();
+    refreshPanels();
   });
   refreshEdges();
 }
@@ -2766,7 +3313,7 @@ void PhoneController::publishPortalEdges(const QList<HotEdge> &edges)
       item.bridgeTarget = bridge->computerB;
     }
     const auto runtime = m_runtimes.value(edge.phoneId);
-    const bool visible = runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible;
+    const bool visible = phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(edge.phoneId));
     item.visible = visible && !phonePassThroughGraceActive(now, runtime.bezelShownAt);
     item.pinned = phoneHideModeKeepsVisible(runtime.hideMode);
     portal.push_back(item);
@@ -2795,30 +3342,216 @@ void PhoneController::onPortalEdge(const QString &phoneId, int x, int y, int sid
   }
 }
 
+void PhoneController::clearLocalEdgeBars()
+{
+  for (auto *indicator : m_localEdgeBars) {
+    if (indicator != nullptr) {
+      indicator->hideIndicator();
+      indicator->deleteLater();
+    }
+  }
+  m_localEdgeBars.clear();
+}
+
+void PhoneController::hideEdgeIndicator()
+{
+  m_edgeSafety.clearAll();
+  m_edgeBars.clear();
+  m_renderedEdgeBars.clear();
+  clearLocalEdgeBars();
+  if (!ensureBezelHelper()) {
+    return;
+  }
+  BezelHelperCommand command;
+  command.cmd = QStringLiteral("edge-indicator-hide");
+  sendBezelHelper(command);
+}
+
+void PhoneController::settleEdgeIndicator(const QString &phoneId, int side)
+{
+  m_edgeSafety.clear(phoneId, side);
+  m_edgeBars.settle(phoneId, side);
+  syncPersistentEdgeBars();
+}
+
+void PhoneController::armEdgeSafetyTimer(const QString &phoneId, int side, const QString &mode)
+{
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  const int generation = m_edgeSafety.arm(phoneId, side, mode, now);
+  const int timeout = phoneEdgeSafetyTimeoutMs(mode);
+  if (generation <= 0 || timeout <= 0) {
+    return;
+  }
+  auto check = std::make_shared<std::function<void()>>();
+  std::weak_ptr<std::function<void()>> weak = check;
+  *check = [this, phoneId, side, generation, weak]() {
+    if (m_edgeSafety.generation(phoneId, side) != generation) {
+      return;
+    }
+    const qint64 current = QDateTime::currentMSecsSinceEpoch();
+    const auto expired = m_edgeSafety.takeExpired(current);
+    for (const auto &bar : expired) {
+      qWarning(
+          "phone %s edge %d stayed in %s too long; returning the bar to idle", qPrintable(bar.phoneId), bar.side,
+          qPrintable(bar.mode)
+      );
+      settleEdgeIndicator(bar.phoneId, bar.side);
+    }
+    // The event timer can fire slightly before the wall-clock deadline.
+    if (m_edgeSafety.generation(phoneId, side) == generation) {
+      if (auto again = weak.lock()) {
+        const qint64 remaining = m_edgeSafety.deadline(phoneId, side) - current;
+        const int delay = static_cast<int>(std::clamp<qint64>(remaining, 1, 8000));
+        QTimer::singleShot(delay, Qt::PreciseTimer, this, [again]() { (*again)(); });
+      }
+    }
+  };
+  QTimer::singleShot(timeout, Qt::PreciseTimer, this, [check]() { (*check)(); });
+}
+
+void PhoneController::showEdgeIndicator(const QString &phoneId, int side, const QString &mode)
+{
+  if (mode.isEmpty() || mode == QLatin1String("idle")) {
+    settleEdgeIndicator(phoneId, side);
+    return;
+  }
+  m_edgeBars.setMode(phoneId, side, mode);
+  armEdgeSafetyTimer(phoneId, side, mode);
+  syncPersistentEdgeBars();
+}
+
+void PhoneController::syncPersistentEdgeBars()
+{
+  if (!featureEnabled()) {
+    hideEdgeIndicator();
+    return;
+  }
+  QList<PhoneEdgeBar> edges;
+  auto visualEdges = m_armedEdges;
+  visualEdges.append(m_pinnedVisualEdges);
+  QSet<QString> active;
+  for (const auto &bar : m_edgeBars.bars()) {
+    if (bar.mode == QLatin1String("dwell") || bar.mode == QLatin1String("loading")) {
+      active.insert(bar.phoneId);
+    }
+  }
+  for (const auto &edge : visualEdges) {
+    PhoneEdgeBar bar;
+    bar.phoneId = edge.phoneId;
+    bar.side = static_cast<int>(edge.side);
+    bar.mode = QStringLiteral("idle");
+    bar.geometry =
+        mapDockRectToWindowSystem(phoneEdgeIndicatorRect(bar.side, edge.edgePosition, edge.alongBegin, edge.alongEnd));
+    edges.append(bar);
+  }
+  m_edgeBars.sync(edges);
+  const bool showAll = Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool();
+  const auto shown = [this, showAll, &active](const QString &id) {
+    const auto it = m_runtimes.constFind(id);
+    const auto phase = it == m_runtimes.cend() ? SessionPhase::Idle : it->state.phase;
+    return phoneHotEdgesShown(showAll, phase, active.contains(id));
+  };
+  for (auto *bar : m_edges) {
+    if (bar != nullptr) {
+      bar->setDrawingEnabled(shown(bar->phoneId()));
+    }
+  }
+
+  QList<PhoneEdgeBar> visible;
+  for (const auto &bar : m_edgeBars.bars()) {
+    if (shown(bar.phoneId)) {
+      visible.append(bar);
+    }
+  }
+  QHash<QString, PhoneEdgeBar> live;
+  bool helper = false;
+  if (showAll || !visible.isEmpty()) {
+    helper = ensureBezelHelper();
+  } else {
+    helper = m_bezelHelper != nullptr && m_bezelHelper->state() != QProcess::NotRunning && !m_bezelHelperFailed;
+    helper = helper || m_testUseBezelHelper;
+  }
+  for (const auto &bar : visible) {
+    const QString key = phoneEdgeBarKey(bar.phoneId, bar.side);
+    live.insert(key, bar);
+    if (helper) {
+      BezelHelperCommand command;
+      command.cmd = QStringLiteral("edge-indicator-show");
+      command.phoneId = bar.phoneId;
+      command.side = bar.side;
+      command.indicatorMode = bar.mode;
+      command.geometry = bar.geometry;
+      sendBezelHelper(command);
+      if (auto *indicator = m_localEdgeBars.take(key)) {
+        indicator->hideIndicator();
+        indicator->deleteLater();
+      }
+      continue;
+    }
+    auto *indicator = m_localEdgeBars.value(key, nullptr);
+    if (indicator == nullptr) {
+      indicator = new PhoneEdgeIndicator();
+      m_localEdgeBars.insert(key, indicator);
+    }
+    indicator->showIndicator(bar.geometry, bar.side, bar.mode);
+  }
+  for (auto it = m_renderedEdgeBars.cbegin(); it != m_renderedEdgeBars.cend(); ++it) {
+    if (live.contains(it.key())) {
+      continue;
+    }
+    if (m_bezelHelper != nullptr && m_bezelHelper->state() != QProcess::NotRunning) {
+      BezelHelperCommand command;
+      command.cmd = QStringLiteral("edge-indicator-hide");
+      command.phoneId = it->phoneId;
+      command.side = it->side;
+      sendBezelHelper(command);
+    }
+    if (auto *indicator = m_localEdgeBars.take(it.key())) {
+      indicator->hideIndicator();
+      indicator->deleteLater();
+    }
+  }
+  m_renderedEdgeBars = live;
+}
+
+void PhoneController::onPhoneIndicator(const QString &phoneId, int side, const QString &mode)
+{
+  if (mode.isEmpty()) {
+    settleEdgeIndicator(phoneId, side);
+    return;
+  }
+  showEdgeIndicator(phoneId, side, mode);
+}
+
 void PhoneController::onPhonePassThrough(const QString &phoneId)
 {
+  settleEdgeIndicator(phoneId);
   auto &runtime = runtimeFor(phoneId);
   if (phoneHideModeKeepsVisible(runtime.hideMode)) {
     return;
   }
-  if (runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible) {
+  if (phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(phoneId))) {
     conceal(phoneId);
   }
 }
 
 void PhoneController::refreshEdges()
 {
+  watchActiveLayout();
   if (!featureEnabled()) {
     qDeleteAll(m_edges);
     m_edges.clear();
     m_edgeSignature.clear();
     m_armedEdges.clear();
+    m_pinnedVisualEdges.clear();
+    hideEdgeIndicator();
     publishPortalEdges({});
     publishPhoneLayout({});
     return;
   }
   PhoneStore store(Settings::store());
   QList<PhoneLayoutItem> phones;
+  QList<PhoneLayoutItem> pinnedVisualPhones;
   bool placedOffline = false;
   bool placedWithoutEdge = false;
   for (const auto &record : store.phones()) {
@@ -2837,9 +3570,7 @@ void PhoneController::refreshEdges()
     }
     const auto runtime = m_runtimes.value(record.id);
     const bool hasBridge = phoneBridgeFor(phoneBridges(currentScreens(), currentPhones()), record.id).has_value();
-    if (!phoneHotEdgeStaysArmed(runtime.phoneMapped, runtime.hideMode, hasBridge)) {
-      continue;
-    }
+    const bool armedInput = phoneHotEdgeStaysArmed(runtime.phoneMapped, runtime.hideMode, hasBridge);
     PhoneLayoutItem item;
     item.id = record.id;
     item.label = phoneDisplayName(record);
@@ -2849,10 +3580,18 @@ void PhoneController::refreshEdges()
     item.originY = record.originY;
     item.width = record.width;
     item.height = record.height;
-    phones.append(item);
+    if (armedInput) {
+      phones.append(item);
+    } else if (runtime.state.phase == SessionPhase::Visible) {
+      // Keep showing a pinned phone's edge positions without rearming its input barriers.
+      pinnedVisualPhones.append(item);
+    }
   }
+  m_pinnedVisualEdges =
+      pinnedVisualPhones.isEmpty() ? QList<HotEdge>() : hotEdges(currentScreens(), pinnedVisualPhones);
   const auto edges = hotEdges(currentScreens(), phones);
   m_armedEdges = edges;
+  syncPersistentEdgeBars();
   publishPhoneLayout(currentPhones());
   const bool portalEdges = deskflow::usesPortalPhoneEdges(QGuiApplication::platformName());
   if (portalEdges) {
@@ -2892,6 +3631,7 @@ void PhoneController::refreshEdges()
   m_edgeSignature = signature;
   for (const auto &edge : edges) {
     auto *bar = new HotEdgeBar(edge.phoneId);
+    bar->setDrawingEnabled(Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool());
     bar->place(edgeBarRect(edge));
     bar->show();
     m_edges.append(bar);

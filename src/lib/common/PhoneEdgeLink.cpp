@@ -25,20 +25,16 @@ QString sanitizeToken(QString value)
   return value;
 }
 
-bool sameEdges(const std::vector<PhonePortalEdge> &left, const std::vector<PhonePortalEdge> &right)
+bool sameBarrierGeometry(const PhonePortalEdge &left, const PhonePortalEdge &right)
 {
-  if (left.size() != right.size()) {
-    return false;
-  }
-  for (size_t index = 0; index < left.size(); ++index) {
-    const auto &a = left[index];
-    const auto &b = right[index];
-    if (a.phoneId != b.phoneId || a.side != b.side || a.position != b.position || a.begin != b.begin ||
-        a.end != b.end || a.bridgeTarget != b.bridgeTarget || a.visible != b.visible || a.pinned != b.pinned) {
-      return false;
-    }
-  }
-  return true;
+  return left.phoneId == right.phoneId && left.side == right.side && left.position == right.position &&
+         left.begin == right.begin && left.end == right.end &&
+         left.bridgeTarget.isEmpty() == right.bridgeTarget.isEmpty();
+}
+
+bool sameRuntimeState(const PhonePortalEdge &left, const PhonePortalEdge &right)
+{
+  return left.visible == right.visible && left.pinned == right.pinned && left.bridgeTarget == right.bridgeTarget;
 }
 
 bool samePhones(const std::vector<PhoneLayoutRect> &left, const std::vector<PhoneLayoutRect> &right)
@@ -221,6 +217,19 @@ bool usesPortalPhoneEdges(const QString &platformName)
   return platformName.trimmed().toLower().startsWith(QLatin1String("wayland"));
 }
 
+bool samePhoneBarrierGeometry(const std::vector<PhonePortalEdge> &left, const std::vector<PhonePortalEdge> &right)
+{
+  if (left.size() != right.size()) {
+    return false;
+  }
+  for (size_t index = 0; index < left.size(); ++index) {
+    if (!sameBarrierGeometry(left[index], right[index])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 PhoneEdgeHub &PhoneEdgeHub::instance()
 {
   static PhoneEdgeHub hub;
@@ -248,14 +257,29 @@ void PhoneEdgeHub::notifyChanged()
 
 void PhoneEdgeHub::setEdges(std::vector<PhonePortalEdge> edges)
 {
+  bool geometryChanged = false;
   {
     std::lock_guard lock(m_mutex);
-    if (sameEdges(edges, m_edges)) {
-      return;
+    geometryChanged = !samePhoneBarrierGeometry(edges, m_edges);
+    if (!geometryChanged) {
+      bool runtimeChanged = edges.size() != m_edges.size();
+      if (!runtimeChanged) {
+        for (size_t index = 0; index < edges.size(); ++index) {
+          if (!sameRuntimeState(edges[index], m_edges[index])) {
+            runtimeChanged = true;
+            break;
+          }
+        }
+      }
+      if (!runtimeChanged) {
+        return;
+      }
     }
     m_edges = std::move(edges);
   }
-  notifyChanged();
+  if (geometryChanged) {
+    notifyChanged();
+  }
 }
 
 std::vector<PhonePortalEdge> PhoneEdgeHub::edges() const
@@ -320,13 +344,46 @@ void PhoneEdgeHub::setPassHandler(std::function<void(int, int)> handler)
 
 void PhoneEdgeHub::notifyPass(int x, int y)
 {
+  notifyPass({}, x, y);
+}
+
+void PhoneEdgeHub::setPassPhoneHandler(std::function<void(const QString &, int, int)> handler)
+{
+  std::lock_guard lock(m_mutex);
+  m_passPhone = std::move(handler);
+}
+
+void PhoneEdgeHub::notifyPass(const QString &phoneId, int x, int y)
+{
   std::function<void(int, int)> handler;
+  std::function<void(const QString &, int, int)> phoneHandler;
   {
     std::lock_guard lock(m_mutex);
     handler = m_pass;
+    phoneHandler = m_passPhone;
+  }
+  if (phoneHandler) {
+    phoneHandler(phoneId, x, y);
+  } else if (handler) {
+    handler(x, y);
+  }
+}
+
+void PhoneEdgeHub::setIndicatorHandler(std::function<void(const QString &, int, const QString &)> handler)
+{
+  std::lock_guard lock(m_mutex);
+  m_indicator = std::move(handler);
+}
+
+void PhoneEdgeHub::notifyIndicator(const QString &phoneId, int side, const QString &mode)
+{
+  std::function<void(const QString &, int, const QString &)> handler;
+  {
+    std::lock_guard lock(m_mutex);
+    handler = m_indicator;
   }
   if (handler) {
-    handler(x, y);
+    handler(phoneId, side, mode);
   }
 }
 

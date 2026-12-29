@@ -282,6 +282,9 @@ QList<LayoutMonitor> parseMonitorBody(const QString &body)
         !parseIntField(fields.at(4), height) || width <= 0 || height <= 0) {
       continue;
     }
+    if (monitor.name.trimmed().isEmpty() && width <= 1 && height <= 1) {
+      continue;
+    }
     monitor.x = x;
     monitor.y = y;
     monitor.width = width;
@@ -289,6 +292,26 @@ QList<LayoutMonitor> parseMonitorBody(const QString &body)
     monitors.append(monitor);
   }
   return monitors;
+}
+
+bool isPlaceholderMonitorBody(const QString &body)
+{
+  const auto trimmed = body.trimmed();
+  if (trimmed.isEmpty()) {
+    return true;
+  }
+  return parseMonitorBody(trimmed).isEmpty();
+}
+
+QString usableReportedGeometryBody(const QString &incoming, const QString &existing)
+{
+  if (!isPlaceholderMonitorBody(incoming)) {
+    return incoming;
+  }
+  if (!isPlaceholderMonitorBody(existing)) {
+    return existing;
+  }
+  return {};
 }
 
 QList<LayoutMonitor> mergeReportedMonitors(const QList<LayoutMonitor> &previous, const QList<LayoutMonitor> &reported)
@@ -601,6 +624,28 @@ AddComputerResult addComputerToActiveLayout(
 
   result.ok = true;
   result.layout = updated;
+  return result;
+}
+
+ActiveMonitorLayout loadActiveMonitorLayout(const ServerConfig &config)
+{
+  ActiveMonitorLayout result;
+  if (config.useExternalConfig()) {
+    QFile file(config.configFile());
+    if (!file.open(QIODevice::ReadOnly)) {
+      result.ok = false;
+      return result;
+    }
+    result.layout = parseLayoutSection(QString::fromUtf8(file.readAll()));
+  } else {
+    result.layout = config.monitorLayout();
+  }
+  for (auto &computer : result.layout) {
+    const auto monitors = reportedMonitors(computer.name);
+    if (!monitors.isEmpty()) {
+      computer.monitors = mergeReportedMonitors(computer.monitors, monitors);
+    }
+  }
   return result;
 }
 

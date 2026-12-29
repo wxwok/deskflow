@@ -8,7 +8,12 @@
 
 #include "common/Settings.h"
 #include "gui/config/LayoutClients.h"
+#include "gui/layout/LayoutPropertyValidator.h"
+#include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
+#include "gui/widgets/ScreenActionPanel.h"
+#include "gui/widgets/ScreenListPanel.h"
+#include "gui/widgets/ScreenPropertyPanel.h"
 
 #include <QCheckBox>
 #include <QEvent>
@@ -18,13 +23,19 @@
 #include <QHBoxLayout>
 #include <QHelpEvent>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPoint>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QShortcut>
+#include <QShowEvent>
 #include <QSpinBox>
+#include <QSplitter>
+#include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -91,15 +102,20 @@ const LayoutMonitor *largestMonitor(const LayoutComputer &computer)
 MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) : QWidget(parent), m_config(config)
 {
   auto *layout = new QVBoxLayout(this);
+  layout->setContentsMargins(6, 6, 6, 6);
   m_controls = new QWidget(this);
   auto *controls = new QVBoxLayout(m_controls);
   controls->setContentsMargins(0, 0, 0, 0);
-  m_enabled = new QCheckBox(tr("Use monitor layout for pointer switching"), m_controls);
+  m_enabled = new QCheckBox(tr("Use monitor layout"), m_controls);
+  m_enabled->setObjectName(QStringLiteral("use-monitor-layout"));
+  m_androidEnabled = new QCheckBox(tr("Use Android phone screens"), m_controls);
+  m_androidEnabled->setObjectName(QStringLiteral("android-phones-enabled"));
+  m_androidEnabled->setChecked(Settings::value(Settings::Gui::AndroidPhones).toBool());
   m_snap = new QSpinBox(m_controls);
   m_snap->setObjectName(QStringLiteral("snap-screen-pixels"));
   m_snap->setRange(0, 256);
   m_snap->setPrefix(tr("Snap "));
-  m_snap->setSuffix(tr(" screen px"));
+  m_snap->setSuffix(tr(" px"));
   m_snap->setToolTip(
       tr("How close an edge must come before it snaps, measured in screen pixels of this window. The view scales "
          "the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale "
@@ -111,6 +127,15 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   m_fontSizeBox->setPrefix(tr("Font "));
   m_fontSizeBox->setSuffix(tr(" pt"));
   m_fontSizeBox->setToolTip(tr("Font size for this Monitor layout page only, in points. The choice is saved."));
+  m_undoButton = new QPushButton(tr("Undo"), m_controls);
+  m_undoButton->setObjectName(QStringLiteral("layout-undo"));
+  m_redoButton = new QPushButton(tr("Redo"), m_controls);
+  m_redoButton->setObjectName(QStringLiteral("layout-redo"));
+  m_fitAll = new QPushButton(tr("Fit all"), m_controls);
+  m_fitAll->setObjectName(QStringLiteral("layout-fit-all"));
+  m_fitAll->setToolTip(tr("Fit every screen in the canvas. Shortcut: F."));
+  m_pairWireless = new QPushButton(tr("Pair wireless debugging"), m_controls);
+  m_pairWireless->setObjectName(QStringLiteral("android-phones-pair"));
   m_help = new QToolButton(m_controls);
   m_help->setObjectName(QStringLiteral("layout-help"));
   m_help->setText(tr("?"));
@@ -120,12 +145,6 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   m_hint = new QLabel(m_controls);
   m_hint->setWordWrap(true);
   m_hint->hide();
-  m_discoveryLabel = new QLabel(tr("Clients not in the layout"), m_controls);
-  m_discoveryLabel->hide();
-  m_discoveryHost = new QWidget(m_controls);
-  m_discoveryHost->hide();
-  m_discoveryLayout = new QVBoxLayout(m_discoveryHost);
-  m_discoveryLayout->setContentsMargins(0, 0, 0, 0);
   m_status = new QLabel(m_controls);
   m_status->setWordWrap(true);
   m_phoneStatus = new QLabel(m_controls);
@@ -135,68 +154,51 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
   m_phonePanel->hide();
   auto *phoneLayout = new QVBoxLayout(m_phonePanel);
   phoneLayout->setContentsMargins(0, 0, 0, 0);
-  auto *reload = new QPushButton(tr("Reload reported geometry"), m_controls);
-  m_participation = new QPushButton(tr("Disable"), m_controls);
-  m_stackFront = new QPushButton(tr("Bring to front"), m_controls);
-  m_stackUp = new QPushButton(tr("Move up one"), m_controls);
-  m_stackDown = new QPushButton(tr("Move down one"), m_controls);
-  m_stackBack = new QPushButton(tr("Send to back"), m_controls);
-  m_stackFront->setObjectName(QStringLiteral("stack-front"));
-  m_stackUp->setObjectName(QStringLiteral("stack-up"));
-  m_stackDown->setObjectName(QStringLiteral("stack-down"));
-  m_stackBack->setObjectName(QStringLiteral("stack-back"));
-  const auto stackTip =
-      tr("Reorder computers that overlap. The front screen receives the pointer; screens underneath are paused there, "
-         "not disabled. These stay off when the selection does not overlap another computer.");
-  m_stackFront->setToolTip(stackTip);
-  m_stackUp->setToolTip(stackTip);
-  m_stackDown->setToolTip(stackTip);
-  m_stackBack->setToolTip(stackTip);
-  auto *originRow = new QHBoxLayout();
-  m_originLabel = new QLabel(tr("No computer selected"), m_controls);
-  m_originX = new QSpinBox(m_controls);
-  m_originY = new QSpinBox(m_controls);
-  m_originX->setRange(-kOriginLimit, kOriginLimit);
-  m_originY->setRange(-kOriginLimit, kOriginLimit);
-  m_originX->setKeyboardTracking(false);
-  m_originY->setKeyboardTracking(false);
-  m_originX->setPrefix(QStringLiteral("X "));
-  m_originY->setPrefix(QStringLiteral("Y "));
-  m_originX->setToolTip(tr("Exact layout origin of the selected computer, in pixels."));
-  m_originY->setToolTip(m_originX->toolTip());
-  m_originX->installEventFilter(this);
-  m_originY->installEventFilter(this);
-  originRow->addWidget(reload);
-  originRow->addWidget(m_originLabel);
-  originRow->addWidget(m_originX);
-  originRow->addWidget(m_originY);
-  originRow->addWidget(m_participation);
-  originRow->addWidget(m_stackFront);
-  originRow->addWidget(m_stackUp);
-  originRow->addWidget(m_stackDown);
-  originRow->addWidget(m_stackBack);
-  originRow->addStretch(1);
   auto *modeRow = new QHBoxLayout();
+  modeRow->addWidget(m_enabled);
+  modeRow->addWidget(m_androidEnabled);
   modeRow->addWidget(m_snap);
   modeRow->addWidget(m_fontSizeBox);
+  modeRow->addWidget(m_undoButton);
+  modeRow->addWidget(m_redoButton);
+  modeRow->addWidget(m_fitAll);
+  modeRow->addWidget(m_pairWireless);
   modeRow->addWidget(m_help);
   modeRow->addStretch(1);
-  controls->addWidget(m_enabled);
   controls->addLayout(modeRow);
   controls->addWidget(m_hint);
   connect(m_help, &QToolButton::toggled, this, [this](bool open) {
     m_hint->setVisible(open);
     update();
   });
-  controls->addWidget(m_discoveryLabel);
-  controls->addWidget(m_discoveryHost);
   controls->addWidget(m_status);
-  controls->addLayout(originRow);
+  controls->addWidget(m_phoneStatus);
   layout->addWidget(m_controls);
-  layout->addStretch(1);
-  setMinimumSize(640, 480);
+  setupWorkspace();
+  layout->addWidget(m_splitter, 1);
+  setMinimumSize(960, 640);
   setFocusPolicy(Qt::StrongFocus);
   setMouseTracking(true);
+  m_pulseTimer = new QTimer(this);
+  m_pulseTimer->setInterval(40);
+  connect(m_pulseTimer, &QTimer::timeout, this, [this]() {
+    if (m_pulseTicks <= 0) {
+      m_pulseTimer->stop();
+      update();
+      return;
+    }
+    --m_pulseTicks;
+    update();
+  });
+  auto *undoShortcut = new QShortcut(QKeySequence::Undo, this);
+  undoShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(undoShortcut, &QShortcut::activated, this, &MonitorLayoutWidget::undoLayout);
+  auto *redoShortcut = new QShortcut(QKeySequence::Redo, this);
+  redoShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(redoShortcut, &QShortcut::activated, this, &MonitorLayoutWidget::redoLayout);
+  auto *fitShortcut = new QShortcut(QKeySequence(Qt::Key_F), this);
+  fitShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(fitShortcut, &QShortcut::activated, this, &MonitorLayoutWidget::fitAllScreens);
 
   connect(m_enabled, &QCheckBox::toggled, this, [this](bool checked) {
     if (m_reloading) {
@@ -235,40 +237,186 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
     update();
   });
   applyLayoutFont();
-  connect(m_participation, &QPushButton::clicked, this, &MonitorLayoutWidget::toggleParticipation);
-  connect(m_stackFront, &QPushButton::clicked, this, [this]() { restack(StackMove::Front); });
-  connect(m_stackUp, &QPushButton::clicked, this, [this]() { restack(StackMove::Up); });
-  connect(m_stackDown, &QPushButton::clicked, this, [this]() { restack(StackMove::Down); });
-  connect(m_stackBack, &QPushButton::clicked, this, [this]() { restack(StackMove::Back); });
-  connect(reload, &QPushButton::clicked, this, [this]() {
-    reloadReported();
-    store();
-    update();
+  connect(m_undoButton, &QPushButton::clicked, this, &MonitorLayoutWidget::undoLayout);
+  connect(m_redoButton, &QPushButton::clicked, this, &MonitorLayoutWidget::redoLayout);
+  connect(m_fitAll, &QPushButton::clicked, this, &MonitorLayoutWidget::fitAllScreens);
+  connect(m_androidEnabled, &QCheckBox::toggled, this, [this](bool checked) {
+    if (m_reloading) {
+      return;
+    }
+    Settings::setValue(Settings::Gui::AndroidPhones, checked);
+    m_pairWireless->setVisible(checked);
+    Q_EMIT androidPhonesToggled(checked);
   });
-  const auto originEdited = [this](int) {
-    if (m_updatingOrigin) {
+  connect(m_pairWireless, &QPushButton::clicked, this, &MonitorLayoutWidget::pairWirelessRequested);
+  m_pairWireless->setVisible(m_androidEnabled->isChecked());
+
+  connect(
+      m_screenList, &ScreenListPanel::selectionChosen, this,
+      [this](const deskflow::gui::LayoutSelection &selection) { selectItem(selection, true); }
+  );
+  connect(m_propertyPanel, &ScreenPropertyPanel::originPreviewed, this, [this](int x, int y) {
+    applyPropertyOrigin(x, y, false);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::originEdited, this, [this](int x, int y) {
+    applyPropertyOrigin(x, y, true);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::zOrderPreviewed, this, [this](int z) {
+    applyPropertyZOrder(z, false);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::zOrderEdited, this, [this](int z) { applyPropertyZOrder(z, true); });
+  connect(m_propertyPanel, &ScreenPropertyPanel::lockedToggled, this, [this](bool locked) {
+    if (m_selected < 0 || m_selected >= m_layout.size()) {
       return;
     }
-    if (!m_selectedPhone.isEmpty()) {
-      moveSelectedPhone(m_originX->value(), m_originY->value(), false, true);
+    if (m_layout.at(m_selected).separated == !locked) {
       return;
     }
+    beginGesture();
+    toggleSeparate(m_selected);
+    endGesture(tr("Toggle lock"));
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::disabledToggled, this, [this](bool disabled) {
     if (m_selected < 0 || m_selected >= m_layout.size()) {
       return;
     }
     const auto &computer = m_layout.at(m_selected);
-    if (computer.separated && m_selectedMonitor >= 0 && m_selectedMonitor < computer.monitors.size()) {
-      moveMonitor(m_selected, m_selectedMonitor, m_originX->value(), m_originY->value(), false);
-    } else {
-      moveComputer(m_selected, m_originX->value(), m_originY->value(), false);
+    if (computer.name.compare(m_serverName, Qt::CaseInsensitive) == 0) {
+      return;
     }
-    store();
+    if (deskflow::isComputerDisabled(computer.name) == disabled) {
+      return;
+    }
+    beginGesture();
+    deskflow::setComputerDisabled(computer.name, disabled);
+    refreshParticipation();
+    refreshWorkspace();
     update();
-  };
-  connect(m_originX, &QSpinBox::valueChanged, this, originEdited);
-  connect(m_originY, &QSpinBox::valueChanged, this, originEdited);
+    Q_EMIT participationChanged();
+    endGesture(tr("Toggle disabled"));
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::nameEdited, this, [this](const QString &name) {
+    if (m_selectedPhone.isEmpty()) {
+      return;
+    }
+    Q_EMIT phoneRenamed(m_selectedPhone, name);
+    Q_EMIT renamePhoneRequested(m_selectedPhone);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::hideModeChanged, this, [this](const QString &mode, int delaySeconds) {
+    if (m_selectedPhone.isEmpty()) {
+      return;
+    }
+    Q_EMIT phoneHideModeChanged(m_selectedPhone, mode, delaySeconds * 1000);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::adbPathEdited, this, [](const QString &path) {
+    Settings::setValue(Settings::Gui::AdbExecutable, path);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::scrcpyPathEdited, this, [](const QString &path) {
+    Settings::setValue(Settings::Gui::ScrcpyExecutable, path);
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::clipboardShortcutEdited, this, [](const QString &shortcut) {
+    if (!shortcut.isEmpty()) {
+      Settings::setValue(Settings::Gui::PhoneClipboardShortcut, shortcut);
+    }
+  });
+  connect(m_propertyPanel, &ScreenPropertyPanel::showPhoneHotEdgesToggled, this, [](bool show) {
+    Settings::setValue(Settings::Gui::ShowPhoneHotEdges, show);
+  });
+  m_propertyPanel->setShowPhoneHotEdges(Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool());
+  connect(Settings::instance(), &Settings::settingsChanged, this, [this](const QString &key) {
+    if (key == Settings::Gui::ShowPhoneHotEdges && m_propertyPanel != nullptr) {
+      m_propertyPanel->setShowPhoneHotEdges(Settings::value(key).toBool());
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::enableDisableRequested, this, &MonitorLayoutWidget::toggleParticipation);
+  connect(m_actionPanel, &ScreenActionPanel::lockToggleRequested, this, [this]() {
+    if (m_selected >= 0) {
+      beginGesture();
+      toggleSeparate(m_selected);
+      endGesture(tr("Toggle lock"));
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::stackFrontRequested, this, [this]() {
+    beginGesture();
+    restack(StackMove::Front);
+    endGesture(tr("Bring to front"));
+  });
+  connect(m_actionPanel, &ScreenActionPanel::stackUpRequested, this, [this]() {
+    beginGesture();
+    restack(StackMove::Up);
+    endGesture(tr("Move up"));
+  });
+  connect(m_actionPanel, &ScreenActionPanel::stackDownRequested, this, [this]() {
+    beginGesture();
+    restack(StackMove::Down);
+    endGesture(tr("Move down"));
+  });
+  connect(m_actionPanel, &ScreenActionPanel::stackBackRequested, this, [this]() {
+    beginGesture();
+    restack(StackMove::Back);
+    endGesture(tr("Send to back"));
+  });
+  connect(m_actionPanel, &ScreenActionPanel::centerRequested, this, [this]() { focusSelection(true); });
+  connect(m_actionPanel, &ScreenActionPanel::snapAlignRequested, this, &MonitorLayoutWidget::snapSelectionToNeighbor);
+  connect(m_actionPanel, &ScreenActionPanel::refreshGeometryRequested, this, [this]() {
+    reloadReported();
+    store();
+    refreshWorkspace();
+    update();
+  });
+  connect(m_actionPanel, &ScreenActionPanel::placeRequested, this, [this]() {
+    if (m_selection.isUnplacedComputer()) {
+      addDiscovered(m_selection.id());
+    } else if (m_selection.isRegisteredPhone()) {
+      Q_EMIT placePhoneRequested(m_selection.id());
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::showHidePhoneRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT showHidePhoneRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::openControlsRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT openPhoneControlsRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::openAppsRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT openPhoneAppsRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::openClipboardRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT openPhoneClipboardRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::pinToggleRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT pinPhoneRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::removeFromLayoutRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT removePhoneFromLayoutRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::unregisterRequested, this, [this]() {
+    if (!m_selectedPhone.isEmpty()) {
+      Q_EMIT unregisterPhoneRequested(m_selectedPhone);
+    }
+  });
+  connect(m_actionPanel, &ScreenActionPanel::registerAndPlaceRequested, this, [this]() {
+    if (m_selection.isDiscoveredPhone()) {
+      Q_EMIT registerPhoneRequested(m_selection.id());
+    }
+  });
+  connect(m_splitter, &QSplitter::splitterMoved, this, [this](int, int) { persistSplitterSizes(); });
+  connect(m_inspectorSplitter, &QSplitter::splitterMoved, this, [this](int, int) { persistSplitterSizes(); });
 
   reloadFromConfig();
+  m_undo.reset(captureSnapshot(tr("Initial layout")));
+  refreshWorkspace();
 }
 
 bool MonitorLayoutWidget::isExternal() const
@@ -331,16 +479,15 @@ void MonitorLayoutWidget::reloadFromConfig()
   m_serverName = m_config.getServerName();
   m_enabled->setChecked(m_config.useMonitorLayout());
   m_status->clear();
-  if (isExternal()) {
-    QFile file(m_config.configFile());
-    if (!file.open(QIODevice::ReadOnly)) {
-      m_layout.clear();
+  const auto loaded = deskflow::loadActiveMonitorLayout(m_config);
+  if (!loaded.ok) {
+    if (m_layout.isEmpty()) {
       m_status->setText(participationError(deskflow::LayoutWriteError::ReadFailed));
-    } else {
-      m_layout = deskflow::parseLayoutSection(QString::fromUtf8(file.readAll()));
     }
   } else {
-    m_layout = m_config.monitorLayout();
+    m_layout = loaded.layout;
+  }
+  if (!isExternal()) {
     ensureGridComputers();
   }
   reloadReported();
@@ -353,12 +500,17 @@ void MonitorLayoutWidget::reloadFromConfig()
   } else if (m_selectedMonitor < 0 || m_selectedMonitor >= m_layout.at(m_selected).monitors.size()) {
     m_selectedMonitor = 0;
   }
+  applyCanvasSelection();
   syncOriginFields();
   refreshDiscovery();
   refreshParticipation();
   m_committedLayout = m_layout;
   m_pendingLayoutWrite = false;
   m_reloading = false;
+  if (!m_applyingUndo) {
+    m_undo.reset(captureSnapshot(tr("Reload layout")));
+  }
+  refreshWorkspace();
   update();
 }
 
@@ -413,28 +565,7 @@ void MonitorLayoutWidget::ensureGridComputers()
 
 QList<LayoutMonitor> MonitorLayoutWidget::parseMonitors(const QString &body) const
 {
-  QList<LayoutMonitor> monitors;
-  const auto records = body.split(QLatin1Char(';'), Qt::SkipEmptyParts);
-  for (const auto &record : records) {
-    const auto fields = record.split(QLatin1Char(','));
-    if (fields.size() != 5) {
-      continue;
-    }
-    bool xOk = false;
-    bool yOk = false;
-    bool wOk = false;
-    bool hOk = false;
-    LayoutMonitor monitor;
-    monitor.name = fields.at(0);
-    monitor.x = fields.at(1).toInt(&xOk);
-    monitor.y = fields.at(2).toInt(&yOk);
-    monitor.width = fields.at(3).toInt(&wOk);
-    monitor.height = fields.at(4).toInt(&hOk);
-    if (xOk && yOk && wOk && hOk && monitor.width > 0 && monitor.height > 0) {
-      monitors.append(monitor);
-    }
-  }
-  return monitors;
+  return deskflow::parseMonitorBody(body);
 }
 
 void MonitorLayoutWidget::reloadReported()
@@ -477,6 +608,109 @@ void MonitorLayoutWidget::applyReportedGeometry(const QString &computerName, con
   update();
 }
 
+void MonitorLayoutWidget::applyPropertyOrigin(int x, int y, bool commit)
+{
+  if (m_syncingWorkspace) {
+    return;
+  }
+  if (m_suppressPropertyCommit) {
+    commit = false;
+  }
+  beginGesture();
+  if (!m_selectedPhone.isEmpty()) {
+    m_pendingPropertyPhone = m_selectedPhone;
+    moveSelectedPhone(x, y, false, commit);
+  } else if (m_selected >= 0 && m_selected < m_layout.size()) {
+    m_pendingPropertyPhone.clear();
+    const auto &computer = m_layout.at(m_selected);
+    if (computer.separated && m_selectedMonitor >= 0 && m_selectedMonitor < computer.monitors.size()) {
+      moveMonitor(m_selected, m_selectedMonitor, x, y, false);
+    } else {
+      moveComputer(m_selected, x, y, false);
+    }
+    if (commit) {
+      store();
+    }
+    update();
+  }
+  m_propertyEditPending = !commit;
+  if (commit) {
+    m_pendingPropertyPhone.clear();
+    endGesture(tr("Edit position"));
+  }
+}
+
+void MonitorLayoutWidget::applyPropertyZOrder(int z, bool commit)
+{
+  if (m_selected < 0 || m_selected >= m_layout.size()) {
+    return;
+  }
+  if (m_suppressPropertyCommit) {
+    commit = false;
+  }
+  beginGesture();
+  m_pendingPropertyPhone.clear();
+  m_layout[m_selected].z = z;
+  m_propertyEditPending = !commit;
+  if (commit) {
+    store();
+    refreshWorkspace();
+    endGesture(tr("Edit z-order"));
+  }
+  update();
+}
+
+void MonitorLayoutWidget::finishPropertyEditingWithoutCommit()
+{
+  if (m_propertyPanel != nullptr) {
+    m_propertyPanel->finishEditingWithoutCommit();
+  }
+}
+
+void MonitorLayoutWidget::commitPendingPropertyEdit()
+{
+  if (!m_propertyEditPending) {
+    return;
+  }
+  m_propertyEditPending = false;
+  if (!m_pendingPropertyPhone.isEmpty()) {
+    for (const auto &phone : m_phones) {
+      if (phone.id == m_pendingPropertyPhone) {
+        Q_EMIT phoneMoved(phone.id, phone.originX, phone.originY);
+        break;
+      }
+    }
+    m_pendingPropertyPhone.clear();
+  } else {
+    store();
+  }
+  refreshWorkspace();
+  update();
+  endGesture(tr("Edit position"));
+}
+
+std::vector<deskflow::SnapRect> MonitorLayoutWidget::contactRects() const
+{
+  std::vector<deskflow::SnapRect> placed;
+  for (int index = 0; index < m_layout.size(); ++index) {
+    const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
+    placed.insert(placed.end(), part.begin(), part.end());
+  }
+  for (int index = 0; index < m_phones.size(); ++index) {
+    const auto &phone = m_phones.at(index);
+    if (!phone.placed) {
+      continue;
+    }
+    placed.push_back({phone.originX, phone.originY, phone.width, phone.height, -2 - index});
+  }
+  return placed;
+}
+
+std::vector<deskflow::SwitchSegment> MonitorLayoutWidget::contactEdges() const
+{
+  return deskflow::switchEdgeSegments(contactRects());
+}
+
 void MonitorLayoutWidget::store()
 {
   if (m_reloading) {
@@ -486,10 +720,12 @@ void MonitorLayoutWidget::store()
     // The file stays untouched until Save. Cancel therefore drops the move.
     m_pendingLayoutWrite = m_layout != m_committedLayout;
     Q_EMIT layoutChanged();
+    refreshWorkspace();
     return;
   }
   m_config.setMonitorLayout(m_layout);
   Q_EMIT layoutChanged();
+  refreshWorkspace();
 }
 
 bool MonitorLayoutWidget::commitPendingLayout()
@@ -558,69 +794,14 @@ QRect MonitorLayoutWidget::stackFanCard(const QString &name) const
 
 void MonitorLayoutWidget::refreshDiscovery()
 {
-  while (QLayoutItem *item = m_discoveryLayout->takeAt(0)) {
-    if (auto *widget = item->widget()) {
-      widget->deleteLater();
-    }
-    delete item;
-  }
-
-  QStringList placed;
-  for (const auto &computer : m_layout) {
-    placed.append(computer.name);
-  }
-  const auto waiting =
-      deskflow::unplacedClients(deskflow::connectedComputerNames(), deskflow::reportedComputerNames(), placed);
-  if (waiting.isEmpty()) {
-    m_discoveryLabel->hide();
-    m_discoveryHost->hide();
-    return;
-  }
-  m_discoveryLabel->show();
-  m_discoveryHost->show();
-
-  for (const auto &client : waiting) {
-    auto *row = new QWidget(m_discoveryHost);
-    auto *rowLayout = new QHBoxLayout(row);
-    rowLayout->setContentsMargins(0, 0, 0, 0);
-    QString detail;
-    if (client.connected && client.reported) {
-      detail = tr("Connected, reported geometry");
-    } else if (client.connected) {
-      detail = tr("Connected");
-    } else {
-      detail = tr("Reported geometry");
-    }
-    rowLayout->addWidget(new QLabel(QStringLiteral("%1 - %2").arg(client.name, detail), row));
-    auto *add = new QPushButton(tr("Add"), row);
-    add->setObjectName(QStringLiteral("add-%1").arg(client.name));
-    rowLayout->addWidget(add);
-    rowLayout->addStretch(1);
-    const auto name = client.name;
-    connect(add, &QPushButton::clicked, this, [this, name]() { addDiscovered(name); }, Qt::QueuedConnection);
-    m_discoveryLayout->addWidget(row);
-  }
+  rebuildWorkspaceModel();
+  refreshWorkspace();
 }
 
 void MonitorLayoutWidget::refreshParticipation()
 {
-  const bool selected = m_selected >= 0 && m_selected < m_layout.size();
-  const bool server = selected && m_layout.at(m_selected).name.compare(m_serverName, Qt::CaseInsensitive) == 0;
-  m_participation->setEnabled(selected && !server);
-  if (!selected || server) {
-    m_participation->setText(tr("Disable"));
-    m_participation->setToolTip(
-        tr("Disable the selected computer. Its position is kept, and the pointer will not switch to it.")
-    );
-  } else {
-    const bool disabled = deskflow::isComputerDisabled(m_layout.at(m_selected).name);
-    m_participation->setText(disabled ? tr("Enable") : tr("Disable"));
-    m_participation->setToolTip(
-        disabled ? tr("Enable the selected computer and restore pointer switching.")
-                 : tr("Disable the selected computer. Its position is kept, and the pointer will not switch to it.")
-    );
-  }
   updateStackButtons();
+  refreshWorkspace();
 }
 
 void MonitorLayoutWidget::addDiscovered(const QString &name)
@@ -661,10 +842,12 @@ void MonitorLayoutWidget::toggleParticipation()
   if (computer.name.compare(m_serverName, Qt::CaseInsensitive) == 0) {
     return;
   }
+  beginGesture();
   deskflow::setComputerDisabled(computer.name, !deskflow::isComputerDisabled(computer.name));
   refreshParticipation();
   update();
   Q_EMIT participationChanged();
+  endGesture(tr("Toggle disabled"));
 }
 
 MonitorLayoutWidget::Transform MonitorLayoutWidget::viewTransform() const
@@ -691,11 +874,8 @@ MonitorLayoutWidget::Transform MonitorLayoutWidget::viewTransform() const
   }
   bounds.adjust(-80, -80, 80, 80);
 
-  int top = m_controls == nullptr ? 96 : m_controls->geometry().bottom();
-  if (m_controls != nullptr) {
-    top = std::max(top, m_controls->sizeHint().height());
-  }
-  const QRect area = rect().adjusted(12, top + 8, -12, -12);
+  const QRect canvas = canvasRect();
+  const QRect area = canvas.adjusted(12, 12, -12, -12);
   Transform transform;
   if (area.width() < 1 || area.height() < 1 || bounds.width() < 1 || bounds.height() < 1) {
     return transform;
@@ -703,10 +883,10 @@ MonitorLayoutWidget::Transform MonitorLayoutWidget::viewTransform() const
   transform.scale = std::min(
       area.width() / static_cast<double>(bounds.width()), area.height() / static_cast<double>(bounds.height())
   );
-  transform.originX =
-      area.left() + (area.width() - bounds.width() * transform.scale) / 2.0 - bounds.left() * transform.scale;
-  transform.originY =
-      area.top() + (area.height() - bounds.height() * transform.scale) / 2.0 - bounds.top() * transform.scale;
+  transform.originX = area.left() + (area.width() - bounds.width() * transform.scale) / 2.0 -
+                      bounds.left() * transform.scale + m_viewPanX;
+  transform.originY = area.top() + (area.height() - bounds.height() * transform.scale) / 2.0 -
+                      bounds.top() * transform.scale + m_viewPanY;
   return transform;
 }
 
@@ -911,12 +1091,9 @@ void MonitorLayoutWidget::applyLayoutFont()
   QFont pageFont = font();
   pageFont.setPointSize(m_fontSize);
   setFont(pageFont);
-  if (m_controls != nullptr) {
-    m_controls->setFont(pageFont);
-    const auto children = m_controls->findChildren<QWidget *>();
-    for (auto *child : children) {
-      child->setFont(pageFont);
-    }
+  const auto children = findChildren<QWidget *>();
+  for (auto *child : children) {
+    child->setFont(pageFont);
   }
 }
 
@@ -944,6 +1121,13 @@ void MonitorLayoutWidget::moveMonitor(int computerIndex, int monitorIndex, int p
       stationary.push_back({global.x(), global.y(), global.width(), global.height(), other});
     }
   }
+  for (int index = 0; index < m_phones.size(); ++index) {
+    if (!m_phones.at(index).placed) {
+      continue;
+    }
+    const auto &phone = m_phones.at(index);
+    stationary.push_back({phone.originX, phone.originY, phone.width, phone.height, -2 - index});
+  }
   const auto result = deskflow::snapMonitorPlacement(moving, stationary, snapThreshold(viewTransform()), enableSnap);
   auto &target = computer.monitors[monitorIndex];
   target.hasPlace = true;
@@ -967,6 +1151,13 @@ void MonitorLayoutWidget::moveComputer(int index, int originX, int originY, bool
     const auto part = rectsFor(other, m_layout.at(other).originX, m_layout.at(other).originY);
     stationary.insert(stationary.end(), part.begin(), part.end());
   }
+  for (int phoneIndex = 0; phoneIndex < m_phones.size(); ++phoneIndex) {
+    if (!m_phones.at(phoneIndex).placed) {
+      continue;
+    }
+    const auto &phone = m_phones.at(phoneIndex);
+    stationary.push_back({phone.originX, phone.originY, phone.width, phone.height, -2 - phoneIndex});
+  }
   const auto result = deskflow::snapMonitorPlacement(
       rectsFor(index, originX, originY), stationary, snapThreshold(viewTransform()), enableSnap
   );
@@ -980,79 +1171,26 @@ void MonitorLayoutWidget::moveComputer(int index, int originX, int originY, bool
 
 void MonitorLayoutWidget::syncOriginFields()
 {
-  if (!m_selectedPhone.isEmpty()) {
-    const deskflow::phone::PhoneLayoutItem *phone = nullptr;
-    for (const auto &item : m_phones) {
-      if (item.id == m_selectedPhone) {
-        phone = &item;
-        break;
-      }
-    }
-    m_originX->setEnabled(phone != nullptr);
-    m_originY->setEnabled(phone != nullptr);
-    m_participation->setEnabled(false);
-    m_participation->setText(tr("Disable"));
-    m_participation->setToolTip(tr("A phone that disconnects is Offline. It is not marked Disabled."));
-    updateStackButtons();
-    if (phone == nullptr) {
-      m_originLabel->setText(tr("No computer selected"));
-      return;
-    }
-    m_originLabel->setText(phone->label.isEmpty() ? phone->id : phone->label);
-    m_updatingOrigin = true;
-    m_originX->setValue(phone->originX);
-    m_originY->setValue(phone->originY);
-    m_updatingOrigin = false;
-    return;
-  }
-  const bool selected = m_selected >= 0 && m_selected < m_layout.size();
-  const bool editable = selected && m_layout.at(m_selected).name != m_serverName;
-  m_originX->setEnabled(editable);
-  m_originY->setEnabled(editable);
-  if (!selected) {
-    m_originLabel->setText(tr("No computer selected"));
-    refreshParticipation();
-    return;
-  }
-  const auto &computer = m_layout.at(m_selected);
-  const bool editScreen = editable && computer.separated && !computer.monitors.isEmpty();
-  if (editScreen) {
-    if (m_selectedMonitor < 0 || m_selectedMonitor >= computer.monitors.size()) {
-      m_selectedMonitor = 0;
-    }
-    const auto &monitor = computer.monitors.at(m_selectedMonitor);
-    const auto rect = layoutMonitorRect(computer, monitor);
-    m_originLabel->setText(QStringLiteral("%1 / %2").arg(computer.name, monitor.name));
-    m_originX->setToolTip(tr("Top-left of the selected screen on the shared desktop, in desktop pixels."));
-    m_originY->setToolTip(m_originX->toolTip());
-    m_updatingOrigin = true;
-    m_originX->setValue(rect.x());
-    m_originY->setValue(rect.y());
-    m_updatingOrigin = false;
-  } else {
-    m_originLabel->setText(computer.name);
-    m_originX->setToolTip(tr("Exact layout origin of the selected computer, in desktop pixels."));
-    m_originY->setToolTip(m_originX->toolTip());
-    m_updatingOrigin = true;
-    m_originX->setValue(computer.originX);
-    m_originY->setValue(computer.originY);
-    m_updatingOrigin = false;
-  }
-  refreshParticipation();
+  applyCanvasSelection();
+  refreshWorkspace();
 }
 
 void MonitorLayoutWidget::nudge(int dx, int dy, bool enableSnap)
 {
+  beginGesture();
   if (!m_selectedPhone.isEmpty()) {
     for (const auto &phone : m_phones) {
       if (phone.id == m_selectedPhone) {
         moveSelectedPhone(phone.originX + dx, phone.originY + dy, enableSnap, true);
+        endGesture(tr("Nudge"));
         return;
       }
     }
+    endGesture(tr("Nudge"));
     return;
   }
   if (m_selected < 0 || m_selected >= m_layout.size()) {
+    endGesture(tr("Nudge"));
     return;
   }
   const auto &computer = m_layout.at(m_selected);
@@ -1067,6 +1205,7 @@ void MonitorLayoutWidget::nudge(int dx, int dy, bool enableSnap)
   }
   store();
   update();
+  endGesture(tr("Nudge"));
 }
 
 QPointF MonitorLayoutWidget::mapLayout(const Transform &transform, int32_t x, int32_t y) const
@@ -1206,6 +1345,7 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
   }
   paintPhones(&painter, transform);
   paintPhoneHotEdges(&painter, transform);
+  paintPulse(&painter, transform);
   paintStackNames(&painter, transform);
 
   if (m_dragIndex >= 0) {
@@ -1230,11 +1370,7 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
     }
   }
 
-  std::vector<deskflow::SnapRect> placed;
-  for (int index = 0; index < m_layout.size(); ++index) {
-    const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
-    placed.insert(placed.end(), part.begin(), part.end());
-  }
+  const auto placed = contactRects();
   QPen switchPen(QColor(255, 160, 0));
   switchPen.setWidth(3);
   painter.setPen(switchPen);
@@ -1259,6 +1395,16 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
 
 void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
 {
+  if (!canvasContains(event->position())) {
+    QWidget::mousePressEvent(event);
+    return;
+  }
+  // Focus leaving a property spin box must not write the layout at drag start.
+  m_suppressPropertyCommit = true;
+  if (m_propertyPanel != nullptr) {
+    m_propertyPanel->setCommitSuppressed(true);
+  }
+  finishPropertyEditingWithoutCommit();
   const auto selectAt = [this](const QPointF &point, bool drag) {
     m_selected = computerAt(point, true);
     m_dragIndex = drag ? computerAt(point, false) : -1;
@@ -1309,6 +1455,7 @@ void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
     return;
   }
   setFocus(Qt::MouseFocusReason);
+  beginGesture();
   const int lockComputer = lockIconComputerAt(event->position());
   if (lockComputer >= 0) {
     // The icon toggles the lock. It does not start a drag.
@@ -1413,6 +1560,7 @@ void MonitorLayoutWidget::mouseMoveEvent(QMouseEvent *event)
 
 void MonitorLayoutWidget::mouseReleaseEvent(QMouseEvent *)
 {
+  const bool dragged = (m_phoneDrag >= 0 && m_phoneDrag < m_phones.size()) || m_dragIndex >= 0;
   if (m_phoneDrag >= 0 && m_phoneDrag < m_phones.size()) {
     commitPhoneMove();
   } else if (m_dragIndex >= 0) {
@@ -1422,11 +1570,35 @@ void MonitorLayoutWidget::mouseReleaseEvent(QMouseEvent *)
   m_dragIndex = -1;
   m_dragMonitor = -1;
   m_guides.clear();
+  endGesture(tr("Move screen"));
+  refreshWorkspace();
   update();
+  m_suppressPropertyCommit = false;
+  if (m_propertyPanel != nullptr) {
+    m_propertyPanel->setCommitSuppressed(false);
+  }
+  if (dragged) {
+    m_propertyEditPending = false;
+    m_pendingPropertyPhone.clear();
+  } else {
+    commitPendingPropertyEdit();
+  }
 }
 
 void MonitorLayoutWidget::keyPressEvent(QKeyEvent *event)
 {
+  if (event->key() == Qt::Key_F && event->modifiers() == Qt::NoModifier) {
+    fitAllScreens();
+    return;
+  }
+  if (event->matches(QKeySequence::Undo)) {
+    undoLayout();
+    return;
+  }
+  if (event->matches(QKeySequence::Redo)) {
+    redoLayout();
+    return;
+  }
   int dx = 0;
   int dy = 0;
   switch (event->key()) {
@@ -1453,11 +1625,26 @@ void MonitorLayoutWidget::keyPressEvent(QKeyEvent *event)
 
 bool MonitorLayoutWidget::event(QEvent *event)
 {
+  if (event->type() == QEvent::MouseButtonPress) {
+    const auto *mouse = static_cast<QMouseEvent *>(event);
+    if (canvasContains(mouse->position())) {
+      m_suppressPropertyCommit = true;
+      if (m_propertyPanel != nullptr) {
+        m_propertyPanel->setCommitSuppressed(true);
+      }
+      finishPropertyEditingWithoutCommit();
+    }
+  }
   if (event->type() == QEvent::ToolTip) {
     auto *help = static_cast<QHelpEvent *>(event);
     const int computer = lockIconComputerAt(help->pos());
     if (computer >= 0) {
       QToolTip::showText(help->globalPos(), lockIconToolTip(m_layout.at(computer).name), this);
+      return true;
+    }
+    const auto edgeTip = hoverEdgeToolTip(help->pos());
+    if (!edgeTip.isEmpty()) {
+      QToolTip::showText(help->globalPos(), edgeTip, this);
       return true;
     }
     QToolTip::hideText();
@@ -1467,19 +1654,8 @@ bool MonitorLayoutWidget::event(QEvent *event)
 
 bool MonitorLayoutWidget::eventFilter(QObject *watched, QEvent *event)
 {
-  if ((watched == m_originX || watched == m_originY) && event->type() == QEvent::KeyPress) {
-    auto *key = static_cast<QKeyEvent *>(event);
-    switch (key->key()) {
-    case Qt::Key_Left:
-    case Qt::Key_Right:
-    case Qt::Key_Up:
-    case Qt::Key_Down:
-      keyPressEvent(key);
-      return true;
-    default:
-      break;
-    }
-  }
+  Q_UNUSED(watched);
+  Q_UNUSED(event);
   return QWidget::eventFilter(watched, event);
 }
 
@@ -1656,28 +1832,7 @@ void MonitorLayoutWidget::restack(StackMove move)
 
 void MonitorLayoutWidget::updateStackButtons()
 {
-  if (m_stackFront == nullptr) {
-    return;
-  }
-  bool front = false;
-  bool up = false;
-  bool down = false;
-  bool back = false;
-  if (m_selected >= 0 && m_selected < m_layout.size()) {
-    const auto group = overlapGroup(m_selected);
-    if (group.size() > 1) {
-      const auto order = stackOrder(group);
-      const int pos = order.indexOf(m_selected);
-      front = pos > 0;
-      up = pos > 0;
-      down = pos >= 0 && pos + 1 < order.size();
-      back = down;
-    }
-  }
-  m_stackFront->setEnabled(front);
-  m_stackUp->setEnabled(up);
-  m_stackDown->setEnabled(down);
-  m_stackBack->setEnabled(back);
+  refreshWorkspace();
 }
 
 void MonitorLayoutWidget::showStackMenu(const QPoint &globalPos)
@@ -1687,19 +1842,28 @@ void MonitorLayoutWidget::showStackMenu(const QPoint &globalPos)
   auto *up = menu.addAction(tr("Move up one"));
   auto *down = menu.addAction(tr("Move down one"));
   auto *back = menu.addAction(tr("Send to back"));
-  front->setEnabled(m_stackFront->isEnabled());
-  up->setEnabled(m_stackUp->isEnabled());
-  down->setEnabled(m_stackDown->isEnabled());
-  back->setEnabled(m_stackBack->isEnabled());
+  const bool canStack = m_selected >= 0 && overlapGroup(m_selected).size() > 1;
+  front->setEnabled(canStack);
+  up->setEnabled(canStack);
+  down->setEnabled(canStack);
+  back->setEnabled(canStack);
   const auto *chosen = menu.exec(globalPos);
   if (chosen == front) {
+    beginGesture();
     restack(StackMove::Front);
+    endGesture(tr("Bring to front"));
   } else if (chosen == up) {
+    beginGesture();
     restack(StackMove::Up);
+    endGesture(tr("Move up"));
   } else if (chosen == down) {
+    beginGesture();
     restack(StackMove::Down);
+    endGesture(tr("Move down"));
   } else if (chosen == back) {
+    beginGesture();
     restack(StackMove::Back);
+    endGesture(tr("Send to back"));
   }
 }
 
@@ -1994,23 +2158,9 @@ QRect MonitorLayoutWidget::stackRosterChip(const QString &name) const
 
 void MonitorLayoutWidget::ensurePhoneChrome()
 {
-  if (m_controls == nullptr || m_phonePanel == nullptr || m_phoneStatus == nullptr) {
-    return;
+  if (m_phonePanel != nullptr) {
+    m_phonePanel->hide();
   }
-  auto *controls = qobject_cast<QVBoxLayout *>(m_controls->layout());
-  if (controls == nullptr) {
-    return;
-  }
-  if (controls->indexOf(m_phonePanel) >= 0) {
-    m_phonePanel->show();
-    return;
-  }
-  const int statusIndex = controls->indexOf(m_status);
-  const int insertAt = statusIndex >= 0 ? statusIndex : controls->count();
-  controls->insertWidget(insertAt, m_phoneStatus);
-  controls->insertWidget(insertAt + 1, m_phonePanel);
-  m_phonePanel->show();
-  applyLayoutFont();
 }
 
 QWidget *MonitorLayoutWidget::phonePanel()
@@ -2052,6 +2202,31 @@ void MonitorLayoutWidget::setPhoneLayouts(const QList<deskflow::phone::PhoneLayo
   }
   syncOriginFields();
   update();
+}
+
+void MonitorLayoutWidget::setPhoneDevices(const QList<deskflow::gui::PhoneWorkspaceDevice> &devices)
+{
+  if (m_phoneDevices.size() == devices.size()) {
+    bool same = true;
+    for (int index = 0; index < devices.size(); ++index) {
+      const auto &left = m_phoneDevices.at(index);
+      const auto &right = devices.at(index);
+      if (left.id != right.id || left.label != right.label || left.online != right.online ||
+          left.placed != right.placed || left.pinned != right.pinned || left.battery != right.battery ||
+          left.originX != right.originX || left.originY != right.originY || left.width != right.width ||
+          left.height != right.height || left.pinnedApps != right.pinnedApps || left.hotEdges != right.hotEdges ||
+          left.passThroughTarget != right.passThroughTarget || left.transport != right.transport) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      return;
+    }
+  }
+  m_phoneDevices = devices;
+  rebuildWorkspaceModel();
+  refreshWorkspace();
 }
 
 void MonitorLayoutWidget::setPhoneStatus(const QString &status)
@@ -2240,4 +2415,600 @@ void MonitorLayoutWidget::paintPhones(QPainter *painter, const Transform &transf
       painter->drawLine(icon.topLeft(), icon.bottomRight());
     }
   }
+}
+
+QRect MonitorLayoutWidget::canvasRect() const
+{
+  if (m_canvasHost != nullptr && m_canvasHost->isVisible()) {
+    return QRect(m_canvasHost->mapTo(this, QPoint(0, 0)), m_canvasHost->size());
+  }
+  return rect();
+}
+
+bool MonitorLayoutWidget::canvasContains(const QPointF &widgetPoint) const
+{
+  return canvasRect().contains(widgetPoint.toPoint());
+}
+
+void MonitorLayoutWidget::setupWorkspace()
+{
+  m_splitter = new QSplitter(Qt::Horizontal, this);
+  m_splitter->setObjectName(QStringLiteral("layout-workspace-splitter"));
+  m_splitter->setChildrenCollapsible(false);
+  m_screenList = new ScreenListPanel(m_splitter);
+  m_inspectorSplitter = new QSplitter(Qt::Vertical, m_splitter);
+  m_inspectorSplitter->setObjectName(QStringLiteral("layout-inspector-splitter"));
+  m_propertyPanel = new ScreenPropertyPanel(m_inspectorSplitter);
+  m_actionPanel = new ScreenActionPanel(m_inspectorSplitter);
+  m_inspectorSplitter->addWidget(m_propertyPanel);
+  m_inspectorSplitter->addWidget(m_actionPanel);
+  m_inspectorSplitter->setStretchFactor(0, 3);
+  m_inspectorSplitter->setStretchFactor(1, 2);
+  m_canvasHost = new QWidget(m_splitter);
+  m_canvasHost->setObjectName(QStringLiteral("layout-canvas-host"));
+  m_canvasHost->setAttribute(Qt::WA_TransparentForMouseEvents);
+  m_canvasHost->setMinimumWidth(280);
+  m_splitter->addWidget(m_screenList);
+  m_splitter->addWidget(m_inspectorSplitter);
+  m_splitter->addWidget(m_canvasHost);
+  m_splitter->setStretchFactor(0, 0);
+  m_splitter->setStretchFactor(1, 0);
+  m_splitter->setStretchFactor(2, 1);
+  m_screenList->setMinimumWidth(180);
+  m_inspectorSplitter->setMinimumWidth(220);
+  restoreSplitterSizes();
+}
+
+void MonitorLayoutWidget::restoreSplitterSizes()
+{
+  const auto stored = Settings::value(QStringLiteral("internalConfig/layoutSplitterSizes")).toString();
+  const auto parts = stored.split(QLatin1Char(','), Qt::SkipEmptyParts);
+  if (parts.size() == 5) {
+    QList<int> horizontal{parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt()};
+    QList<int> vertical{parts.at(3).toInt(), parts.at(4).toInt()};
+    if (horizontal.at(0) > 80 && horizontal.at(1) > 80 && horizontal.at(2) > 80) {
+      m_splitter->setSizes(horizontal);
+    } else {
+      m_splitter->setSizes({220, 260, 640});
+    }
+    if (vertical.at(0) > 60 && vertical.at(1) > 60) {
+      m_inspectorSplitter->setSizes(vertical);
+    } else {
+      m_inspectorSplitter->setSizes({360, 220});
+    }
+    return;
+  }
+  m_splitter->setSizes({220, 260, 640});
+  m_inspectorSplitter->setSizes({360, 220});
+}
+
+void MonitorLayoutWidget::persistSplitterSizes()
+{
+  if (m_splitter == nullptr || m_inspectorSplitter == nullptr) {
+    return;
+  }
+  const auto h = m_splitter->sizes();
+  const auto v = m_inspectorSplitter->sizes();
+  if (h.size() < 3 || v.size() < 2) {
+    return;
+  }
+  const auto text = QStringLiteral("%1,%2,%3,%4,%5").arg(h.at(0)).arg(h.at(1)).arg(h.at(2)).arg(v.at(0)).arg(v.at(1));
+  Settings::setValue(QStringLiteral("internalConfig/layoutSplitterSizes"), text);
+}
+
+void MonitorLayoutWidget::rebuildWorkspaceModel()
+{
+  QStringList placed;
+  for (const auto &computer : m_layout) {
+    placed.append(computer.name);
+  }
+  const auto unplaced =
+      deskflow::unplacedClients(deskflow::connectedComputerNames(), deskflow::reportedComputerNames(), placed);
+  QList<deskflow::gui::PhoneWorkspaceDevice> phones = m_phoneDevices;
+  if (phones.isEmpty()) {
+    for (const auto &layoutPhone : m_phones) {
+      deskflow::gui::PhoneWorkspaceDevice device;
+      device.id = layoutPhone.id;
+      device.label = layoutPhone.label;
+      device.registered = true;
+      device.online = layoutPhone.online;
+      device.placed = layoutPhone.placed;
+      device.originX = layoutPhone.originX;
+      device.originY = layoutPhone.originY;
+      device.width = layoutPhone.width;
+      device.height = layoutPhone.height;
+      phones.append(device);
+    }
+  } else {
+    for (auto &device : phones) {
+      for (const auto &layoutPhone : m_phones) {
+        if (layoutPhone.id == device.id) {
+          device.placed = layoutPhone.placed;
+          device.originX = layoutPhone.originX;
+          device.originY = layoutPhone.originY;
+          device.width = layoutPhone.width;
+          device.height = layoutPhone.height;
+          device.online = layoutPhone.online;
+        }
+      }
+    }
+  }
+  m_model.rebuild(m_layout, m_serverName, deskflow::connectedComputerNames(), unplaced, phones);
+  if (auto *computer = const_cast<deskflow::gui::LayoutItem *>(m_model.find(m_selection))) {
+    if (computer->kind() == deskflow::gui::LayoutItemKind::ComputerDisplay) {
+      auto *display = static_cast<deskflow::gui::ComputerDisplayItem *>(computer);
+      display->switchEdges = switchEdgesSummary(display->computerName);
+    }
+  }
+}
+
+void MonitorLayoutWidget::refreshWorkspace()
+{
+  if (m_syncingWorkspace || m_screenList == nullptr) {
+    return;
+  }
+  m_syncingWorkspace = true;
+  rebuildWorkspaceModel();
+  m_screenList->setModel(&m_model);
+  m_screenList->setSelection(m_selection);
+  const auto *item = m_model.find(m_selection);
+  const bool server = m_selection.isComputer() && m_selection.id().compare(m_serverName, Qt::CaseInsensitive) == 0;
+  if (item == nullptr) {
+    m_propertyPanel->showOverview(m_model.overview());
+    m_propertyPanel->setGlobalPhoneSettings(
+        Settings::value(Settings::Gui::AdbExecutable).toString(),
+        Settings::value(Settings::Gui::ScrcpyExecutable).toString(),
+        Settings::value(Settings::Gui::PhoneClipboardShortcut).toString()
+    );
+    m_propertyPanel->setShowPhoneHotEdges(Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool());
+  } else {
+    m_propertyPanel->showItem(item, server);
+  }
+  bool canFront = false;
+  bool canUp = false;
+  bool canDown = false;
+  bool canBack = false;
+  if (m_selected >= 0 && m_selected < m_layout.size()) {
+    const auto group = overlapGroup(m_selected);
+    if (group.size() > 1) {
+      const auto order = stackOrder(group);
+      const int pos = order.indexOf(m_selected);
+      canFront = pos > 0;
+      canUp = pos > 0;
+      canDown = pos >= 0 && pos + 1 < order.size();
+      canBack = canDown;
+    }
+  }
+  m_actionPanel->showItem(item, server, canFront, canUp, canDown, canBack);
+  if (m_undoButton != nullptr) {
+    m_undoButton->setEnabled(canUndoLayout());
+  }
+  if (m_redoButton != nullptr) {
+    m_redoButton->setEnabled(canRedoLayout());
+  }
+  m_syncingWorkspace = false;
+}
+
+void MonitorLayoutWidget::applyCanvasSelection()
+{
+  if (!m_selectedPhone.isEmpty()) {
+    m_selection = m_model.selectionForPhone(m_selectedPhone);
+    if (m_selection.isEmpty()) {
+      m_selection = deskflow::gui::LayoutSelection::registeredPhone(m_selectedPhone);
+    }
+    return;
+  }
+  if (m_selected >= 0 && m_selected < m_layout.size()) {
+    const auto &computer = m_layout.at(m_selected);
+    m_selection = deskflow::gui::LayoutSelection::computer(computer.name, computer.separated ? m_selectedMonitor : -1);
+    return;
+  }
+  if (m_selection.isComputer() || m_selection.isRegisteredPhone()) {
+    m_selection = deskflow::gui::LayoutSelection::none();
+  }
+}
+
+void MonitorLayoutWidget::emitSelectionChanged()
+{
+  Q_EMIT selectionChanged(m_selection);
+}
+
+void MonitorLayoutWidget::selectItem(const deskflow::gui::LayoutSelection &selection, bool focusCanvas)
+{
+  m_selection = selection;
+  m_selected = -1;
+  m_selectedMonitor = -1;
+  m_selectedPhone.clear();
+  if (selection.isComputer()) {
+    m_selected = computerIndexByName(selection.id());
+    m_selectedMonitor = selection.monitorIndex();
+  } else if (selection.isRegisteredPhone()) {
+    m_selectedPhone = selection.id();
+  }
+  refreshWorkspace();
+  emitSelectionChanged();
+  if (focusCanvas) {
+    if (selection.isUnplacedComputer() || selection.isDiscoveredPhone() ||
+        (selection.isRegisteredPhone() && placedPhoneRect(selection.id()).isEmpty())) {
+      m_actionPanel->setFocus(Qt::OtherFocusReason);
+    } else {
+      focusSelection(true);
+    }
+  }
+  update();
+}
+
+int MonitorLayoutWidget::computerIndexByName(const QString &name) const
+{
+  for (int index = 0; index < m_layout.size(); ++index) {
+    if (m_layout.at(index).name.compare(name, Qt::CaseInsensitive) == 0) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+void MonitorLayoutWidget::focusSelection(bool pulse)
+{
+  QRect target;
+  if (!m_selectedPhone.isEmpty()) {
+    target = placedPhoneRect(m_selectedPhone);
+  } else if (m_selected >= 0 && m_selected < m_layout.size()) {
+    target = placedMonitorRect(m_layout.at(m_selected).name);
+  }
+  if (!target.isValid()) {
+    return;
+  }
+  const QRect canvas = canvasRect();
+  m_viewPanX += canvas.center().x() - target.center().x();
+  m_viewPanY += canvas.center().y() - target.center().y();
+  if (pulse) {
+    m_pulseTicks = 18;
+    m_pulseTimer->start();
+  }
+  update();
+}
+
+void MonitorLayoutWidget::fitAllScreens()
+{
+  m_viewPanX = 0.0;
+  m_viewPanY = 0.0;
+  update();
+}
+
+deskflow::gui::LayoutUndoSnapshot MonitorLayoutWidget::captureSnapshot(const QString &label) const
+{
+  deskflow::gui::LayoutUndoSnapshot snapshot;
+  snapshot.layout = m_layout;
+  snapshot.label = label;
+  for (const auto &computer : m_layout) {
+    if (deskflow::isComputerDisabled(computer.name)) {
+      snapshot.disabledComputers.append(computer.name);
+    }
+  }
+  deskflow::phone::PhoneStore phoneStore(Settings::store());
+  for (const auto &record : phoneStore.phones()) {
+    deskflow::gui::PhoneUndoState phone;
+    phone.id = record.id;
+    phone.label = record.label;
+    phone.customLabel = record.customLabel;
+    phone.placed = record.placed;
+    phone.pinned = record.pinned;
+    phone.hideMode = record.hideMode;
+    phone.autoHideDelayMs = record.autoHideDelayMs;
+    phone.originX = record.originX;
+    phone.originY = record.originY;
+    phone.width = record.width;
+    phone.height = record.height;
+    snapshot.phones.append(phone);
+  }
+  for (const auto &layoutPhone : m_phones) {
+    bool found = false;
+    for (auto &phone : snapshot.phones) {
+      if (phone.id == layoutPhone.id) {
+        phone.placed = layoutPhone.placed;
+        phone.originX = layoutPhone.originX;
+        phone.originY = layoutPhone.originY;
+        phone.width = layoutPhone.width;
+        phone.height = layoutPhone.height;
+        found = true;
+      }
+    }
+    if (!found) {
+      deskflow::gui::PhoneUndoState phone;
+      phone.id = layoutPhone.id;
+      phone.label = layoutPhone.label;
+      phone.placed = layoutPhone.placed;
+      phone.originX = layoutPhone.originX;
+      phone.originY = layoutPhone.originY;
+      phone.width = layoutPhone.width;
+      phone.height = layoutPhone.height;
+      snapshot.phones.append(phone);
+    }
+  }
+  return snapshot;
+}
+
+void MonitorLayoutWidget::applySnapshot(const deskflow::gui::LayoutUndoSnapshot &snapshot)
+{
+  m_applyingUndo = true;
+  m_layout = snapshot.layout;
+  for (const auto &computer : m_layout) {
+    const bool disabled = snapshot.disabledComputers.contains(computer.name);
+    if (computer.name.compare(m_serverName, Qt::CaseInsensitive) != 0) {
+      deskflow::setComputerDisabled(computer.name, disabled);
+    }
+  }
+  deskflow::phone::PhoneStore phoneStore(Settings::store());
+  for (const auto &phone : snapshot.phones) {
+    auto record = phoneStore.phone(phone.id);
+    if (!record.has_value()) {
+      continue;
+    }
+    record->label = phone.label;
+    record->customLabel = phone.customLabel;
+    record->placed = phone.placed;
+    record->pinned = phone.pinned;
+    record->hideMode = phone.hideMode;
+    record->autoHideDelayMs = phone.autoHideDelayMs;
+    record->originX = phone.originX;
+    record->originY = phone.originY;
+    record->width = phone.width;
+    record->height = phone.height;
+    phoneStore.save(*record);
+    Q_EMIT phoneMoved(phone.id, phone.originX, phone.originY);
+  }
+  for (auto &layoutPhone : m_phones) {
+    for (const auto &phone : snapshot.phones) {
+      if (phone.id == layoutPhone.id) {
+        layoutPhone.placed = phone.placed;
+        layoutPhone.originX = phone.originX;
+        layoutPhone.originY = phone.originY;
+        layoutPhone.width = phone.width;
+        layoutPhone.height = phone.height;
+        layoutPhone.label = phone.label;
+      }
+    }
+  }
+  store();
+  applyCanvasSelection();
+  refreshWorkspace();
+  update();
+  m_applyingUndo = false;
+}
+
+void MonitorLayoutWidget::recordUndo(const QString &label)
+{
+  if (m_applyingUndo || m_reloading) {
+    return;
+  }
+  m_undo.push(captureSnapshot(label));
+  refreshWorkspace();
+}
+
+void MonitorLayoutWidget::beginGesture()
+{
+  if (m_gestureOpen || m_applyingUndo) {
+    return;
+  }
+  m_gestureStart = captureSnapshot(tr("Before edit"));
+  m_gestureOpen = true;
+}
+
+void MonitorLayoutWidget::endGesture(const QString &label)
+{
+  if (!m_gestureOpen) {
+    return;
+  }
+  m_gestureOpen = false;
+  const auto now = captureSnapshot(label);
+  if (!(now == m_gestureStart)) {
+    recordUndo(label);
+  }
+}
+
+void MonitorLayoutWidget::undoLayout()
+{
+  if (!canUndoLayout()) {
+    return;
+  }
+  applySnapshot(m_undo.undo());
+}
+
+void MonitorLayoutWidget::redoLayout()
+{
+  if (!canRedoLayout()) {
+    return;
+  }
+  applySnapshot(m_undo.redo());
+}
+
+bool MonitorLayoutWidget::canUndoLayout() const
+{
+  return m_undo.canUndo();
+}
+
+bool MonitorLayoutWidget::canRedoLayout() const
+{
+  return m_undo.canRedo();
+}
+
+QString MonitorLayoutWidget::switchEdgesSummary(const QString &computer) const
+{
+  QStringList parts;
+  const auto placed = contactRects();
+  const int self = computerIndexByName(computer);
+  if (self < 0) {
+    return {};
+  }
+  const auto mine = rectsFor(self, m_layout.at(self).originX, m_layout.at(self).originY);
+  for (const auto &segment : deskflow::switchEdgeSegments(placed)) {
+    for (const auto &rect : mine) {
+      const bool onVertical =
+          segment.vertical && (segment.position == rect.x || segment.position == rect.x + rect.width);
+      const bool onHorizontal =
+          !segment.vertical && (segment.position == rect.y || segment.position == rect.y + rect.height);
+      if (!onVertical && !onHorizontal) {
+        continue;
+      }
+      const int begin = segment.vertical ? std::max(segment.begin, rect.y) : std::max(segment.begin, rect.x);
+      const int end =
+          segment.vertical ? std::min(segment.end, rect.y + rect.height) : std::min(segment.end, rect.x + rect.width);
+      if (end <= begin) {
+        continue;
+      }
+      QString side;
+      if (segment.vertical) {
+        side = segment.position == rect.x ? tr("Left") : tr("Right");
+      } else {
+        side = segment.position == rect.y ? tr("Top") : tr("Bottom");
+      }
+      parts.append(QStringLiteral("%1 %2–%3").arg(side).arg(begin).arg(end));
+    }
+  }
+  parts.removeDuplicates();
+  return parts.join(QStringLiteral(", "));
+}
+
+QString MonitorLayoutWidget::hoverEdgeToolTip(const QPoint &widgetPoint) const
+{
+  if (!canvasContains(widgetPoint)) {
+    return {};
+  }
+  const auto transform = viewTransform();
+  const auto placed = contactRects();
+  for (const auto &segment : deskflow::switchEdgeSegments(placed)) {
+    const QPointF start = mapLayout(
+        transform, segment.vertical ? segment.position : segment.begin,
+        segment.vertical ? segment.begin : segment.position
+    );
+    const QPointF end = mapLayout(
+        transform, segment.vertical ? segment.position : segment.end, segment.vertical ? segment.end : segment.position
+    );
+    const QRectF hit = QRectF(start, end).normalized().adjusted(-6, -6, 6, 6);
+    if (hit.contains(widgetPoint)) {
+      return tr("Switch edge %1 %2–%3")
+          .arg(segment.vertical ? tr("vertical") : tr("horizontal"))
+          .arg(segment.begin)
+          .arg(segment.end);
+    }
+  }
+
+  QList<deskflow::phone::LayoutScreen> screens;
+  const auto connected = deskflow::connectedComputerNames();
+  for (const auto &computer : m_layout) {
+    const bool local = computer.name.compare(m_serverName, Qt::CaseInsensitive) == 0;
+    const bool disabled = !local && deskflow::isComputerDisabled(computer.name);
+    const bool online = local || connected.contains(computer.name, Qt::CaseInsensitive);
+    for (const auto &monitor : computer.monitors) {
+      auto screen = deskflow::phone::layoutScreenFromMonitor(
+          computer.name, local, computer.originX, computer.originY, monitor.name,
+          QRect(monitor.x, monitor.y, monitor.width, monitor.height), layoutMonitorRect(computer, monitor)
+      );
+      screen.online = online;
+      screen.disabled = disabled;
+      screens.append(screen);
+    }
+  }
+  const auto edges = deskflow::phone::hotEdges(screens, m_phones);
+  const auto bridges = deskflow::phone::phoneBridges(screens, m_phones);
+  for (const auto &edge : edges) {
+    const int layoutAlongBegin =
+        edge.side == deskflow::phone::ScreenEdge::Left || edge.side == deskflow::phone::ScreenEdge::Right
+            ? edge.layoutY + (edge.alongBegin - edge.monitorY)
+            : edge.layoutX + (edge.alongBegin - edge.monitorX);
+    const int layoutAlongEnd =
+        edge.side == deskflow::phone::ScreenEdge::Left || edge.side == deskflow::phone::ScreenEdge::Right
+            ? edge.layoutY + (edge.alongEnd - edge.monitorY)
+            : edge.layoutX + (edge.alongEnd - edge.monitorX);
+    QPoint start;
+    QPoint end;
+    switch (edge.side) {
+    case deskflow::phone::ScreenEdge::Left:
+      start = QPoint(edge.layoutX, layoutAlongBegin);
+      end = QPoint(edge.layoutX, layoutAlongEnd);
+      break;
+    case deskflow::phone::ScreenEdge::Right:
+      start = QPoint(edge.layoutX + edge.monitorWidth, layoutAlongBegin);
+      end = QPoint(edge.layoutX + edge.monitorWidth, layoutAlongEnd);
+      break;
+    case deskflow::phone::ScreenEdge::Top:
+      start = QPoint(layoutAlongBegin, edge.layoutY);
+      end = QPoint(layoutAlongEnd, edge.layoutY);
+      break;
+    case deskflow::phone::ScreenEdge::Bottom:
+      start = QPoint(layoutAlongBegin, edge.layoutY + edge.monitorHeight);
+      end = QPoint(layoutAlongEnd, edge.layoutY + edge.monitorHeight);
+      break;
+    }
+    const QPointF a = mapLayout(transform, start.x(), start.y());
+    const QPointF b = mapLayout(transform, end.x(), end.y());
+    if (QRectF(a, b).normalized().adjusted(-7, -7, 7, 7).contains(widgetPoint)) {
+      QString tip = tr("Phone hot edge on %1").arg(edge.monitorName);
+      if (const auto bridge = deskflow::phone::phoneBridgeFor(bridges, edge.phoneId); bridge.has_value()) {
+        tip += tr(". 2nd hit or Shift → %1").arg(bridge->computerB);
+      }
+      return tip;
+    }
+  }
+  return {};
+}
+
+void MonitorLayoutWidget::snapSelectionToNeighbor()
+{
+  if (m_selected < 0 || m_selected >= m_layout.size()) {
+    return;
+  }
+  if (m_layout.at(m_selected).name.compare(m_serverName, Qt::CaseInsensitive) == 0) {
+    return;
+  }
+  beginGesture();
+  const auto &computer = m_layout.at(m_selected);
+  moveComputer(m_selected, computer.originX, computer.originY, true);
+  store();
+  update();
+  endGesture(tr("Snap to neighbor"));
+}
+
+void MonitorLayoutWidget::paintPulse(QPainter *painter, const Transform &transform) const
+{
+  if (m_pulseTicks <= 0 || painter == nullptr) {
+    return;
+  }
+  QRect layoutRect;
+  if (!m_selectedPhone.isEmpty()) {
+    for (const auto &phone : m_phones) {
+      if (phone.id == m_selectedPhone && phone.placed) {
+        layoutRect = QRect(phone.originX, phone.originY, phone.width, phone.height);
+      }
+    }
+  } else if (m_selected >= 0 && m_selected < m_layout.size()) {
+    const auto *monitor = largestMonitor(m_layout.at(m_selected));
+    if (monitor != nullptr) {
+      layoutRect = monitorGlobal(m_layout.at(m_selected), *monitor);
+    }
+  }
+  if (!layoutRect.isValid()) {
+    return;
+  }
+  const QRect painted = paintRect(transform, layoutRect);
+  const int grow = (18 - m_pulseTicks) * 2;
+  QPen pen(QColor(255, 210, 70, 80 + m_pulseTicks * 8));
+  pen.setWidth(3);
+  painter->setPen(pen);
+  painter->setBrush(Qt::NoBrush);
+  painter->drawRect(painted.adjusted(-grow, -grow, grow, grow));
+}
+
+void MonitorLayoutWidget::resizeEvent(QResizeEvent *event)
+{
+  QWidget::resizeEvent(event);
+  update();
+}
+
+void MonitorLayoutWidget::showEvent(QShowEvent *event)
+{
+  QWidget::showEvent(event);
+  restoreSplitterSizes();
+  refreshWorkspace();
 }

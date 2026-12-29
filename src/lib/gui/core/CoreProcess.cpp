@@ -9,6 +9,8 @@
 
 #include "common/ExitCodes.h"
 #include "common/PhoneEdgeLink.h"
+#include "common/Settings.h"
+#include "gui/config/LayoutClients.h"
 #include "gui/ipc/CoreIpcClient.h"
 #include "gui/ipc/DaemonIpcClient.h"
 
@@ -654,8 +656,13 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
     }
     const auto computer = args.left(separator);
     const auto monitors = args.mid(separator + 1);
-    Settings::setValue(QStringLiteral("internalConfig/reportedGeometry/%1").arg(computer), monitors);
-    Q_EMIT monitorGeometryChanged(computer, monitors);
+    const auto key = QStringLiteral("internalConfig/reportedGeometry/%1").arg(computer);
+    const auto usable = deskflow::usableReportedGeometryBody(monitors, Settings::value(key).toString());
+    if (usable.isEmpty() || deskflow::isPlaceholderMonitorBody(monitors)) {
+      return;
+    }
+    Settings::setValue(key, usable);
+    Q_EMIT monitorGeometryChanged(computer, usable);
   } else if (command == "secureSocket") {
     Q_EMIT secureSocket(true);
     if (args != m_secureSocketVersion) {
@@ -706,6 +713,20 @@ void CoreProcess::onCoreIpcMessageReceived(const QString &command, const QString
       return;
     }
     Q_EMIT phonePassThrough(phoneId);
+  } else if (command == "phoneIndicator") {
+    const auto fields = args.split(QLatin1Char(','));
+    if (fields.size() < 2 || fields.at(0).isEmpty()) {
+      qWarning("core ipc phone indicator is invalid");
+      return;
+    }
+    bool sideOk = false;
+    const int side = fields.at(1).toInt(&sideOk);
+    if (!sideOk) {
+      qWarning("core ipc phone indicator side is invalid");
+      return;
+    }
+    const QString mode = fields.size() >= 3 ? fields.at(2) : QString();
+    Q_EMIT phoneIndicatorChanged(fields.at(0), side, mode);
   }
 }
 

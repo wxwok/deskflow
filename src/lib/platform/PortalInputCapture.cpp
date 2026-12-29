@@ -201,8 +201,15 @@ void PortalInputCapture::setSwitchEdges(std::vector<deskflow::EdgeSpan> edges)
   bool schedule = false;
   {
     std::lock_guard lock(m_edgeMutex);
+    const auto phoneEdges = PhoneEdgeHub::instance().edges();
+    const bool rebuild = inputCaptureBarriersNeedRebuild(
+        m_barriersApplied, edges, m_appliedSwitchEdges, phoneEdges, m_appliedPhoneEdges
+    );
     m_switchEdges = std::move(edges);
     m_monitorEdges = !m_switchEdges.empty();
+    if (!rebuild) {
+      return;
+    }
     if (m_glibMainLoop != nullptr && m_portalAlive.load() && !m_rebuildQueued) {
       m_rebuildQueued = true;
       schedule = true;
@@ -1436,6 +1443,7 @@ void PortalInputCapture::handleDisabled(const XdpInputCaptureSession *, const GV
     return; // Nothing to do
 
   m_enabled = false;
+  cancelPhoneEdgePending();
   m_recovery.setDisabled();
 
   // FIXME: need some better heuristics here of when we want to enable again
@@ -1537,11 +1545,24 @@ void PortalInputCapture::handleActivated(
         m_recovery.setActivated(activationId);
         if (passThrough) {
           m_computer->warpCursor(warpX, warpY);
-          PhoneEdgeHub::instance().notifyPass(warpX, warpY);
+          PhoneEdgeHub::instance().notifyPass(phoneHit->phoneId, warpX, warpY);
+          PhoneEdgeHub::instance().notifyIndicator(phoneHit->phoneId, phoneHit->side, QString());
           LOG_INFO(
               "phone edge passed through to %s shift=%d visible=%d", phoneHit->bridgeTarget.toUtf8().constData(),
               shiftHeld ? 1 : 0, phoneHit->visible ? 1 : 0
           );
+          return;
+        }
+        if (!phoneHit->bridgeTarget.isEmpty() && !phoneHit->visible && !shiftHeld) {
+          const qint64 nowMs = g_get_monotonic_time() / 1000;
+          m_phoneDwell.begin(
+              activationId, phoneHit->phoneId.toStdString(), phoneHit->side, phoneHit->begin, phoneHit->end, warpX,
+              warpY, nowMs
+          );
+          if (m_phoneDwellTick == 0) {
+            m_phoneDwellTick = g_timeout_add(30, phoneEdgeTick, this);
+          }
+          LOG_INFO("phone edge pending dwell for %s", phoneHit->phoneId.toUtf8().constData());
           return;
         }
         int releaseX = warpX;
@@ -1557,6 +1578,7 @@ void PortalInputCapture::handleActivated(
           releaseY -= kInset;
         }
         release(releaseX, releaseY);
+        PhoneEdgeHub::instance().notifyIndicator(phoneHit->phoneId, phoneHit->side, QStringLiteral("loading"));
         PhoneEdgeHub::instance().notifyHit({phoneHit->phoneId, phoneHit->side, warpX, warpY});
         LOG_INFO("phone edge released input capture for %s", phoneHit->phoneId.toUtf8().constData());
         return;
@@ -1600,11 +1622,117 @@ void PortalInputCapture::handleActivated(
 #endif
 }
 
+bool PortalInputCapture::phoneEdgePending() const
+{
+  return m_phoneDwell.pending();
+}
+
+void PortalInputCapture::notePhoneEdgeMotion(double dx, double dy)
+{
+  if (!m_phoneDwell.pending()) {
+    return;
+  }
+  applyPhoneEdgeAction(m_phoneDwell.onMotion(dx, dy, g_get_monotonic_time() / 1000));
+}
+
+void PortalInputCapture::notePhoneEdgeCancel()
+{
+  if (!m_phoneDwell.pending()) {
+    return;
+  }
+  applyPhoneEdgeAction(m_phoneDwell.onCancelInput());
+}
+
+void PortalInputCapture::notePhoneEdgeShift()
+{
+  if (!m_phoneDwell.pending()) {
+    return;
+  }
+  applyPhoneEdgeAction(m_phoneDwell.onShift());
+}
+
+gboolean PortalInputCapture::phoneEdgeTick(gpointer data)
+{
+  auto *self = static_cast<PortalInputCapture *>(data);
+  if (!self->m_phoneDwell.pending()) {
+    self->m_phoneDwellTick = 0;
+    return G_SOURCE_REMOVE;
+  }
+  if (PhoneEdgeHub::instance().shiftHeld()) {
+    self->notePhoneEdgeShift();
+  } else {
+    self->applyPhoneEdgeAction(self->m_phoneDwell.onTick(g_get_monotonic_time() / 1000));
+  }
+  if (!self->m_phoneDwell.pending()) {
+    self->m_phoneDwellTick = 0;
+    return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
+}
+
+void PortalInputCapture::cancelPhoneEdgePending()
+{
+  if (!m_phoneDwell.pending()) {
+    return;
+  }
+  applyPhoneEdgeAction(m_phoneDwell.onCancelInput());
+}
+
+void PortalInputCapture::applyPhoneEdgeAction(const deskflow::PhoneEdgeDwellDecision &decision)
+{
+  if (decision.action == deskflow::PhoneEdgeDwellAction::None) {
+    return;
+  }
+  const QString phoneId = QString::fromStdString(decision.phoneId);
+  const int side = decision.side;
+  const int x = decision.x;
+  const int y = decision.y;
+  if (decision.action == deskflow::PhoneEdgeDwellAction::ShowDwell) {
+    PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QStringLiteral("dwell"));
+    return;
+  }
+  if (m_phoneDwellTick != 0) {
+    g_source_remove(m_phoneDwellTick);
+    m_phoneDwellTick = 0;
+  }
+  if (decision.action == deskflow::PhoneEdgeDwellAction::PassThrough) {
+    PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QString());
+    m_computer->warpCursor(x, y);
+    PhoneEdgeHub::instance().notifyPass(phoneId, x, y);
+    m_phoneDwell.clear();
+    return;
+  }
+  int releaseX = x;
+  int releaseY = y;
+  constexpr int kInset = 24;
+  if (side == 0) {
+    releaseX += kInset;
+  } else if (side == 1) {
+    releaseX -= kInset;
+  } else if (side == 2) {
+    releaseY += kInset;
+  } else {
+    releaseY -= kInset;
+  }
+  release(releaseX, releaseY);
+  if (decision.action == deskflow::PhoneEdgeDwellAction::OpenPhone) {
+    PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QStringLiteral("loading"));
+    PhoneEdgeHub::instance().notifyHit({phoneId, side, x, y});
+  } else {
+    PhoneEdgeHub::instance().notifyIndicator(phoneId, side, QString());
+  }
+  m_phoneDwell.clear();
+}
+
 void PortalInputCapture::handleDeactivated(
     const XdpInputCaptureSession *, const std::uint32_t activationId, const GVariant *
 )
 {
   LOG_DEBUG("cb deactivated, id=%i", activationId);
+  if (m_phoneDwell.pending() && activationId == m_phoneDwell.activationId()) {
+    const auto decision = m_phoneDwell.onDeactivated(activationId);
+    PhoneEdgeHub::instance().notifyIndicator(QString::fromStdString(decision.phoneId), decision.side, QString());
+  }
   const bool wasCaptured = m_recovery.captured();
   m_recovery.setDeactivated(activationId);
   if (wasCaptured && !m_recovery.captured()) {
@@ -1999,6 +2127,13 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
     );
   } else {
     LOG_WARN("no input capture pointer barriers found");
+  }
+
+  {
+    std::lock_guard lock(m_edgeMutex);
+    m_appliedSwitchEdges = m_switchEdges;
+    m_appliedPhoneEdges = PhoneEdgeHub::instance().edges();
+    m_barriersApplied = true;
   }
 }
 

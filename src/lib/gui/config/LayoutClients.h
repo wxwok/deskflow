@@ -76,6 +76,19 @@ void unregisterComputer(const QString &name);
 
 QList<LayoutMonitor> parseMonitorBody(const QString &body);
 QList<LayoutMonitor> reportedMonitors(const QString &computerName);
+//! True for a legacy unnamed 1×1 placeholder, such as `,0,0,1,1`.
+bool isPlaceholderMonitorBody(const QString &body);
+//! Keep a previously saved geometry when the incoming body is empty or a placeholder.
+QString usableReportedGeometryBody(const QString &incoming, const QString &existing);
+
+struct ActiveMonitorLayout
+{
+  QList<LayoutComputer> layout;
+  bool ok = true;
+};
+
+//! Load the active layout from the external server file or the internal config, then merge reported geometry.
+ActiveMonitorLayout loadActiveMonitorLayout(const ServerConfig &config);
 
 //! Replace operating-system rectangles and keep saved virtual places by monitor name.
 QList<LayoutMonitor> mergeReportedMonitors(const QList<LayoutMonitor> &previous, const QList<LayoutMonitor> &reported);

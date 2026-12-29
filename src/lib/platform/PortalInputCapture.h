@@ -8,9 +8,12 @@
 
 #pragma once
 
+#include "common/PhoneEdgeDwell.h"
+#include "common/PhoneEdgeLink.h"
 #include "deskflow/MonitorGeometry.h"
 #include "mt/Thread.h"
 #include "platform/EiComputer.h"
+#include "platform/InputCaptureBarriers.h"
 #include "platform/InputCaptureRecovery.h"
 
 #include <QByteArray>
@@ -71,6 +74,10 @@ public:
   {
     return m_recovery.captured();
   }
+  bool phoneEdgePending() const;
+  void notePhoneEdgeMotion(double dx, double dy);
+  void notePhoneEdgeCancel();
+  void notePhoneEdgeShift();
 
 private:
   void glibThread(const void *);
@@ -90,6 +97,9 @@ private:
   void scheduleBarrierRetry();
   void scheduleDeferredBarrierApply();
   void onCaptureBecameIdle();
+  void applyPhoneEdgeAction(const deskflow::PhoneEdgeDwellDecision &decision);
+  void cancelPhoneEdgePending();
+  static gboolean phoneEdgeTick(gpointer data);
   /// Release a live grab and Close the portal session. Safe to call once.
   void releaseAndCloseSession();
 
@@ -227,6 +237,8 @@ private:
   InputCaptureRecovery m_recovery;
   // Kept in sync with m_recovery for the portal calls that still want the id.
   std::uint32_t m_activationId = 0;
+  deskflow::PhoneEdgeDwellSession m_phoneDwell;
+  guint m_phoneDwellTick = 0;
   guint m_releaseIdle = 0;
   std::shared_ptr<CaptureRelease> m_releaseJob;
   guint m_barrierRetry = 0;
@@ -241,6 +253,9 @@ private:
   std::vector<guint> m_phoneBarrierIds;
   mutable std::mutex m_edgeMutex;
   std::vector<deskflow::EdgeSpan> m_switchEdges;
+  std::vector<deskflow::EdgeSpan> m_appliedSwitchEdges;
+  std::vector<deskflow::PhonePortalEdge> m_appliedPhoneEdges;
+  bool m_barriersApplied = false;
   bool m_monitorEdges = false;
   bool m_rebuildQueued = false;
   guint m_rebuildIdle = 0;

@@ -38,6 +38,7 @@ struct BezelHelperCommand
   int autoHideDelayMs = 3000;
   bool popupOpen = false;
   QList<PhoneApp> apps;
+  QString indicatorMode;
 };
 
 struct BezelHelperEvent
@@ -53,6 +54,8 @@ struct BezelHelperEvent
   int autoHideDelayMs = 0;
 };
 
+bool sameBezelHelperPayload(const BezelHelperCommand &left, const BezelHelperCommand &right);
+bool sameBezelHelperTheme(const BezelHelperCommand &left, const BezelHelperCommand &right);
 QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command);
 std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &line);
 QByteArray encodeBezelHelperEvent(const BezelHelperEvent &event);

@@ -12,6 +12,23 @@
 
 namespace deskflow::phone {
 
+bool sameBezelHelperTheme(const BezelHelperCommand &left, const BezelHelperCommand &right)
+{
+  return left.colorScheme == right.colorScheme && left.windowColor == right.windowColor &&
+         left.windowTextColor == right.windowTextColor && left.buttonColor == right.buttonColor &&
+         left.buttonTextColor == right.buttonTextColor && left.midColor == right.midColor;
+}
+
+bool sameBezelHelperPayload(const BezelHelperCommand &left, const BezelHelperCommand &right)
+{
+  return left.phoneId == right.phoneId && left.title == right.title && left.geometry == right.geometry &&
+         left.video == right.video && left.side == right.side && left.phoneTitle == right.phoneTitle &&
+         sameBezelHelperTheme(left, right) && left.pinned == right.pinned && left.muted == right.muted &&
+         left.battery == right.battery && left.batteryCharging == right.batteryCharging &&
+         left.hideMode == right.hideMode && left.autoHideDelayMs == right.autoHideDelayMs &&
+         left.popupOpen == right.popupOpen && left.apps == right.apps;
+}
+
 namespace {
 
 QJsonArray appsToJson(const QList<PhoneApp> &apps)
@@ -156,6 +173,7 @@ QByteArray encodeBezelHelperCommand(const BezelHelperCommand &command)
   object.insert(QStringLiteral("autoHideDelayMs"), command.autoHideDelayMs);
   object.insert(QStringLiteral("popupOpen"), command.popupOpen);
   object.insert(QStringLiteral("apps"), appsToJson(command.apps));
+  object.insert(QStringLiteral("indicatorMode"), command.indicatorMode);
   return compactLine(object);
 }
 
@@ -196,6 +214,7 @@ std::optional<BezelHelperCommand> decodeBezelHelperCommand(const QByteArray &lin
   command.autoHideDelayMs = clampPhoneAutoHideDelayMs(object->value(QStringLiteral("autoHideDelayMs")).toInt(3000));
   command.popupOpen = object->value(QStringLiteral("popupOpen")).toBool();
   command.apps = appsFromJson(object->value(QStringLiteral("apps")).toArray());
+  command.indicatorMode = object->value(QStringLiteral("indicatorMode")).toString();
   return command;
 }
 

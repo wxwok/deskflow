@@ -10,8 +10,10 @@
 #include "gui/phone/HotEdgeBar.h"
 #include "gui/phone/PhoneBezel.h"
 #include "gui/phone/PhoneBezelProtocol.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
+#include "platform/InputCaptureBarriers.h"
 
 #include <QApplication>
 #include <QDir>
@@ -28,6 +30,7 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTest>
+#include <QWheelEvent>
 
 #include <optional>
 
@@ -156,6 +159,22 @@ private Q_SLOTS:
   void phoneBridgeDetectsComputersOnOppositeSides();
   void phoneEdgeHitPopsThenPassesThroughOrHonorsShift();
   void pinnedBridgedPhoneKeepsItsHotEdgeArmed();
+  void phoneRuntimeFlagsUpdateWithoutBarrierNotifications();
+  void foreignScrcpyIsNotAdoptedAndTcpipSerialMatches();
+  void wirelessActivationSpawnsOwnedScrcpyAfterReset();
+  void rapidScrcpyExitDuringPresentKeepsDockGeometrySane();
+  void prewarmHideRetriesUntilTheWindowIsUnmapped();
+  void concurrentPrewarmHideWatchesStayIndependentAndCatchLateMaps();
+  void wholeBezelScrollsFromPinToDropWhenCapped();
+  void identicalBezelUpdatesDoNotRebuildOrResetScroll();
+  void changedAppsStayInsideTheScrollContentAndKeepScroll();
+  void edgeIndicatorShowsAnimatesAndHidesOnEverySide();
+  void mixedDpiWaylandRectsMapToUniformXwaylandDesktop();
+  void dockedPhoneLeavesTheHotEdgeBarUncoveredOnEverySide();
+  void persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates();
+  void stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved();
+  void hiddenPhoneEdgeIsNotVisibleAndDwellOpensAgain();
+  void identicalSwitchEdgesDoNotReapplyCaptureBarriers();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -419,8 +438,8 @@ void PhoneLogicTests::dockStaysOnTheEdgeWhenTheAspectChanges()
   const QRect monitor(0, 0, 1920, 1080);
   const auto tall = dockOnMonitor(monitor, ScreenEdge::Left, 1080, 2640, 0.4, 56);
   const auto wide = dockOnMonitor(monitor, ScreenEdge::Left, 2640, 1080, 0.4, 56);
-  QCOMPARE(tall.video.left(), monitor.left());
-  QCOMPARE(wide.video.left(), monitor.left());
+  QCOMPARE(tall.video.left(), monitor.left() + phoneHotEdgeReservePx());
+  QCOMPARE(wide.video.left(), monitor.left() + phoneHotEdgeReservePx());
   QVERIFY(tall.video.height() > tall.video.width());
   QVERIFY(wide.video.width() > wide.video.height());
   QVERIFY(tall.bezel.left() >= tall.video.right());
@@ -1178,7 +1197,7 @@ void PhoneLogicTests::waylandTopRightTriggerDocksFlushAndKeepsTheBezelInside()
   const auto dock = placePhoneDock(monitor, work, ScreenEdge::Top, 1080, 2280, trigger, 148);
   const auto centered = dockOnMonitor(work, ScreenEdge::Top, 1080, 2280, 0.5, 148);
   QVERIFY(dock.video.left() != centered.video.left());
-  QCOMPARE(dock.video.top(), work.top());
+  QCOMPARE(dock.video.top(), work.top() + phoneHotEdgeReservePx());
   QCOMPARE(dock.video.right(), work.right());
   QVERIFY(dock.video.right() != work.center().x());
   QCOMPARE(dock.bezel.right() + 1, dock.video.left());
@@ -1723,7 +1742,6 @@ void PhoneLogicTests::pinnedAppsGrowTheBezelAndScrollWhenCapped()
   QVERIFY(hide != nullptr);
   QVERIFY(hide->isVisible());
   QVERIFY(roomy.appsScrollArea() != nullptr);
-  QCOMPARE(roomy.appsScrollArea()->verticalScrollBar()->maximum(), 0);
   QCOMPARE(roomy.findChildren<QPushButton *>(QStringLiteral("phone-app")).size(), 7);
   Q_UNUSED(drop);
 
@@ -1739,11 +1757,13 @@ void PhoneLogicTests::pinnedAppsGrowTheBezelAndScrollWhenCapped()
   checkButtons(capped);
   auto *cappedHide = capped.findChild<QPushButton *>(QStringLiteral("phone-hide"));
   QVERIFY(cappedHide != nullptr);
-  QVERIFY(cappedHide->isVisible());
   QVERIFY(cappedHide->height() >= capped.fontMetrics().height() + 8);
   QVERIFY(capped.appsScrollArea() != nullptr);
   QVERIFY(capped.appsScrollArea()->verticalScrollBar()->maximum() > 0);
   QVERIFY(capped.appsScrollArea()->isVisible());
+  capped.appsScrollArea()->verticalScrollBar()->setValue(capped.appsScrollArea()->verticalScrollBar()->maximum());
+  QApplication::processEvents();
+  QVERIFY(cappedHide->isVisible());
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()
@@ -1893,6 +1913,634 @@ void PhoneLogicTests::pinnedBridgedPhoneKeepsItsHotEdgeArmed()
   QVERIFY(phonePassThroughGraceMs() >= 400);
   QVERIFY(phonePassThroughGraceActive(1000, 800));
   QVERIFY(!phonePassThroughGraceActive(1300, 800));
+}
+
+void PhoneLogicTests::phoneRuntimeFlagsUpdateWithoutBarrierNotifications()
+{
+  auto &hub = deskflow::PhoneEdgeHub::instance();
+  int notifications = 0;
+  hub.setChangedHandler([&notifications] { ++notifications; });
+
+  deskflow::PhonePortalEdge edge;
+  edge.phoneId = QStringLiteral("2c58e618dc0b7ece");
+  edge.side = 1;
+  edge.position = 1919;
+  edge.begin = 100;
+  edge.end = 800;
+  edge.bridgeTarget = QStringLiteral("sp7");
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 1);
+
+  edge.visible = true;
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 1);
+  QVERIFY(hub.edges().front().visible);
+  QVERIFY(!hub.edges().front().pinned);
+
+  edge.pinned = true;
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 1);
+  QVERIFY(hub.edges().front().pinned);
+  QVERIFY(deskflow::samePhoneBarrierGeometry(hub.edges(), {edge}));
+
+  edge.end = 900;
+  hub.setEdges({edge});
+  QCOMPARE(notifications, 2);
+
+  hub.setEdges({});
+  hub.setChangedHandler({});
+}
+
+void PhoneLogicTests::foreignScrcpyIsNotAdoptedAndTcpipSerialMatches()
+{
+  const QString foreign = QStringLiteral("scrcpy --tcpip=s9:5555 --window-title=ScrCpy Galaxy S9 wifi");
+  QVERIFY(scrcpyCommandOwnsSerial(foreign, QStringLiteral("s9:5555")));
+  QVERIFY(scrcpyCommandOwnsSerial(QStringLiteral("scrcpy --tcpip=s9 --keyboard=uhid"), QStringLiteral("s9:5555")));
+  QVERIFY(scrcpyCommandOwnsSerial(QStringLiteral("scrcpy --tcpip s9:5555"), QStringLiteral("s9")));
+  QVERIFY(!scrcpyCommandIsDeskflowManaged(foreign, QStringLiteral("2c58e618dc0b7ece")));
+  QVERIFY(!shouldAdoptRunningScrcpy(foreign, QStringLiteral("s9:5555"), QStringLiteral("2c58e618dc0b7ece")));
+
+  const QString owned =
+      QStringLiteral("scrcpy -s s9:5555 --keyboard=uhid --window-title=Galaxy S9 [deskflow-phone-2c58e618dc0b7ece]");
+  QVERIFY(shouldAdoptRunningScrcpy(owned, QStringLiteral("s9:5555"), QStringLiteral("2c58e618dc0b7ece")));
+}
+
+void PhoneLogicTests::wirelessActivationSpawnsOwnedScrcpyAfterReset()
+{
+  SessionState adopted;
+  adopted.phase = SessionPhase::Visible;
+  const auto reset = resetDeadScrcpySession(adopted, false);
+  QCOMPARE(reset.phase, SessionPhase::Idle);
+  QCOMPARE(reduceSession(reset, SessionConfig{}, SessionEvent::EdgeEntered).action, SessionAction::SpawnVisible);
+
+  const QString foreign = QStringLiteral("scrcpy --tcpip=s9:5555 --window-title=ScrCpy Galaxy S9 wifi");
+  QVERIFY(!shouldAdoptRunningScrcpy(foreign, QStringLiteral("s9:5555"), QStringLiteral("2c58e618dc0b7ece")));
+  ScrcpyRequest request;
+  request.serial = QStringLiteral("s9:5555");
+  request.phoneId = QStringLiteral("2c58e618dc0b7ece");
+  request.windowTitle = scrcpyWindowTitle(request.phoneId, QStringLiteral("Galaxy S9"));
+  request.placeWindow = true;
+  request.x = 148;
+  request.y = 0;
+  request.width = 839;
+  request.height = 1725;
+  const auto args = scrcpyArguments(request);
+  QVERIFY(args.contains(QStringLiteral("-s")));
+  QVERIFY(args.contains(QStringLiteral("s9:5555")));
+  QVERIFY(args.join(QLatin1Char(' ')).contains(scrcpyWindowMatch(request.phoneId)));
+}
+
+void PhoneLogicTests::rapidScrcpyExitDuringPresentKeepsDockGeometrySane()
+{
+  const QRect sane = sanitizedPhoneDockRect(QRect(148, 0, 839, 1725));
+  QCOMPARE(sane, QRect(148, 0, 839, 1725));
+  QVERIFY(!sanitizedPhoneDockRect(QRect(0, 0, -839, 1725)).isValid());
+  QVERIFY(!sanitizedPhoneDockRect(QRect(0, 0, 1 << 30, 1725)).isValid());
+  QVERIFY(!sanitizedPhoneDockRect(QRect()).isValid());
+  QVERIFY(presentMoveShouldRetry(false, 1));
+  QVERIFY(!presentMoveShouldRetry(true, 1));
+  QVERIFY(!presentMoveShouldRetry(false, 8));
+}
+
+void PhoneLogicTests::prewarmHideRetriesUntilTheWindowIsUnmapped()
+{
+  const QRect hidden = hiddenScrcpyPlacement(QRect(1920, 0, 1920, 1080));
+  QCOMPARE(hidden, QRect(1928, 8, 200, 400));
+  QVERIFY(hidden.x() != -32000);
+  QVERIFY(hidden.y() != -32000);
+
+  ScrcpyRequest request;
+  request.phoneId = QStringLiteral("R3CM4006YGJ");
+  request.placeWindow = true;
+  request.x = hidden.x();
+  request.y = hidden.y();
+  request.width = hidden.width();
+  request.height = hidden.height();
+  const auto args = scrcpyArguments(request).join(QLatin1Char(' '));
+  QVERIFY(args.contains(QStringLiteral("--window-x=1928")));
+  QVERIFY(args.contains(QStringLiteral("--window-y=8")));
+  QVERIFY(!args.contains(QStringLiteral("-32000")));
+
+  QVERIFY(prewarmHideShouldRetry(false, false, 0));
+  QVERIFY(prewarmHideShouldRetry(false, false, 2400));
+  QVERIFY(prewarmHideShouldRetry(false, false, 14999));
+  QVERIFY(!prewarmHideShouldRetry(true, false, 80));
+  QVERIFY(!prewarmHideShouldRetry(false, true, 80));
+  QVERIFY(!prewarmHideShouldRetry(false, false, 15000));
+  QCOMPARE(
+      xdotoolSearchWindowArgs(QStringLiteral("deskflow-phone-R3CM4006YGJ"), true),
+      QStringList(
+          {QStringLiteral("search"), QStringLiteral("--onlyvisible"), QStringLiteral("--name"),
+           QStringLiteral("deskflow-phone-R3CM4006YGJ")}
+      )
+  );
+}
+
+void PhoneLogicTests::concurrentPrewarmHideWatchesStayIndependentAndCatchLateMaps()
+{
+  struct Watch
+  {
+    QString id;
+    int generation = 1;
+    int elapsedMs = 0;
+    bool processAlive = true;
+    bool presentRequested = false;
+    bool visible = false;
+    bool unmappedVisible = false;
+    PrewarmHideStep last = PrewarmHideStep::Retry;
+  };
+
+  auto tick = [](Watch &watch, bool visibleNow) {
+    watch.visible = visibleNow;
+    watch.last = prewarmHideStep(watch.processAlive, watch.presentRequested, watch.visible, watch.elapsedMs);
+    if (watch.last == PrewarmHideStep::UnmapVisible) {
+      watch.visible = false;
+      watch.unmappedVisible = true;
+    }
+  };
+
+  Watch s10{QStringLiteral("R3CM4006YGJ")};
+  Watch s9{QStringLiteral("2c58e618dc0b7ece")};
+  Watch flip{QStringLiteral("R5CWB21DYYX")};
+
+  // t=0: windows exist but are still unmapped, so --onlyvisible finds nothing.
+  tick(s10, false);
+  tick(s9, false);
+  tick(flip, true);
+  QCOMPARE(s10.last, PrewarmHideStep::Retry);
+  QCOMPARE(s9.last, PrewarmHideStep::Retry);
+  QCOMPARE(flip.last, PrewarmHideStep::UnmapVisible);
+  QVERIFY(flip.unmappedVisible);
+  QVERIFY(!s10.unmappedVisible);
+  QVERIFY(!s9.unmappedVisible);
+
+  // Late first frames must not be treated as already hidden.
+  s10.elapsedMs = 1800;
+  s9.elapsedMs = 4200;
+  tick(s10, true);
+  tick(s9, false);
+  QCOMPARE(s10.last, PrewarmHideStep::UnmapVisible);
+  QCOMPARE(s9.last, PrewarmHideStep::Retry);
+  QVERIFY(s10.unmappedVisible);
+  QVERIFY(!s9.unmappedVisible);
+
+  s9.elapsedMs = 5100;
+  tick(s9, true);
+  QCOMPARE(s9.last, PrewarmHideStep::UnmapVisible);
+  QVERIFY(s9.unmappedVisible);
+
+  // One phone presenting or exiting must not stop the others.
+  s10.presentRequested = true;
+  flip.processAlive = false;
+  s10.elapsedMs = 5200;
+  s9.elapsedMs = 5200;
+  flip.elapsedMs = 5200;
+  tick(s10, true);
+  tick(s9, true);
+  tick(flip, true);
+  QCOMPARE(s10.last, PrewarmHideStep::Abort);
+  QCOMPARE(s9.last, PrewarmHideStep::UnmapVisible);
+  QCOMPARE(flip.last, PrewarmHideStep::Abort);
+
+  s9.elapsedMs = 15000;
+  tick(s9, false);
+  QCOMPARE(s9.last, PrewarmHideStep::FinishReady);
+  QVERIFY(s9.generation == 1);
+  QVERIFY(s10.generation == 1);
+  QVERIFY(flip.generation == 1);
+}
+
+void PhoneLogicTests::wholeBezelScrollsFromPinToDropWhenCapped()
+{
+  const auto makeApps = [](int count) {
+    QList<PhoneApp> apps;
+    for (int index = 0; index < count; ++index) {
+      apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+    }
+    return apps;
+  };
+  const auto exercise = [&](int appCount) {
+    PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+    bezel.setMaximumBezelHeight(420);
+    bezel.setApps(makeApps(appCount));
+    bezel.show();
+    QApplication::processEvents();
+    bezel.resize(bezel.compactSize());
+    QApplication::processEvents();
+    QCOMPARE(bezel.height(), 420);
+    auto *scroll = bezel.contentScrollArea();
+    QVERIFY(scroll != nullptr);
+    QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+    auto *pin = bezel.findChild<QPushButton *>(QStringLiteral("phone-pin"));
+    auto *hide = bezel.findChild<QPushButton *>(QStringLiteral("phone-hide"));
+    auto *drop = bezel.findChild<QLabel *>(QStringLiteral("phone-drop"));
+    QVERIFY(pin != nullptr);
+    QVERIFY(hide != nullptr);
+    QVERIFY(drop != nullptr);
+    QCOMPARE(pin->height(), bezel.fontMetrics().height() + 8);
+    QCOMPARE(hide->height(), bezel.fontMetrics().height() + 8);
+    scroll->verticalScrollBar()->setValue(0);
+    QApplication::processEvents();
+    QVERIFY(pin->visibleRegion().boundingRect().height() > 0);
+    scroll->ensureWidgetVisible(drop);
+    QApplication::processEvents();
+    QVERIFY(scroll->verticalScrollBar()->value() > 0);
+    QVERIFY(drop->visibleRegion().boundingRect().height() > 0);
+    QVERIFY(hide->visibleRegion().boundingRect().height() > 0);
+
+    scroll->verticalScrollBar()->setValue(0);
+    QApplication::processEvents();
+    const int before = scroll->verticalScrollBar()->value();
+    QWheelEvent wheel(
+        QPointF(8, 8), pin->mapToGlobal(QPoint(8, 8)), QPoint(0, -120), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+        Qt::NoScrollPhase, false
+    );
+    QApplication::sendEvent(pin, &wheel);
+    QApplication::processEvents();
+    QVERIFY(scroll->verticalScrollBar()->value() > before);
+  };
+  exercise(0);
+  exercise(7);
+}
+
+void PhoneLogicTests::identicalBezelUpdatesDoNotRebuildOrResetScroll()
+{
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  QList<PhoneApp> apps;
+  for (int index = 0; index < 8; ++index) {
+    apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+  }
+  bezel.setMaximumBezelHeight(420);
+  bezel.setApps(apps);
+  bezel.show();
+  bezel.resize(bezel.compactSize());
+  QApplication::processEvents();
+  const auto buttons = bezel.findChildren<QPushButton *>(QStringLiteral("phone-app"));
+  QCOMPARE(buttons.size(), 8);
+  QList<QPushButton *> pointers = buttons;
+  auto *scroll = bezel.contentScrollArea();
+  QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+  scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum() / 2);
+  const int kept = scroll->verticalScrollBar()->value();
+  QVERIFY(kept > 0);
+  bezel.setApps(apps);
+  bezel.setApps(apps);
+  QApplication::processEvents();
+  QCOMPARE(bezel.findChildren<QPushButton *>(QStringLiteral("phone-app")), pointers);
+  QCOMPARE(scroll->verticalScrollBar()->value(), kept);
+
+  bezel.hide();
+  QVERIFY(!bezel.isVisible());
+  bezel.setApps(apps);
+  QVERIFY(!bezel.isVisible());
+  QVERIFY(!phoneHelperUpdateMayShowBezel(false, false));
+  QVERIFY(phoneHelperUpdateMayShowBezel(true, false));
+  BezelHelperCommand first;
+  first.phoneId = QStringLiteral("R3CM4006YGJ");
+  first.battery = 40;
+  first.apps = apps;
+  BezelHelperCommand same = first;
+  same.cmd = QStringLiteral("update");
+  QVERIFY(sameBezelHelperPayload(first, same));
+  same.battery = 41;
+  QVERIFY(!sameBezelHelperPayload(first, same));
+}
+
+void PhoneLogicTests::changedAppsStayInsideTheScrollContentAndKeepScroll()
+{
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  QList<PhoneApp> apps;
+  for (int index = 0; index < 8; ++index) {
+    apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+  }
+  bezel.setMaximumBezelHeight(420);
+  bezel.setApps(apps);
+  bezel.show();
+  bezel.resize(bezel.compactSize());
+  QApplication::processEvents();
+  auto *scroll = bezel.contentScrollArea();
+  scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+  const int kept = scroll->verticalScrollBar()->value();
+  QVERIFY(kept > 0);
+  apps.append(PhoneApp{QStringLiteral("com.example.extra"), QStringLiteral("Extra")});
+  bezel.setApps(apps);
+  QApplication::processEvents();
+  const auto buttons = bezel.findChildren<QPushButton *>(QStringLiteral("phone-app"));
+  QCOMPARE(buttons.size(), 9);
+  for (auto *button : buttons) {
+    QVERIFY(button->parentWidget() != &bezel);
+    QVERIFY(bezel.contentWidget()->isAncestorOf(button));
+  }
+  QVERIFY(scroll->verticalScrollBar()->value() <= scroll->verticalScrollBar()->maximum());
+  QVERIFY(scroll->verticalScrollBar()->value() > 0);
+  Q_UNUSED(kept);
+}
+
+void PhoneLogicTests::edgeIndicatorShowsAnimatesAndHidesOnEverySide()
+{
+  PhoneEdgeIndicator indicator;
+  const int sides[] = {0, 1, 2, 3};
+  for (const int side : sides) {
+    const QRect rect = phoneEdgeIndicatorRect(side, side < 2 ? 100 : 50, 10, 210);
+    QVERIFY(rect.isValid());
+    if (side < 2) {
+      QCOMPARE(rect.width(), phoneHotEdgeBarThickness());
+      QCOMPARE(rect.height(), 200);
+    } else {
+      QCOMPARE(rect.height(), phoneHotEdgeBarThickness());
+      QCOMPARE(rect.width(), 200);
+    }
+    indicator.showIndicator(rect, side, QStringLiteral("idle"));
+    QApplication::processEvents();
+    QVERIFY(indicator.isVisible());
+    QVERIFY(!indicator.animating());
+    QCOMPARE(indicator.mode(), QStringLiteral("idle"));
+    indicator.showIndicator(rect, side, QStringLiteral("dwell"));
+    QApplication::processEvents();
+    QVERIFY(indicator.isVisible());
+    QVERIFY(indicator.animating());
+    QVERIFY(
+        !indicator.windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus) ||
+        indicator.testAttribute(Qt::WA_ShowWithoutActivating)
+    );
+    QVERIFY(indicator.testAttribute(Qt::WA_TransparentForMouseEvents));
+    QVERIFY(indicator.windowFlags().testFlag(Qt::WindowTransparentForInput));
+    QCOMPARE(indicator.mode(), QStringLiteral("dwell"));
+    indicator.showIndicator(rect, side, QStringLiteral("loading"));
+    QCOMPARE(indicator.mode(), QStringLiteral("loading"));
+    indicator.showIndicator(rect, side, QStringLiteral("idle"));
+    QVERIFY(indicator.isVisible());
+    QCOMPARE(indicator.mode(), QStringLiteral("idle"));
+    QVERIFY(!indicator.animating());
+    indicator.hideIndicator();
+    QVERIFY(!indicator.isVisible());
+    QVERIFY(!indicator.animating());
+  }
+}
+
+void PhoneLogicTests::mixedDpiWaylandRectsMapToUniformXwaylandDesktop()
+{
+  const QList<QRect> logical = {
+      QRect(4152, 840, 1920, 1080),
+      QRect(1709, 1920, 1920, 1080),
+      QRect(1080, 192, 3072, 1728),
+      QRect(0, 0, 1080, 1920),
+  };
+  const QList<qreal> ratios = {1.0, 2.0, 2.0, 1.0};
+  const qreal scale = xwaylandScaleForPixelRatios(ratios);
+  QCOMPARE(scale, 2.0);
+
+  const QList<QRect> fallback = xwaylandMonitorsFromLogical(logical, scale);
+  QCOMPARE(fallback.at(0), QRect(8304, 1680, 3840, 2160));
+  QCOMPARE(fallback.at(1), QRect(3418, 3840, 3840, 2160));
+  QCOMPARE(fallback.at(2), QRect(2160, 384, 6144, 3456));
+  QCOMPARE(fallback.at(3), QRect(0, 0, 2160, 3840));
+
+  const QString xrandr = QStringLiteral(
+      "Screen 0: minimum 16 x 16, current 12144 x 6000, maximum 32767 x 32767\n"
+      "HDMI-1 connected 2160x3840+0+0 (normal left inverted right x axis y axis) 600mm x 340mm\n"
+      "DP-1 connected 6144x3456+2160+384 (normal left inverted right x axis y axis) 700mm x 390mm\n"
+      "eDP-1 connected primary 3840x2160+3418+3840 (normal left inverted right x axis y axis) 340mm x 190mm\n"
+      "DP-5 connected 3840x2160+8304+1680 (normal left inverted right x axis y axis) 600mm x 340mm\n"
+  );
+  const QList<QRect> queried = parseXrandrMonitorGeometries(xrandr);
+  QCOMPARE(queried.size(), 4);
+  QVERIFY(queried.contains(QRect(8304, 1680, 3840, 2160)));
+  QVERIFY(queried.contains(QRect(2160, 384, 6144, 3456)));
+
+  const QRect dellDock = mapLogicalRectToXwaylandDesktop(QRect(4152, 840, 442, 1080), logical, queried, scale);
+  QCOMPARE(dellDock, QRect(8304, 1680, 884, 2160));
+  const QRect dellTop = mapLogicalRectToXwaylandDesktop(QRect(4152, 840, 1080, 8), logical, queried, scale);
+  QCOMPARE(dellTop, QRect(8304, 1680, 2160, 16));
+  const QRect samsungRight = mapLogicalRectToXwaylandDesktop(QRect(4144, 192, 8, 648), logical, queried, scale);
+  QCOMPARE(samsungRight, QRect(8288, 384, 16, 1296));
+
+  const QRect dellDockFallback = mapLogicalRectToXwaylandDesktop(QRect(4152, 840, 442, 1080), logical, {}, scale);
+  QCOMPARE(dellDockFallback, QRect(8304, 1680, 884, 2160));
+  const QRect samsungRightFallback =
+      mapLogicalRectToXwaylandDesktop(QRect(4144, 192, 8, 648), logical, fallback, scale);
+  QCOMPARE(samsungRightFallback, QRect(8288, 384, 16, 1296));
+}
+
+void PhoneLogicTests::dockedPhoneLeavesTheHotEdgeBarUncoveredOnEverySide()
+{
+  const QRect monitor(1080, 192, 3072, 1728);
+  const QRect work(1080, 224, 3072, 1696);
+  const int thickness = phoneHotEdgeBarThickness();
+  const ScreenEdge sides[] = {ScreenEdge::Left, ScreenEdge::Right, ScreenEdge::Top, ScreenEdge::Bottom};
+  for (const ScreenEdge side : sides) {
+    const auto dock = placePhoneDock(monitor, work, side, 1080, 2280, work.center(), 148);
+    QRect bar;
+    switch (side) {
+    case ScreenEdge::Left:
+      bar = phoneEdgeIndicatorRect(0, monitor.left(), monitor.top(), monitor.top() + monitor.height(), thickness);
+      QCOMPARE(dock.combined.left() >= work.left() + phoneHotEdgeReservePx(), true);
+      break;
+    case ScreenEdge::Right:
+      bar = phoneEdgeIndicatorRect(
+          1, monitor.left() + monitor.width() - 1, monitor.top(), monitor.top() + monitor.height(), thickness
+      );
+      QCOMPARE(dock.combined.right() <= work.right() - phoneHotEdgeReservePx(), true);
+      break;
+    case ScreenEdge::Top:
+      bar = phoneEdgeIndicatorRect(2, monitor.top(), monitor.left(), monitor.left() + monitor.width(), thickness);
+      QCOMPARE(dock.combined.top() >= work.top() + phoneHotEdgeReservePx(), true);
+      break;
+    case ScreenEdge::Bottom:
+      bar = phoneEdgeIndicatorRect(
+          3, monitor.top() + monitor.height() - 1, monitor.left(), monitor.left() + monitor.width(), thickness
+      );
+      QCOMPARE(dock.combined.bottom() <= work.bottom() - phoneHotEdgeReservePx(), true);
+      break;
+    }
+    QVERIFY(bar.isValid());
+    QVERIFY(!dock.video.intersects(bar));
+    QVERIFY(!dock.bezel.intersects(bar));
+    QVERIFY(!dock.combined.intersects(bar));
+    QVERIFY(work.contains(dock.video.topLeft()));
+    QVERIFY(dock.combined.left() >= work.left());
+    QVERIFY(dock.combined.top() >= work.top());
+    QVERIFY(dock.combined.right() <= work.right());
+    QVERIFY(dock.combined.bottom() <= work.bottom());
+  }
+}
+
+void PhoneLogicTests::persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates()
+{
+  PhoneEdgeBarBook book;
+  PhoneEdgeBar dell;
+  dell.phoneId = QStringLiteral("R5CWB21DYYX");
+  dell.side = 2;
+  dell.geometry = QRect(4152, 840, 1080, 6);
+  PhoneEdgeBar samsung;
+  samsung.phoneId = QStringLiteral("R5CWB21DYYX");
+  samsung.side = 1;
+  samsung.geometry = QRect(4146, 192, 6, 648);
+  book.sync({dell, samsung});
+  QCOMPARE(book.bars().size(), 2);
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("idle"));
+  QCOMPARE(book.mode(samsung.phoneId, samsung.side), QStringLiteral("idle"));
+
+  book.setMode(dell.phoneId, dell.side, QStringLiteral("dwell"));
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("dwell"));
+  QCOMPARE(book.mode(samsung.phoneId, samsung.side), QStringLiteral("idle"));
+
+  book.setMode(dell.phoneId, dell.side, QStringLiteral("loading"));
+  book.sync({dell, samsung});
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("loading"));
+  QCOMPARE(book.bars().size(), 2);
+
+  book.settle(dell.phoneId, dell.side);
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("idle"));
+  QVERIFY(book.contains(dell.phoneId, dell.side));
+  QVERIFY(book.contains(samsung.phoneId, samsung.side));
+
+  book.sync({samsung});
+  QVERIFY(!book.contains(dell.phoneId, dell.side));
+  QVERIFY(book.contains(samsung.phoneId, samsung.side));
+  QCOMPARE(book.bars().size(), 1);
+
+  book.clear();
+  QVERIFY(book.bars().isEmpty());
+
+  PhoneEdgeIndicator first;
+  PhoneEdgeIndicator second;
+  first.showIndicator(QRect(8304, 1680, 2160, 12), 2, QStringLiteral("idle"));
+  second.showIndicator(QRect(8288, 384, 12, 1296), 1, QStringLiteral("dwell"));
+  QApplication::processEvents();
+  QVERIFY(first.isVisible());
+  QVERIFY(second.isVisible());
+  QCOMPARE(first.mode(), QStringLiteral("idle"));
+  QCOMPARE(second.mode(), QStringLiteral("dwell"));
+  first.showIndicator(first.geometry(), 2, QStringLiteral("loading"));
+  QCOMPARE(first.mode(), QStringLiteral("loading"));
+  QVERIFY(second.isVisible());
+  first.showIndicator(first.geometry(), 2, QStringLiteral("idle"));
+  QVERIFY(first.isVisible());
+  QVERIFY(second.isVisible());
+  first.hideIndicator();
+  QVERIFY(!first.isVisible());
+  QVERIFY(second.isVisible());
+}
+
+void PhoneLogicTests::stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved()
+{
+  QCOMPARE(phoneEdgeSafetyTimeoutMs(QStringLiteral("dwell")), 2500);
+  QCOMPARE(phoneEdgeSafetyTimeoutMs(QStringLiteral("loading")), 8000);
+  QCOMPARE(phoneEdgeSafetyTimeoutMs(QStringLiteral("idle")), 0);
+
+  PhoneEdgeBarBook book;
+  PhoneEdgeBar bar;
+  bar.phoneId = QStringLiteral("R5CWB21DYYX");
+  bar.side = 1;
+  bar.mode = QStringLiteral("idle");
+  book.sync({bar});
+
+  PhoneEdgeSafetyWatch watch;
+  book.setMode(bar.phoneId, bar.side, QStringLiteral("dwell"));
+  const int dwellGeneration = watch.arm(bar.phoneId, bar.side, QStringLiteral("dwell"), 1000);
+  QVERIFY(dwellGeneration > 0);
+  QCOMPARE(watch.deadline(bar.phoneId, bar.side), 3500);
+  QCOMPARE(watch.arm(bar.phoneId, bar.side, QStringLiteral("dwell"), 1800), dwellGeneration);
+  QCOMPARE(watch.deadline(bar.phoneId, bar.side), 3500);
+  QVERIFY(watch.takeExpired(3499).isEmpty());
+  QCOMPARE(book.mode(bar.phoneId, bar.side), QStringLiteral("dwell"));
+
+  const auto dwellExpired = watch.takeExpired(3500);
+  QCOMPARE(dwellExpired.size(), 1);
+  book.settle(dwellExpired.first().phoneId, dwellExpired.first().side);
+  QCOMPARE(book.mode(bar.phoneId, bar.side), QStringLiteral("idle"));
+  QVERIFY(book.contains(bar.phoneId, bar.side));
+  QVERIFY(!watch.armed(bar.phoneId, bar.side));
+
+  book.setMode(bar.phoneId, bar.side, QStringLiteral("loading"));
+  watch.arm(bar.phoneId, bar.side, QStringLiteral("loading"), 4000);
+  QVERIFY(watch.takeExpired(11999).isEmpty());
+  const auto loadingExpired = watch.takeExpired(12000);
+  QCOMPARE(loadingExpired.size(), 1);
+  book.settle(loadingExpired.first().phoneId, loadingExpired.first().side);
+  QCOMPARE(book.mode(bar.phoneId, bar.side), QStringLiteral("idle"));
+  QVERIFY(book.contains(bar.phoneId, bar.side));
+  QCOMPARE(book.bars().size(), 1);
+
+  PhoneEdgeIndicator indicator;
+  indicator.showIndicator(QRect(3418, 3840, 12, 400), 1, QStringLiteral("dwell"));
+  QApplication::processEvents();
+  QVERIFY(indicator.isVisible());
+  indicator.showIndicator(indicator.geometry(), 1, QStringLiteral("idle"));
+  QVERIFY(indicator.isVisible());
+  QCOMPARE(indicator.mode(), QStringLiteral("idle"));
+}
+
+void PhoneLogicTests::hiddenPhoneEdgeIsNotVisibleAndDwellOpensAgain()
+{
+  SessionConfig config;
+  config.hideKeepsProcess = true;
+  SessionState shown;
+  shown.phase = SessionPhase::Visible;
+  const auto hidden = phoneSessionAfterHide(shown, config);
+  QCOMPARE(hidden.phase, SessionPhase::HiddenReady);
+
+  QVERIFY(phoneEdgeReportsVisible(true, false));
+  QVERIFY(phoneEdgeReportsVisible(false, true));
+  QVERIFY(!phoneEdgeReportsVisible(false, false));
+
+  PhoneEdgeHit afterHide;
+  afterHide.hasBridge = true;
+  afterHide.phoneVisible = phoneEdgeReportsVisible(false, false);
+  QCOMPARE(decidePhoneEdgeHit(afterHide).intent, PhoneEdgeIntent::Popup);
+
+  PhoneEdgeHit stillShown;
+  stillShown.hasBridge = true;
+  stillShown.phoneVisible = phoneEdgeReportsVisible(true, false);
+  QCOMPARE(decidePhoneEdgeHit(stillShown).intent, PhoneEdgeIntent::PassThrough);
+
+  PhoneEdgeHit shiftHidden;
+  shiftHidden.hasBridge = true;
+  shiftHidden.shiftHeld = true;
+  shiftHidden.phoneVisible = phoneEdgeReportsVisible(false, false);
+  QCOMPARE(decidePhoneEdgeHit(shiftHidden).intent, PhoneEdgeIntent::PassThrough);
+
+  const auto reopen = reduceSession(hidden, config, SessionEvent::EdgeEntered);
+  QCOMPARE(reopen.state.phase, SessionPhase::Visible);
+  QCOMPARE(reopen.action, SessionAction::Show);
+
+  SessionState staleVisible;
+  staleVisible.phase = SessionPhase::Visible;
+  QVERIFY(!phoneEdgeReportsVisible(false, false));
+  const auto ignored = reduceSession(staleVisible, config, SessionEvent::EdgeEntered);
+  QCOMPARE(ignored.action, SessionAction::None);
+}
+
+void PhoneLogicTests::identicalSwitchEdgesDoNotReapplyCaptureBarriers()
+{
+  deskflow::EdgeSpan edge;
+  edge.side = Direction::Right;
+  edge.position = 1919;
+  edge.begin = 0;
+  edge.end = 1079;
+
+  deskflow::PhonePortalEdge phone;
+  phone.phoneId = QStringLiteral("Flip5");
+  phone.side = 1;
+  phone.position = 1919;
+  phone.begin = 192;
+  phone.end = 840;
+
+  QVERIFY(deskflow::inputCaptureBarriersNeedRebuild(false, {edge}, {}, {phone}, {}));
+  QVERIFY(!deskflow::inputCaptureBarriersNeedRebuild(true, {edge}, {edge}, {phone}, {phone}));
+
+  auto moved = edge;
+  moved.end = 900;
+  QVERIFY(deskflow::inputCaptureBarriersNeedRebuild(true, {moved}, {edge}, {phone}, {phone}));
+
+  auto shiftedPhone = phone;
+  shiftedPhone.end = 900;
+  QVERIFY(deskflow::inputCaptureBarriersNeedRebuild(true, {edge}, {edge}, {shiftedPhone}, {phone}));
+
+  auto visiblePhone = phone;
+  visiblePhone.visible = true;
+  QVERIFY(!deskflow::inputCaptureBarriersNeedRebuild(true, {edge}, {edge}, {visiblePhone}, {phone}));
 }
 
 QTEST_MAIN(PhoneLogicTests)

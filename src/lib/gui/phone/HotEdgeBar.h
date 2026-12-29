@@ -23,6 +23,7 @@ public:
   {
     return m_phoneId;
   }
+  void setDrawingEnabled(bool enabled);
   bool revealed() const
   {
     return m_revealed;
@@ -39,6 +40,7 @@ protected:
 private:
   QString m_phoneId;
   bool m_revealed = false;
+  bool m_drawingEnabled = true;
 };
 
 } // namespace deskflow::phone

@@ -759,19 +759,19 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <name>MonitorLayoutWidget</name>
     <message>
         <source>Use monitor layout for pointer switching</source>
-        <translation>使用显示器布局切换指针</translation>
+        <translation type="vanished">使用显示器布局切换指针</translation>
     </message>
     <message>
         <source>Reload reported geometry</source>
-        <translation>重新载入上报的几何</translation>
+        <translation type="vanished">重新载入上报的几何</translation>
     </message>
     <message>
         <source>No computer selected</source>
-        <translation>未选择计算机</translation>
+        <translation type="vanished">未选择计算机</translation>
     </message>
     <message>
         <source>Exact layout origin of the selected computer, in pixels.</source>
-        <translation>所选计算机在布局中的精确原点，单位为像素。</translation>
+        <translation type="vanished">所选计算机在布局中的精确原点，单位为像素。</translation>
     </message>
     <message>
         <source>Drag a computer so its monitors touch or overlap another computer. Edges within about 12 px snap together and line up; hold Alt or Shift to turn snapping off. A computer you drop on top of another comes to the front. Arrow keys nudge by 1 px, or by 10 px with Shift; hold Alt to nudge without snapping. The server stays put. Orange lines are the edges that will switch. Where screens overlap, only the front one receives the pointer; the ones underneath are paused there and stay in the layout. Leave this off to keep the grid links.</source>
@@ -779,11 +779,11 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Clients not in the layout</source>
-        <translation>尚未加入布局的客户端</translation>
+        <translation type="vanished">尚未加入布局的客户端</translation>
     </message>
     <message>
         <source>Disable</source>
-        <translation>禁用</translation>
+        <translation type="vanished">禁用</translation>
     </message>
     <message>
         <source>An external server config is in use. Pointer switching follows section: layout in that file. Add writes that section after saving a .bak backup, and registers the computer in the general computer table. This view does not change the internal layout.</source>
@@ -819,31 +819,31 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Connected, reported geometry</source>
-        <translation>已连接，已上报几何</translation>
+        <translation type="vanished">已连接，已上报几何</translation>
     </message>
     <message>
         <source>Connected</source>
-        <translation>已连接</translation>
+        <translation type="vanished">已连接</translation>
     </message>
     <message>
         <source>Reported geometry</source>
-        <translation>已上报几何</translation>
+        <translation type="vanished">已上报几何</translation>
     </message>
     <message>
         <source>Add</source>
-        <translation>添加</translation>
+        <translation type="vanished">添加</translation>
     </message>
     <message>
         <source>Disable the selected computer. Its position is kept, and the pointer will not switch to it.</source>
-        <translation>禁用所选计算机。其位置会保留，指针不会切换到它。</translation>
+        <translation type="vanished">禁用所选计算机。其位置会保留，指针不会切换到它。</translation>
     </message>
     <message>
         <source>Enable</source>
-        <translation>启用</translation>
+        <translation type="vanished">启用</translation>
     </message>
     <message>
         <source>Enable the selected computer and restore pointer switching.</source>
-        <translation>启用所选计算机并恢复指针切换。</translation>
+        <translation type="vanished">启用所选计算机并恢复指针切换。</translation>
     </message>
     <message>
         <source>Disabled</source>
@@ -867,7 +867,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Reorder computers that overlap. The front screen receives the pointer; screens underneath are paused there, not disabled. These stay off when the selection does not overlap another computer.</source>
-        <translation>调整互相重叠的计算机的顺序。最前面的屏幕接收指针，下面的在该处暂停，这不是禁用。所选计算机没有与其他计算机重叠时，这些按钮保持灰色。</translation>
+        <translation type="vanished">调整互相重叠的计算机的顺序。最前面的屏幕接收指针，下面的在该处暂停，这不是禁用。所选计算机没有与其他计算机重叠时，这些按钮保持灰色。</translation>
     </message>
     <message>
         <source>Offline</source>
@@ -887,7 +887,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source> screen px</source>
-        <translation> 屏幕像素</translation>
+        <translation type="vanished"> 屏幕像素</translation>
     </message>
     <message>
         <source>How close an edge must come before it snaps, measured in screen pixels of this window. The view scales the whole desktop to fit, so the matching desktop distance is about this value divided by the view scale and grows when the layout is zoomed out. Zero does not pull. The default is 12.</source>
@@ -899,11 +899,11 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Top-left of the selected screen on the shared desktop, in desktop pixels.</source>
-        <translation>所选屏幕在共享桌面上的左上角，单位是桌面像素。</translation>
+        <translation type="vanished">所选屏幕在共享桌面上的左上角，单位是桌面像素。</translation>
     </message>
     <message>
         <source>Exact layout origin of the selected computer, in desktop pixels.</source>
-        <translation>所选电脑的布局原点，单位是桌面像素。</translation>
+        <translation type="vanished">所选电脑的布局原点，单位是桌面像素。</translation>
     </message>
     <message>
         <source>Font </source>
@@ -931,7 +931,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>A phone that disconnects is Offline. It is not marked Disabled.</source>
-        <translation>断开的手机显示为 Offline，不会被标成 Disabled。</translation>
+        <translation type="vanished">断开的手机显示为 Offline，不会被标成 Disabled。</translation>
     </message>
     <message>
         <source>Unregister phone</source>
@@ -948,6 +948,122 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <message>
         <source>Rename phone</source>
         <translation>重命名手机</translation>
+    </message>
+    <message>
+        <source>Use monitor layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use Android phone screens</source>
+        <translation type="unfinished">使用安卓手机屏幕</translation>
+    </message>
+    <message>
+        <source> px</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Redo</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fit all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Fit every screen in the canvas. Shortcut: F.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pair wireless debugging</source>
+        <translation type="unfinished">配对无线调试</translation>
+    </message>
+    <message>
+        <source>Edit position</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit z-order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toggle lock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Toggle disabled</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move down</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Initial layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Reload layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nudge</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Before edit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Switch edge %1 %2–%3</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>vertical</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>horizontal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phone hot edge on %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>. 2nd hit or Shift → %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snap to neighbor</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1128,6 +1244,311 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <message>
         <source>Super</source>
         <translation type="unfinished">Super</translation>
+    </message>
+    <message>
+        <source>Displays</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unplaced computers</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Android phones</source>
+        <translation type="unfinished">安卓手机</translation>
+    </message>
+    <message>
+        <source>Unregistered phones</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ScreenActionPanel</name>
+    <message>
+        <source>Actions</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a screen or phone to see actions.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disable</source>
+        <translation type="unfinished">禁用</translation>
+    </message>
+    <message>
+        <source>Unlock screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bring to front</source>
+        <translation type="unfinished">置顶</translation>
+    </message>
+    <message>
+        <source>Move up one</source>
+        <translation type="unfinished">上移一层</translation>
+    </message>
+    <message>
+        <source>Move down one</source>
+        <translation type="unfinished">下移一层</translation>
+    </message>
+    <message>
+        <source>Send to back</source>
+        <translation type="unfinished">置底</translation>
+    </message>
+    <message>
+        <source>Center in view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Snap to nearest neighbor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Refresh reported geometry</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Place in layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show / hide phone window</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open controls</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation type="unfinished">应用</translation>
+    </message>
+    <message>
+        <source>Clip</source>
+        <translation type="unfinished">剪贴板</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation type="unfinished">钉住</translation>
+    </message>
+    <message>
+        <source>Remove from layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unregister</source>
+        <translation type="unfinished">取消注册</translation>
+    </message>
+    <message>
+        <source>Register &amp; place in layout</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Actions · %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Enable</source>
+        <translation type="unfinished">启用</translation>
+    </message>
+    <message>
+        <source>Lock screens</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unpin</source>
+        <translation type="unfinished">取消钉住</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenListPanel</name>
+    <message>
+        <source>Screens and devices</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation type="unfinished">搜索</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Online</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Unplaced</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Phones</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>ScreenPropertyPanel</name>
+    <message>
+        <source>Properties</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>adb path, or empty to search PATH</source>
+        <translation type="unfinished">adb 路径，留空则搜索 PATH</translation>
+    </message>
+    <message>
+        <source>scrcpy path, or empty to search PATH</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>adb</source>
+        <translation type="unfinished">adb</translation>
+    </message>
+    <message>
+        <source>scrcpy</source>
+        <translation type="unfinished">scrcpy</translation>
+    </message>
+    <message>
+        <source>Clipboard shortcut</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Show all hot edges</source>
+        <translation>显示所有热边</translation>
+    </message>
+    <message>
+        <source>When disabled, a phone&apos;s hot edges are shown only while that phone is connecting or visible.</source>
+        <translation>关闭后，仅在手机连接中或显示时显示该手机的热边。</translation>
+    </message>
+    <message>
+        <source>Screens locked together</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation type="unfinished">已禁用</translation>
+    </message>
+    <message>
+        <source>Computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Display</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>X</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Y</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Z-order</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Switch edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation type="unfinished">钉住</translation>
+    </message>
+    <message>
+        <source>Hide on focus loss</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto-hide after pointer leaves</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> s</source>
+        <translation type="unfinished"> 秒</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished">名称</translation>
+    </message>
+    <message>
+        <source>Serial / model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Transport</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Battery</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Visibility</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto-hide delay</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pinned apps</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hot edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Online computers: %1
+Online phones: %2
+Unplaced items: %3
+Unregistered phones: %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Nothing selected</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation type="unfinished">无</translation>
+    </message>
+    <message>
+        <source>Unknown</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source> (Pass-through: %1)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Discovered serial: %1
+Model: %2
+Transport: %3
+Ready to register. Use Register &amp; place in layout.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 is not in the layout.
+%2
+Use Place in layout to add it.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1863,27 +2284,27 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Use Android phone screens</source>
-        <translation>使用安卓手机屏幕</translation>
+        <translation type="vanished">使用安卓手机屏幕</translation>
     </message>
     <message>
         <source>adb path, or empty to search PATH</source>
-        <translation>adb 路径，留空则搜索 PATH</translation>
+        <translation type="vanished">adb 路径，留空则搜索 PATH</translation>
     </message>
     <message>
         <source>scrcpy path, or empty to search PATH and /opt/scrcpy-v5.0.1</source>
-        <translation>scrcpy 路径，留空则搜索 PATH 和 /opt/scrcpy-v5.0.1</translation>
+        <translation type="vanished">scrcpy 路径，留空则搜索 PATH 和 /opt/scrcpy-v5.0.1</translation>
     </message>
     <message>
         <source>Pair wireless debugging</source>
-        <translation>配对无线调试</translation>
+        <translation type="vanished">配对无线调试</translation>
     </message>
     <message>
         <source>adb</source>
-        <translation>adb</translation>
+        <translation type="vanished">adb</translation>
     </message>
     <message>
         <source>scrcpy</source>
-        <translation>scrcpy</translation>
+        <translation type="vanished">scrcpy</translation>
     </message>
     <message>
         <source>Android phone screens are off. Existing computers are unchanged.</source>
@@ -2007,23 +2428,23 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>USB</source>
-        <translation>USB</translation>
+        <translation type="vanished">USB</translation>
     </message>
     <message>
         <source>Wireless</source>
-        <translation>无线</translation>
+        <translation type="vanished">无线</translation>
     </message>
     <message>
         <source>No Android phones yet. Plug one in with USB debugging, or pair wireless debugging.</source>
-        <translation>还没有安卓手机。请插上已打开 USB 调试的手机，或配对无线调试。</translation>
+        <translation type="vanished">还没有安卓手机。请插上已打开 USB 调试的手机，或配对无线调试。</translation>
     </message>
     <message>
         <source>Register</source>
-        <translation>注册</translation>
+        <translation type="vanished">注册</translation>
     </message>
     <message>
         <source>Unregister</source>
-        <translation>取消注册</translation>
+        <translation type="vanished">取消注册</translation>
     </message>
     <message>
         <source>Drag the phone onto a free edge of this computer. Edges already used by another computer stay theirs.</source>
@@ -2078,16 +2499,12 @@ Enabling this setting will disable the server config GUI.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Settings / Devices</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Wayland cannot show, hide, raise, or warp scrcpy, and cannot send keys into it. The phone window is started when the pointer reaches the edge. Phone controls open as a titled window you can drag, because this desktop cannot place a frameless bar. Screen off, keyboard layout, and paste need Alt+O, Alt+K, and Alt+V in the scrcpy window.</source>
         <translation>Wayland 不能显示、隐藏、置顶或移动 scrcpy，也不能向它发送按键。指针到达边缘时启动手机窗口。这个桌面不能放置无边框工具条，所以手机控件会以可拖动的标题窗口打开。关屏、键盘布局和粘贴需要在 scrcpy 窗口里按 Alt+O、Alt+K 和 Alt+V。</translation>
     </message>
     <message>
         <source>Controls</source>
-        <translation>控件</translation>
+        <translation type="vanished">控件</translation>
     </message>
     <message>
         <source>Drag the phone onto a free edge of this computer before opening its controls.</source>
@@ -2103,7 +2520,31 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Rename</source>
-        <translation>重命名</translation>
+        <translation type="vanished">重命名</translation>
+    </message>
+    <message>
+        <source>Drag the phone onto a free edge of this computer before showing its window.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone window did not open in time. Use its hot edge to try again.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

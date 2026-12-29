@@ -105,19 +105,32 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   QFont bezelFont = font();
   bezelFont.setPixelSize(25);
   setFont(bezelFont);
-  auto *layout = new QVBoxLayout(this);
+  auto *outer = new QVBoxLayout(this);
+  outer->setContentsMargins(0, 0, 0, 0);
+  outer->setSpacing(0);
+  m_scroll = new QScrollArea(this);
+  m_scroll->setObjectName(QStringLiteral("phone-bezel-scroll"));
+  m_scroll->setWidgetResizable(true);
+  m_scroll->setFrameShape(QFrame::NoFrame);
+  m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  m_scroll->setFocusPolicy(Qt::NoFocus);
+  m_content = new QWidget(m_scroll);
+  m_content->setObjectName(QStringLiteral("phone-bezel-content"));
+  m_content->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+  auto *layout = new QVBoxLayout(m_content);
   layout->setContentsMargins(6, 6, 6, 6);
   layout->setSpacing(3);
   auto *batteryRow = new QHBoxLayout();
   batteryRow->setContentsMargins(0, 0, 0, 0);
   batteryRow->setSpacing(4);
-  m_batteryIcon = new PhoneBatteryIcon(this);
-  m_battery = new QLabel(phoneBatteryLabel(-1), this);
+  m_batteryIcon = new PhoneBatteryIcon(m_content);
+  m_battery = new QLabel(phoneBatteryLabel(-1), m_content);
   m_battery->setObjectName(QStringLiteral("phone-battery"));
   batteryRow->addWidget(m_batteryIcon, 0, Qt::AlignVCenter);
   batteryRow->addWidget(m_battery, 1, Qt::AlignVCenter);
   layout->addLayout(batteryRow);
-  m_pin = new QPushButton(tr("Pin"), this);
+  m_pin = new QPushButton(tr("Pin"), m_content);
   m_pin->setObjectName(QStringLiteral("phone-pin"));
   m_pin->setCheckable(true);
   m_pin->setToolTip(tr("Keep the phone window open after the pointer leaves."));
@@ -136,7 +149,7 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
     Q_EMIT pinToggled(m_phoneId, pinned);
     Q_EMIT hideOptionsChanged(m_phoneId, m_hideMode, m_autoHideDelayMs);
   });
-  m_options = new QPushButton(tr("Options"), this);
+  m_options = new QPushButton(tr("Options"), m_content);
   m_options->setObjectName(QStringLiteral("phone-options"));
   m_options->setToolTip(tr("Phone visibility options"));
   layout->addWidget(m_options);
@@ -149,7 +162,7 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   layout->addWidget(addButton(tr("On"), tr("Screen on"), PhoneKey::ScreenOn));
   layout->addWidget(addButton(tr("Vol+"), tr("Volume +"), PhoneKey::VolumeUp));
   layout->addWidget(addButton(tr("Vol-"), tr("Volume -"), PhoneKey::VolumeDown));
-  m_mute = new QPushButton(tr("Mute"), this);
+  m_mute = new QPushButton(tr("Mute"), m_content);
   m_mute->setObjectName(QStringLiteral("phone-mute"));
   m_mute->setCheckable(true);
   m_mute->setToolTip(tr("Mute audio"));
@@ -162,46 +175,41 @@ PhoneBezel::PhoneBezel(const QString &phoneId, bool userPlaced, QWidget *parent)
   });
   layout->addWidget(addButton(tr("Notify"), tr("Notifications"), PhoneKey::Notifications));
   layout->addWidget(addButton(tr("Keys"), tr("Keyboard layout"), PhoneKey::KeyboardLayout));
-  auto *paste = new QPushButton(tr("Paste"), this);
+  auto *paste = new QPushButton(tr("Paste"), m_content);
   paste->setObjectName(QStringLiteral("phone-paste"));
   paste->setToolTip(tr("Paste clipboard"));
   layout->addWidget(paste);
   connect(paste, &QPushButton::clicked, this, [this]() { Q_EMIT pasteRequested(m_phoneId); });
-  auto *editor = new QPushButton(tr("Clip"), this);
+  auto *editor = new QPushButton(tr("Clip"), m_content);
   editor->setObjectName(QStringLiteral("phone-clip"));
   editor->setToolTip(tr("Clipboard editor"));
   layout->addWidget(editor);
   connect(editor, &QPushButton::clicked, this, [this]() { Q_EMIT clipboardRequested(m_phoneId); });
-  auto *apps = new QPushButton(tr("Apps"), this);
+  auto *apps = new QPushButton(tr("Apps"), m_content);
   apps->setObjectName(QStringLiteral("phone-apps"));
   apps->setToolTip(tr("Pin apps"));
   layout->addWidget(apps);
   connect(apps, &QPushButton::clicked, this, [this]() { Q_EMIT appsRequested(m_phoneId); });
-  m_appsScroll = new QScrollArea(this);
-  m_appsScroll->setObjectName(QStringLiteral("phone-apps-scroll"));
-  m_appsScroll->setWidgetResizable(true);
-  m_appsScroll->setFrameShape(QFrame::NoFrame);
-  m_appsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  m_appsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-  m_appsScroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  m_appsScroll->setFocusPolicy(Qt::NoFocus);
-  m_appsHost = new QWidget(m_appsScroll);
+  m_appsHost = new QWidget(m_content);
   m_appsHost->setObjectName(QStringLiteral("phone-apps-host"));
   m_appsLayout = new QVBoxLayout(m_appsHost);
   m_appsLayout->setContentsMargins(0, 0, 0, 0);
   m_appsLayout->setSpacing(3);
-  m_appsScroll->setWidget(m_appsHost);
-  layout->addWidget(m_appsScroll);
-  auto *hide = new QPushButton(tr("Hide"), this);
+  layout->addWidget(m_appsHost);
+  auto *hide = new QPushButton(tr("Hide"), m_content);
   hide->setObjectName(QStringLiteral("phone-hide"));
   hide->setToolTip(tr("Hide the phone window"));
   layout->addWidget(hide);
   connect(hide, &QPushButton::clicked, this, [this]() { Q_EMIT hideRequested(m_phoneId); });
-  auto *dropHint = new QLabel(tr("Drop"), this);
+  auto *dropHint = new QLabel(tr("Drop"), m_content);
+  dropHint->setObjectName(QStringLiteral("phone-drop"));
   dropHint->setAlignment(Qt::AlignCenter);
   dropHint->setToolTip(tr("Drop files here or on the phone picture"));
   layout->addWidget(dropHint);
+  m_scroll->setWidget(m_content);
+  outer->addWidget(m_scroll);
   applyChrome();
+  installWheelFilters(this);
 }
 
 void PhoneBezel::applyChrome()
@@ -235,60 +243,22 @@ int PhoneBezel::buttonHeight() const
 
 int PhoneBezel::desiredHeight() const
 {
-  const auto *root = layout();
-  if (root == nullptr) {
+  if (m_content == nullptr) {
     return 1;
   }
-  const QMargins margins = root->contentsMargins();
-  int height = margins.top() + margins.bottom();
-  int visibleItems = 0;
-  for (int index = 0; index < root->count(); ++index) {
-    const auto *item = root->itemAt(index);
-    if (item == nullptr) {
-      continue;
-    }
-    int itemHeight = 0;
-    if (item->widget() == m_appsScroll) {
-      const int apps = m_apps.size();
-      if (apps <= 0) {
-        continue;
-      }
-      itemHeight = apps * buttonHeight() + std::max(0, apps - 1) * m_appsLayout->spacing();
-    } else if (item->widget() != nullptr) {
-      itemHeight = std::max(item->widget()->sizeHint().height(), item->widget()->minimumHeight());
-    } else if (auto *nested = const_cast<QLayoutItem *>(item)->layout()) {
-      itemHeight = nested->sizeHint().height();
-    }
-    if (itemHeight <= 0) {
-      continue;
-    }
-    if (visibleItems > 0) {
-      height += root->spacing();
-    }
-    height += itemHeight;
-    ++visibleItems;
+  if (auto *root = m_content->layout()) {
+    root->activate();
   }
-  return std::max(1, height);
+  return std::max(1, m_content->sizeHint().height());
 }
 
 void PhoneBezel::syncAppsScrollHeight()
 {
-  if (m_appsScroll == nullptr) {
-    return;
+  if (m_appsHost != nullptr) {
+    m_appsHost->setVisible(!m_apps.isEmpty());
   }
-  const int apps = m_apps.size();
-  const int content = apps <= 0 ? 0 : apps * buttonHeight() + std::max(0, apps - 1) * m_appsLayout->spacing();
-  m_appsScroll->setVisible(apps > 0);
-  if (apps <= 0) {
-    m_appsScroll->setFixedHeight(0);
-    return;
-  }
-  const int desired = desiredHeight();
-  if (m_maximumBezelHeight > 0 && desired > m_maximumBezelHeight) {
-    const int reserved = desired - content;
-    m_appsScroll->setFixedHeight(std::max(buttonHeight(), m_maximumBezelHeight - reserved));
-  } else {
-    m_appsScroll->setFixedHeight(content);
+  if (m_content != nullptr) {
+    m_content->setMinimumHeight(desiredHeight());
   }
 }
 
@@ -297,6 +267,25 @@ void PhoneBezel::setMaximumBezelHeight(int height)
   m_maximumBezelHeight = std::max(0, height);
   syncAppsScrollHeight();
   updateGeometry();
+}
+
+void PhoneBezel::installWheelFilters(QWidget *root)
+{
+  if (root == nullptr) {
+    return;
+  }
+  if (m_scroll == nullptr || root != m_scroll->viewport()) {
+    root->installEventFilter(this);
+  }
+  const auto children = root->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
+  for (auto *child : children) {
+    installWheelFilters(child);
+  }
+}
+
+bool PhoneBezel::appsMatch(const QList<PhoneApp> &apps) const
+{
+  return m_apps == apps;
 }
 
 void PhoneBezel::applyTheme(const QPalette &palette)
@@ -315,20 +304,26 @@ QSize PhoneBezel::compactSize() const
 {
   auto *self = const_cast<PhoneBezel *>(this);
   self->syncAppsScrollHeight();
-  if (auto *root = self->layout()) {
-    root->activate();
+  if (m_content != nullptr) {
+    if (auto *root = m_content->layout()) {
+      root->activate();
+    }
   }
-  const QSize hint = sizeHint();
+  const QSize hint = m_content != nullptr ? m_content->sizeHint() : sizeHint();
   int height = desiredHeight();
-  if (m_maximumBezelHeight > 0) {
-    height = std::min(height, m_maximumBezelHeight);
+  int width = std::max(32, hint.width());
+  if (m_maximumBezelHeight > 0 && height > m_maximumBezelHeight) {
+    height = m_maximumBezelHeight;
+    if (m_scroll != nullptr) {
+      width += m_scroll->verticalScrollBar()->sizeHint().width();
+    }
   }
-  return QSize(std::max(32, hint.width()), std::max(1, height));
+  return QSize(width, std::max(1, height));
 }
 
 QPushButton *PhoneBezel::addButton(const QString &text, const QString &tip, PhoneKey key)
 {
-  auto *button = new QPushButton(text, this);
+  auto *button = new QPushButton(text, m_content);
   button->setToolTip(tip);
   connect(button, &QPushButton::clicked, this, [this, key]() { Q_EMIT keyRequested(m_phoneId, key); });
   return button;
@@ -478,6 +473,9 @@ void PhoneBezel::setMuted(bool muted)
 
 void PhoneBezel::setApps(const QList<PhoneApp> &apps)
 {
+  if (appsMatch(apps)) {
+    return;
+  }
   m_apps = apps;
   rebuildApps();
   if (!m_userPlaced && isVisible()) {
@@ -487,6 +485,11 @@ void PhoneBezel::setApps(const QList<PhoneApp> &apps)
 
 void PhoneBezel::rebuildApps()
 {
+  const int scrollValue = m_scroll != nullptr ? m_scroll->verticalScrollBar()->value() : 0;
+  setUpdatesEnabled(false);
+  if (m_content != nullptr) {
+    m_content->setUpdatesEnabled(false);
+  }
   while (QLayoutItem *item = m_appsLayout->takeAt(0)) {
     if (auto *widget = item->widget()) {
       widget->hide();
@@ -498,14 +501,13 @@ void PhoneBezel::rebuildApps()
   constexpr int kAppButtonWidth = 220;
   for (const auto &app : m_apps) {
     const QString label = app.label.isEmpty() ? app.packageName : app.label;
-    auto *button = new QPushButton(this);
+    auto *button = new QPushButton(m_appsHost);
     button->setObjectName(QStringLiteral("phone-app"));
     button->ensurePolished();
     button->setMinimumHeight(buttonHeight());
     button->setMaximumHeight(buttonHeight());
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     button->setMaximumWidth(kAppButtonWidth);
-    button->installEventFilter(this);
     button->setText(button->fontMetrics().elidedText(label, Qt::ElideRight, kAppButtonWidth - 20));
     button->setToolTip(label == app.packageName ? app.packageName : label + QLatin1Char('\n') + app.packageName);
     const auto package = app.packageName;
@@ -515,19 +517,33 @@ void PhoneBezel::rebuildApps()
   applyChrome();
   m_appsLayout->invalidate();
   m_appsLayout->activate();
-  if (auto *root = layout()) {
-    root->invalidate();
-    root->activate();
+  if (m_content != nullptr) {
+    if (auto *root = m_content->layout()) {
+      root->invalidate();
+      root->activate();
+    }
   }
   syncAppsScrollHeight();
+  installWheelFilters(this);
+  if (m_scroll != nullptr) {
+    auto *bar = m_scroll->verticalScrollBar();
+    bar->setValue(std::clamp(scrollValue, bar->minimum(), bar->maximum()));
+  }
+  if (m_content != nullptr) {
+    m_content->setUpdatesEnabled(true);
+  }
+  setUpdatesEnabled(true);
   updateGeometry();
 }
 
 bool PhoneBezel::eventFilter(QObject *watched, QEvent *event)
 {
-  if (event->type() == QEvent::Wheel && m_appsScroll != nullptr) {
+  if (event->type() == QEvent::Wheel && m_scroll != nullptr && !m_forwardingWheel && watched != m_scroll &&
+      watched != m_scroll->viewport()) {
     auto *wheel = static_cast<QWheelEvent *>(event);
-    QApplication::sendEvent(m_appsScroll->viewport(), wheel);
+    m_forwardingWheel = true;
+    QApplication::sendEvent(m_scroll->viewport(), wheel);
+    m_forwardingWheel = false;
     return true;
   }
   return QWidget::eventFilter(watched, event);

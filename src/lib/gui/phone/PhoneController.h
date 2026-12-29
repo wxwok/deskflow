@@ -8,10 +8,12 @@
 
 #include "gui/phone/PhoneTypes.h"
 
+#include "gui/config/ServerConfig.h"
 #include "gui/phone/PhoneBezelProtocol.h"
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 
 #include <QByteArray>
 #include <QList>
@@ -20,8 +22,10 @@
 
 #include <functional>
 
+class LayoutWorkspaceTests;
 class MonitorLayoutDialog;
 class MonitorLayoutWidget;
+class QFileSystemWatcher;
 class QProcess;
 class QTimer;
 class QWidget;
@@ -36,12 +40,14 @@ namespace deskflow::phone {
 class ClipboardEditor;
 class HotEdgeBar;
 class PhoneBezel;
+class PhoneEdgeIndicator;
 class PhoneExitSensor;
 
 //! Discovers phones, registers them on the monitor layout, and docks official scrcpy.
 class PhoneController : public QObject
 {
   Q_OBJECT
+  friend class ::LayoutWorkspaceTests;
 
 public:
   PhoneController(ServerConfig &config, QObject *parent = nullptr);
@@ -79,6 +85,10 @@ private:
     int battery = -1;
     bool batteryCharging = false;
     bool phoneMapped = false;
+    bool windowReady = false;
+    int launchGeneration = 0;
+    qint64 launchStartedAt = 0;
+    int retryGeneration = 0;
     bool optionsOpen = false;
     int popupCount = 0;
     qint64 popupClosedAt = 0;
@@ -87,6 +97,10 @@ private:
     int autoHideDelayMs = 3000;
     int pointerOutsideMs = 0;
     qint64 bezelShownAt = 0;
+    qint64 prewarmHideStartedAt = 0;
+    int prewarmHideGeneration = 0;
+    bool helperBezelShown = false;
+    BezelHelperCommand lastHelperCommand;
   };
 
   struct Panel
@@ -99,7 +113,9 @@ private:
   SessionConfig sessionConfig() const;
   QString adbProgram() const;
   QString scrcpyProgram() const;
+  QList<LayoutComputer> currentLayout() const;
   QList<LayoutScreen> currentScreens() const;
+  void watchActiveLayout() const;
   QList<PhoneLayoutItem> currentPhones() const;
   QList<PhoneBridge> currentBridges() const;
   bool shiftHeldForEdge() const;
@@ -115,6 +131,14 @@ private:
   void publishPortalEdges(const QList<HotEdge> &edges);
   void onPortalEdge(const QString &phoneId, int x, int y, int side);
   void onPhonePassThrough(const QString &phoneId);
+  void onPhoneIndicator(const QString &phoneId, int side, const QString &mode);
+  void showEdgeIndicator(const QString &phoneId, int side, const QString &mode);
+  void settleEdgeIndicator(const QString &phoneId, int side = -1);
+  void hideEdgeIndicator();
+  void syncPersistentEdgeBars();
+  void armEdgeSafetyTimer(const QString &phoneId, int side, const QString &mode);
+  void refreshXwaylandMonitors() const;
+  void clearLocalEdgeBars();
   void publishPhoneLayout(const QList<PhoneLayoutItem> &phones);
   void noteStatus(const QString &text);
   void poll();
@@ -129,6 +153,10 @@ private:
   void conceal(const QString &id);
   void stopOwned(const QString &id);
   void restartOwned(const QString &id, bool show);
+  void stopSessionProcess(const QString &id);
+  void startLaunchWatchdog(const QString &id);
+  void finishConnection(const QString &id);
+  bool phoneIsActive(const QString &id) const;
   void enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger);
   QRect workAreaForMonitor(const QRect &monitor) const;
   QRect mapDockRectToWindowSystem(const QRect &logical) const;
@@ -160,13 +188,16 @@ private:
   void showKeyboardHint(const QString &id);
   QString noticeText(const QString &code) const;
   QString limitationText() const;
-  qint64 findRunningScrcpy(const QString &serial) const;
+  qint64 findRunningScrcpy(const QString &serial, const QString &phoneId) const;
+  void hideHiddenScrcpy(const QString &id, int generation);
+  void retryPresentMove(const QString &id, int attempt);
   void runToolAsync(
       const QString &program, const QStringList &args, int timeoutMs,
       const std::function<void(int exitCode, const QString &output)> &done
   );
   void moveForeignWindow(
-      const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done = {}
+      const QString &title, const QRect &geometry, bool show, const std::function<void(bool ok)> &done = {},
+      bool onlyVisible = false
   );
   void injectKeys(const QString &title, const QString &combo, const std::function<void(bool ok)> &done = {});
   void positionForeign(const QString &id);
@@ -177,6 +208,7 @@ private:
   deskflow::gui::CoreProcess *m_core = nullptr;
   WindowControl m_control;
   QList<HotEdge> m_armedEdges;
+  QList<HotEdge> m_pinnedVisualEdges;
   QString m_portalPayload;
   QString m_phoneLayoutPayload;
   QList<ResolvedDevice> m_devices;
@@ -185,6 +217,19 @@ private:
   QList<Panel> m_panels;
   QList<HotEdgeBar *> m_edges;
   QString m_edgeSignature;
+  PhoneEdgeBarBook m_edgeBars;
+  PhoneEdgeSafetyWatch m_edgeSafety;
+  QHash<QString, PhoneEdgeIndicator *> m_localEdgeBars;
+  QHash<QString, PhoneEdgeBar> m_renderedEdgeBars;
+  bool m_testUseBezelHelper = false;
+  bool m_destroying = false;
+  bool m_geometryRefreshPending = false;
+  mutable QList<QRect> m_xwaylandMonitors;
+  mutable qint64 m_xwaylandMonitorsAt = 0;
+  mutable QList<LayoutComputer> m_cachedLayout;
+  mutable QFileSystemWatcher *m_layoutWatcher = nullptr;
+  mutable QString m_watchedLayoutFile;
+  mutable qint64 m_watchedLayoutMtime = 0;
   QTimer *m_pollTimer = nullptr;
   QTimer *m_leaveTimer = nullptr;
   QTimer *m_geometryTimer = nullptr;
@@ -206,6 +251,7 @@ private:
   bool m_adbMissingNoted = false;
   int m_pollGeneration = 0;
   QString m_status;
+  QSet<QString> m_presenting;
 };
 
 } // namespace deskflow::phone

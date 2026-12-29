@@ -503,15 +503,25 @@ QList<PhoneBridge> phoneBridges(const QList<LayoutScreen> &screens, const QList<
 std::optional<PhoneBridge> phoneBridgeFor(const QList<PhoneBridge> &bridges, const QString &phoneId);
 //! First hit pops the phone. A later hit, or Shift, crosses to the far computer.
 PhoneEdgeDecision decidePhoneEdgeHit(const PhoneEdgeHit &hit);
+//! True when a portal edge should treat the phone window as currently shown.
+bool phoneEdgeReportsVisible(bool phoneMapped, bool presenting);
+//! Hide a visible or prewarming session so the next edge hit can open the phone again.
+SessionState phoneSessionAfterHide(SessionState state, const SessionConfig &config);
 //! After the phone pops up, ignore a second pass-through on the same swipe.
 int phonePassThroughGraceMs();
 bool phonePassThroughGraceActive(qint64 nowMs, qint64 shownAtMs, int graceMs = phonePassThroughGraceMs());
 std::optional<EdgeHit> hitTestEdge(const HotEdge &edge, const QPoint &localPointer, int zone);
 double alongFraction(const HotEdge &edge, const QPoint &localPointer);
 
+//! Logical thickness of a persistent hot-edge bar.
+int phoneHotEdgeBarThickness();
+//! Space reserved on the triggered edge so the docked phone never covers the bar.
+int phoneHotEdgeReservePx();
+//! Shrink a monitor or work area on one edge by the reserved hot-edge strip.
+QRect insetRectForHotEdge(const QRect &area, ScreenEdge side, int reservePx = -1);
 DockGeometry dockOnMonitor(
     const QRect &monitor, ScreenEdge side, int phoneWidth, int phoneHeight, double alongFraction, int bezelThickness,
-    double maxAlongFraction = 0.90
+    double maxAlongFraction = 0.90, int hotEdgeReservePx = -1
 );
 DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &monitor);
 //! Slide the dock along its edge so the picture sits under the trigger, then clamp to the work area.
@@ -541,6 +551,77 @@ QStringList scrcpyArguments(const ScrcpyRequest &request);
 bool scrcpyPrefersXwayland(const QString &platformName, const QString &display);
 //! Map a Wayland logical dock rectangle into the XWayland pixel rectangle for the same monitor.
 QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScreen, const QRect &xwaylandScreen);
+//! Global XWayland scale: the largest ceil(devicePixelRatio) among the Wayland screens.
+qreal xwaylandScaleForPixelRatios(const QList<qreal> &pixelRatios);
+//! Scale one logical rectangle by the uniform XWayland desktop scale.
+QRect scaleLogicalRectToXwayland(const QRect &logical, qreal scale);
+//! Build fallback XWayland monitor rectangles from Wayland logical monitors.
+QList<QRect> xwaylandMonitorsFromLogical(const QList<QRect> &logicalMonitors, qreal scale);
+//! Parse `xrandr --current` or `xrandr --listmonitors` output into XWayland pixel rectangles.
+QList<QRect> parseXrandrMonitorGeometries(const QString &xrandrOutput);
+//! Match a logical monitor to the XWayland output that occupies the same desktop slot.
+QRect matchXwaylandMonitor(const QRect &logicalMonitor, const QList<QRect> &xwaylandMonitors, qreal scale);
+//! Map a logical rectangle through the mixed-DPI Wayland → XWayland desktop.
+QRect mapLogicalRectToXwaylandDesktop(
+    const QRect &logicalRect, const QList<QRect> &logicalMonitors, const QList<QRect> &xwaylandMonitors, qreal scale
+);
+
+//! One persistent hot-edge bar, keyed by phone and side.
+struct PhoneEdgeBar
+{
+  QString phoneId;
+  int side = 0;
+  QString mode = QStringLiteral("idle");
+  QRect geometry;
+};
+
+//! Tracks independent per-edge bars and their idle/dwell/loading modes.
+class PhoneEdgeBarBook
+{
+public:
+  void sync(const QList<PhoneEdgeBar> &edges);
+  void setMode(const QString &phoneId, int side, const QString &mode);
+  void settle(const QString &phoneId, int side = -1);
+  void clear();
+  bool contains(const QString &phoneId, int side) const;
+  QString mode(const QString &phoneId, int side) const;
+  QList<PhoneEdgeBar> bars() const;
+
+private:
+  QList<PhoneEdgeBar> m_bars;
+};
+
+QString phoneEdgeBarKey(const QString &phoneId, int side);
+//! Show every indicator by default, or only the indicators of an active phone.
+bool phoneHotEdgesShown(bool showAll, SessionPhase phase, bool edgeActive);
+//! Safety timeout that returns a stuck dwell or loading bar to idle.
+int phoneEdgeSafetyTimeoutMs(const QString &mode);
+
+//! Generation-tagged dwell/loading watchdog. Re-arming the same mode keeps the original deadline.
+class PhoneEdgeSafetyWatch
+{
+public:
+  int arm(const QString &phoneId, int side, const QString &mode, qint64 nowMs);
+  void clear(const QString &phoneId, int side = -1);
+  void clearAll();
+  bool armed(const QString &phoneId, int side) const;
+  int generation(const QString &phoneId, int side) const;
+  qint64 deadline(const QString &phoneId, int side) const;
+  QList<PhoneEdgeBar> takeExpired(qint64 nowMs);
+
+private:
+  struct Entry
+  {
+    QString phoneId;
+    int side = 0;
+    QString mode;
+    int generation = 0;
+    qint64 deadlineMs = 0;
+  };
+
+  QList<Entry> m_entries;
+  int m_generation = 0;
+};
 bool phoneBezelAutoShows(const QString &platformName);
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
 //! Native Wayland can host the toolbar in an XWayland helper when DISPLAY is set.
@@ -597,6 +678,8 @@ PhoneRecord applyPhonePinButton(PhoneRecord record, bool pinned);
 PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, int autoHideDelayMs);
 //! A helper update must re-show a bezel that setWindowFlag hid.
 bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible);
+//! An update command must never show a currently hidden bezel.
+bool phoneHelperUpdateMayShowBezel(bool showCommand, bool currentlyVisible);
 //! A visible pinned phone does not arm its hot edge.
 bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode);
 //! Keep a pinned phone edge armed when a bridged computer sits behind it.
@@ -642,6 +725,33 @@ bool shouldRestartForDisplay(int runningDisplayId, int nextDisplayId, bool spawn
 bool ownedProcessBlocksSpawn(bool processAlive, bool stopping);
 QList<RunningScrcpy> parseScrcpyProcessList(const QString &text);
 bool scrcpyCommandOwnsSerial(const QString &args, const QString &serial);
+//! True when this scrcpy command line is a Deskflow-managed phone window.
+bool scrcpyCommandIsDeskflowManaged(const QString &args, const QString &phoneId);
+//! Adopt only a live Deskflow scrcpy for this phone. Foreign windows stay untouched.
+bool shouldAdoptRunningScrcpy(const QString &args, const QString &serial, const QString &phoneId);
+//! Hidden prewarm placement that stays on the target monitor instead of -32000,-32000.
+QRect hiddenScrcpyPlacement(const QRect &monitor);
+//! Clamp a dock rectangle so a corrupt size cannot allocate a huge window buffer.
+QRect sanitizedPhoneDockRect(const QRect &rect);
+//! Continue polling to hide a newly mapped prewarm window.
+bool prewarmHideShouldRetry(bool hidden, bool presentRequested, int elapsedMs, int timeoutMs = 15000);
+//! xdotool search arguments. Prewarm hide uses --onlyvisible so an unmapped
+//! window is not treated as already hidden.
+QStringList xdotoolSearchWindowArgs(const QString &title, bool onlyVisible);
+enum class PrewarmHideStep
+{
+  Retry,
+  UnmapVisible,
+  FinishReady,
+  Abort
+};
+//! One tick of a per-phone prewarm hide watch. Visible windows are unmapped and
+//! the watch continues until timeout, present, or process exit.
+PrewarmHideStep prewarmHideStep(
+    bool processAlive, bool presentRequested, bool visibleWindowFound, int elapsedMs, int timeoutMs = 15000
+);
+//! Retry mapping the phone onto its dock after the first move races with map.
+bool presentMoveShouldRetry(bool moved, int attempt, int maxAttempts = 8);
 QList<SinkInput> parsePactlSinkInputs(const QString &text);
 QStringList proxyVariablesToDrop();
 

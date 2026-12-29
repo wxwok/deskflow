@@ -101,6 +101,7 @@ Q_SIGNALS:
   void coreIpcConnected();
   void phoneEdgeActivated(const QString &phoneId, int x, int y, int side);
   void phonePassThrough(const QString &phoneId);
+  void phoneIndicatorChanged(const QString &phoneId, int side, const QString &mode);
 
 private Q_SLOTS:
   void onProcessFinished(int exitCode, QProcess::ExitStatus);

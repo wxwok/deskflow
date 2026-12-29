@@ -54,6 +54,23 @@ struct MonitorRect
   bool operator==(const MonitorRect &) const = default;
 };
 
+//! True for the synthetic unnamed 1×1 rectangle used before real monitors exist.
+inline bool isPlaceholderMonitor(const MonitorRect &monitor)
+{
+  return monitor.name.empty() && monitor.width <= 1 && monitor.height <= 1;
+}
+
+//! True when the list contains at least one real monitor rectangle.
+inline bool hasUsableMonitors(const std::vector<MonitorRect> &monitors)
+{
+  for (const auto &monitor : monitors) {
+    if (monitor.valid() && !isPlaceholderMonitor(monitor)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 //! Virtual top-left of one monitor on the shared desktop.
 /*!
 \c x and \c y are shared-desktop pixels. They are not the monitor's
