@@ -3341,11 +3341,14 @@ void PhoneController::armEdgeSafetyTimer(const QString &phoneId, int side, const
   if (generation <= 0 || timeout <= 0) {
     return;
   }
-  QTimer::singleShot(timeout, this, [this, phoneId, side, generation]() {
+  auto check = std::make_shared<std::function<void()>>();
+  std::weak_ptr<std::function<void()>> weak = check;
+  *check = [this, phoneId, side, generation, weak]() {
     if (m_edgeSafety.generation(phoneId, side) != generation) {
       return;
     }
-    const auto expired = m_edgeSafety.takeExpired(QDateTime::currentMSecsSinceEpoch());
+    const qint64 current = QDateTime::currentMSecsSinceEpoch();
+    const auto expired = m_edgeSafety.takeExpired(current);
     for (const auto &bar : expired) {
       qWarning(
           "phone %s edge %d stayed in %s too long; returning the bar to idle", qPrintable(bar.phoneId), bar.side,
@@ -3353,7 +3356,16 @@ void PhoneController::armEdgeSafetyTimer(const QString &phoneId, int side, const
       );
       settleEdgeIndicator(bar.phoneId, bar.side);
     }
-  });
+    // The event timer can fire slightly before the wall-clock deadline.
+    if (m_edgeSafety.generation(phoneId, side) == generation) {
+      if (auto again = weak.lock()) {
+        const qint64 remaining = m_edgeSafety.deadline(phoneId, side) - current;
+        const int delay = static_cast<int>(std::clamp<qint64>(remaining, 1, 8000));
+        QTimer::singleShot(delay, Qt::PreciseTimer, this, [again]() { (*again)(); });
+      }
+    }
+  };
+  QTimer::singleShot(timeout, Qt::PreciseTimer, this, [check]() { (*check)(); });
 }
 
 void PhoneController::showEdgeIndicator(const QString &phoneId, int side, const QString &mode)
