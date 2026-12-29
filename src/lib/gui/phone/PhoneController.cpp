@@ -2479,7 +2479,8 @@ void PhoneController::passThroughPhone(const QString &id, const QPoint &trigger,
 }
 
 void PhoneController::handlePhoneEdgeHit(
-    const QString &phoneId, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger, bool shiftHeld
+    const QString &phoneId, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger,
+    bool shiftHeld
 )
 {
   // Keep the identifier alive: opening or hiding a phone rebuilds the portal edges and local edge bars.
