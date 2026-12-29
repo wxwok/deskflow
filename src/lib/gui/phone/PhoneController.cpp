@@ -34,6 +34,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -248,6 +249,13 @@ PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObjec
   m_geometryTimer = new QTimer(this);
   m_geometryTimer->setInterval(1000);
   connect(m_geometryTimer, &QTimer::timeout, this, &PhoneController::refreshPhoneGeometry);
+  m_layoutWatcher = new QFileSystemWatcher(this);
+  connect(m_layoutWatcher, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
+    watchActiveLayout();
+    refreshEdges();
+    refreshPanels();
+  });
+  watchActiveLayout();
   loadEndpointMap();
   const auto shortcut = Settings::value(Settings::Gui::PhoneClipboardShortcut).toString();
   auto *keys = new QShortcut(QKeySequence(shortcut), parent);
@@ -845,6 +853,8 @@ void PhoneController::bind(MonitorLayoutWidget *widget)
         ),
         m_panels.end()
     );
+    refreshEdges();
+    refreshPanels();
   });
   connect(widget, &MonitorLayoutWidget::layoutChanged, this, &PhoneController::refreshEdges);
   connect(widget, &MonitorLayoutWidget::participationChanged, this, &PhoneController::refreshEdges);
@@ -1082,15 +1092,51 @@ void PhoneController::ensurePanel(MonitorLayoutWidget *widget)
   }
 }
 
-QList<LayoutScreen> PhoneController::currentScreens() const
+void PhoneController::watchActiveLayout() const
 {
-  QList<LayoutComputer> layout = m_config.monitorLayout();
+  if (m_layoutWatcher == nullptr) {
+    return;
+  }
+  const QString path = m_config.useExternalConfig() ? m_config.configFile() : QString();
+  if (path != m_watchedLayoutFile) {
+    if (!m_watchedLayoutFile.isEmpty()) {
+      m_layoutWatcher->removePath(m_watchedLayoutFile);
+    }
+    m_watchedLayoutFile = path;
+    m_watchedLayoutMtime = 0;
+    if (!path.isEmpty() && QFileInfo::exists(path)) {
+      m_layoutWatcher->addPath(path);
+    }
+  } else if (!path.isEmpty() && !m_layoutWatcher->files().contains(path) && QFileInfo::exists(path)) {
+    m_layoutWatcher->addPath(path);
+  }
+}
+
+QList<LayoutComputer> PhoneController::currentLayout() const
+{
   for (const auto &panel : m_panels) {
     if (panel.widget != nullptr) {
-      layout = panel.widget->layout();
-      break;
+      return panel.widget->layout();
     }
   }
+  watchActiveLayout();
+  const QFileInfo info(m_config.configFile());
+  const qint64 mtime = info.exists() ? info.lastModified().toMSecsSinceEpoch() : 0;
+  const auto loaded = deskflow::loadActiveMonitorLayout(m_config);
+  if (loaded.ok && !loaded.layout.isEmpty()) {
+    m_cachedLayout = loaded.layout;
+    m_watchedLayoutMtime = mtime;
+    return loaded.layout;
+  }
+  if (!m_cachedLayout.isEmpty()) {
+    return m_cachedLayout;
+  }
+  return loaded.layout;
+}
+
+QList<LayoutScreen> PhoneController::currentScreens() const
+{
+  const QList<LayoutComputer> layout = currentLayout();
   QList<LayoutScreen> screens;
   const auto server = m_config.getServerName();
   const auto connected = deskflow::connectedComputerNames();
@@ -2945,6 +2991,10 @@ void PhoneController::bindCore(deskflow::gui::CoreProcess *core)
       }
     }
   });
+  connect(m_core, &deskflow::gui::CoreProcess::monitorGeometryChanged, this, [this](const QString &, const QString &) {
+    refreshEdges();
+    refreshPanels();
+  });
   refreshEdges();
 }
 
@@ -3131,6 +3181,7 @@ void PhoneController::onPhonePassThrough(const QString &phoneId)
 
 void PhoneController::refreshEdges()
 {
+  watchActiveLayout();
   if (!featureEnabled()) {
     qDeleteAll(m_edges);
     m_edges.clear();

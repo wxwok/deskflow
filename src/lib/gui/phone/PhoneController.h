@@ -8,6 +8,7 @@
 
 #include "gui/phone/PhoneTypes.h"
 
+#include "gui/config/ServerConfig.h"
 #include "gui/phone/PhoneBezelProtocol.h"
 #include <QHash>
 #include <QObject>
@@ -23,6 +24,7 @@
 
 class MonitorLayoutDialog;
 class MonitorLayoutWidget;
+class QFileSystemWatcher;
 class QProcess;
 class QTimer;
 class QWidget;
@@ -105,7 +107,9 @@ private:
   SessionConfig sessionConfig() const;
   QString adbProgram() const;
   QString scrcpyProgram() const;
+  QList<LayoutComputer> currentLayout() const;
   QList<LayoutScreen> currentScreens() const;
+  void watchActiveLayout() const;
   QList<PhoneLayoutItem> currentPhones() const;
   QList<PhoneBridge> currentBridges() const;
   bool shiftHeldForEdge() const;
@@ -205,6 +209,10 @@ private:
   QHash<QString, PhoneEdgeIndicator *> m_localEdgeBars;
   mutable QList<QRect> m_xwaylandMonitors;
   mutable qint64 m_xwaylandMonitorsAt = 0;
+  mutable QList<LayoutComputer> m_cachedLayout;
+  mutable QFileSystemWatcher *m_layoutWatcher = nullptr;
+  mutable QString m_watchedLayoutFile;
+  mutable qint64 m_watchedLayoutMtime = 0;
   QTimer *m_pollTimer = nullptr;
   QTimer *m_leaveTimer = nullptr;
   QTimer *m_geometryTimer = nullptr;

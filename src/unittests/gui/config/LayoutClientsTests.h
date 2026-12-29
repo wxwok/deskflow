@@ -17,6 +17,8 @@ private Q_SLOTS:
   void discoveryDiff();
   void separateModeRoundTrip();
   void reportedGeometryKeepsPlaces();
+  void placeholderReportedGeometryIsIgnored();
+  void externalConfigLoaderIgnoresStaleInternalLayout();
   void separateToggleAndSnapControl();
   void internalAddAndDisableRoundTrip();
   void externalAddKeepsOneLayout();

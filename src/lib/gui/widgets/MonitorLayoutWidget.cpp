@@ -490,16 +490,15 @@ void MonitorLayoutWidget::reloadFromConfig()
   m_serverName = m_config.getServerName();
   m_enabled->setChecked(m_config.useMonitorLayout());
   m_status->clear();
-  if (isExternal()) {
-    QFile file(m_config.configFile());
-    if (!file.open(QIODevice::ReadOnly)) {
-      m_layout.clear();
+  const auto loaded = deskflow::loadActiveMonitorLayout(m_config);
+  if (!loaded.ok) {
+    if (m_layout.isEmpty()) {
       m_status->setText(participationError(deskflow::LayoutWriteError::ReadFailed));
-    } else {
-      m_layout = deskflow::parseLayoutSection(QString::fromUtf8(file.readAll()));
     }
   } else {
-    m_layout = m_config.monitorLayout();
+    m_layout = loaded.layout;
+  }
+  if (!isExternal()) {
     ensureGridComputers();
   }
   reloadReported();
@@ -577,28 +576,7 @@ void MonitorLayoutWidget::ensureGridComputers()
 
 QList<LayoutMonitor> MonitorLayoutWidget::parseMonitors(const QString &body) const
 {
-  QList<LayoutMonitor> monitors;
-  const auto records = body.split(QLatin1Char(';'), Qt::SkipEmptyParts);
-  for (const auto &record : records) {
-    const auto fields = record.split(QLatin1Char(','));
-    if (fields.size() != 5) {
-      continue;
-    }
-    bool xOk = false;
-    bool yOk = false;
-    bool wOk = false;
-    bool hOk = false;
-    LayoutMonitor monitor;
-    monitor.name = fields.at(0);
-    monitor.x = fields.at(1).toInt(&xOk);
-    monitor.y = fields.at(2).toInt(&yOk);
-    monitor.width = fields.at(3).toInt(&wOk);
-    monitor.height = fields.at(4).toInt(&hOk);
-    if (xOk && yOk && wOk && hOk && monitor.width > 0 && monitor.height > 0) {
-      monitors.append(monitor);
-    }
-  }
-  return monitors;
+  return deskflow::parseMonitorBody(body);
 }
 
 void MonitorLayoutWidget::reloadReported()

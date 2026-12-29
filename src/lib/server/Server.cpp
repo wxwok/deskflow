@@ -17,6 +17,7 @@
 #include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/IPlatformComputer.h"
+#include "deskflow/MonitorGeometry.h"
 #include "deskflow/OptionTypes.h"
 #include "deskflow/PacketStreamFilter.h"
 #include "deskflow/ProtocolTypes.h"
@@ -915,8 +916,15 @@ void Server::rebuildMonitorLayout()
 void Server::publishMonitorGeometry() const
 {
   for (const auto &[name, client] : m_clients) {
+    const auto monitors = client->getMonitors();
+    if (!deskflow::hasUsableMonitors(monitors)) {
+      continue;
+    }
     QStringList parts;
-    for (const auto &monitor : client->getMonitors()) {
+    for (const auto &monitor : monitors) {
+      if (!monitor.valid() || deskflow::isPlaceholderMonitor(monitor)) {
+        continue;
+      }
       auto monitorName = QString::fromStdString(monitor.name);
       monitorName.replace(QLatin1Char('|'), QLatin1Char('_'));
       monitorName.replace(QLatin1Char(';'), QLatin1Char('_'));
@@ -927,6 +935,9 @@ void Server::publishMonitorGeometry() const
                        .arg(monitor.y)
                        .arg(monitor.width)
                        .arg(monitor.height));
+    }
+    if (parts.isEmpty()) {
+      continue;
     }
     auto computerName = QString::fromStdString(name);
     computerName.replace(QLatin1Char('|'), QLatin1Char('_'));

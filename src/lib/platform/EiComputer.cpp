@@ -235,10 +235,10 @@ void EiComputer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const
 
 std::vector<deskflow::MonitorRect> EiComputer::getMonitors() const
 {
-  if (!m_monitors.empty()) {
+  if (deskflow::hasUsableMonitors(m_monitors)) {
     return m_monitors;
   }
-  return IComputer::getMonitors();
+  return {};
 }
 
 void EiComputer::setMonitorSwitchEdges(const std::vector<deskflow::EdgeSpan> &edges)
@@ -939,12 +939,13 @@ void EiComputer::updateShape()
       }
     }
   }
-  m_monitors = std::move(monitors);
-
-  if (!foundRegion) {
+  if (!foundRegion || !deskflow::hasUsableMonitors(monitors)) {
     LOG_DEBUG("logical output size: unchanged (no region-reporting device present)");
     return;
   }
+
+  const bool monitorsChanged = monitors != m_monitors;
+  m_monitors = std::move(monitors);
 
   LOG_DEBUG("logical output size: %dx%d@%d.%d", newW, newH, newX, newY);
 
@@ -964,7 +965,7 @@ void EiComputer::updateShape()
   m_w = newW;
   m_h = newH;
 
-  if (changed) {
+  if (changed || monitorsChanged) {
     sendEvent(EventTypes::ComputerShapeChanged, nullptr);
   }
 }
