@@ -794,7 +794,10 @@ void LayoutWorkspaceTests::hotEdgesFollowEachPhonesState()
   Settings::setValue(Settings::Gui::AndroidPhones, true);
   Settings::setValue(Settings::Gui::ShowPhoneHotEdges, showAll);
   ServerConfig config;
+  // Use only injected devices; the initial discovery poll must not overwrite them.
+  Settings::setValue(Settings::Gui::AndroidPhones, false);
   auto controller = std::make_unique<PhoneController>(config);
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
   controller->m_bezelHelperFailed = !helper;
 #if defined(Q_OS_UNIX)
   if (helper) {
@@ -1052,7 +1055,10 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
   }
 
   ServerConfig config;
+  // Use only injected devices; the initial discovery poll must not overwrite them.
+  Settings::setValue(Settings::Gui::AndroidPhones, false);
   auto controller = std::make_unique<PhoneController>(config);
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
   controller->m_pollTimer->stop();
   controller->m_leaveTimer->stop();
   controller->m_geometryTimer->stop();
@@ -1210,7 +1216,6 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
   if (!wireless) {
     open(id);
     QTRY_VERIFY(controller->runtimeFor(id).process != nullptr);
-    controller->m_control.findWindow = false;
     controller->m_control.findWindow = true;
     controller->startLaunchWatchdog(id);
     controller->m_control.findWindow = false;
@@ -1227,7 +1232,7 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
   record.audioMuted = true;
   store.save(record);
   open(id);
-  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr);
+  QTRY_VERIFY2(controller->runtimeFor(id).process != nullptr, qPrintable(controller->m_status));
   QVERIFY(controller->runtimeFor(id).process->arguments().contains(QStringLiteral("--no-audio")));
   controller.reset();
 #endif
