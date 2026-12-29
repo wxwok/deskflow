@@ -1286,6 +1286,54 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
     }
   }
 
+#if defined(Q_OS_LINUX)
+  // A cold-started scrcpy window must not be remapped before scrcpy has received video.
+  if (!QStandardPaths::findExecutable(QStringLiteral("stdbuf")).isEmpty()) {
+    const QByteArray oldPath = qgetenv("PATH");
+    auto restorePath = qScopeGuard([oldPath]() { qputenv("PATH", oldPath); });
+    const QString xlog = dir.filePath(QStringLiteral("xdotool.log"));
+    const QString readyGate = dir.filePath(QStringLiteral("video-ready"));
+    QVERIFY(writeScript(
+        dir.filePath(QStringLiteral("xdotool")), "echo \"$*\" >> '" + xlog.toUtf8() +
+                                                     "'\n"
+                                                     "if [ \"$1\" = \"search\" ]; then echo 12345; fi\nexit 0\n"
+    ));
+    QVERIFY(writeScript(
+        scrcpy, "if [ \"$1\" = \"-s\" ] && [ \"$3\" = \"--list-displays\" ]; then exit 0; fi\n"
+                "while [ ! -e '" +
+                    readyGate.toUtf8() +
+                    "' ]; do /bin/sleep 0.02; done\n"
+                    "echo 'INFO: Texture (VA-API): 1080x2280'\nexec /bin/sleep 300\n"
+    ));
+    qputenv("PATH", dir.path().toUtf8() + ":" + oldPath);
+    controller->m_control.findWindow = true;
+    auto disableWindows = qScopeGuard([&]() { controller->m_control.findWindow = false; });
+    const auto xcommands = [&]() {
+      QFile f(xlog);
+      return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    open(id);
+    QTRY_VERIFY(
+        controller->runtimeFor(id).process != nullptr &&
+        controller->runtimeFor(id).process->state() == QProcess::Running
+    );
+    QTest::qWait(400);
+    QVERIFY(!xcommands().contains(QStringLiteral("windowmove")));
+    QVERIFY(!controller->runtimeFor(id).windowReady);
+    {
+      QFile gate(readyGate);
+      QVERIFY(gate.open(QIODevice::WriteOnly));
+    }
+    QTRY_VERIFY2(controller->runtimeFor(id).windowReady, qPrintable(xcommands()));
+    QVERIFY(xcommands().contains(QStringLiteral("windowmove")));
+    QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Visible);
+    controller->conceal(id);
+    QTRY_VERIFY(controller->runtimeFor(id).process == nullptr);
+    controller->m_control.findWindow = false;
+    QVERIFY(writeScript(scrcpy, "exec /bin/sleep 300\n"));
+  }
+#endif
+
   // Individual mute settings remain effective.
   auto record = store.phone(id).value();
   record.audioMuted = true;

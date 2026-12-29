@@ -55,6 +55,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QVariant>
 
 #include <algorithm>
 #include <cmath>
@@ -1416,8 +1417,7 @@ void PhoneController::rememberSerials()
         program,
         {QStringLiteral("-s"), serialArg, QStringLiteral("shell"), QStringLiteral("getprop"),
          QStringLiteral("ro.serialno")},
-        2000,
-        [this, device](int, const QString &output) {
+        2000, [this, device](int, const QString &output) {
           const auto serial = output.trimmed();
           static const QRegularExpression hardwareSerial(QStringLiteral("^[A-Za-z0-9]{4,32}$"));
           if (hardwareSerial.match(serial).hasMatch()) {
@@ -1523,8 +1523,7 @@ void PhoneController::refreshPhoneGeometry()
         program,
         {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("dumpsys"),
          QStringLiteral("battery")},
-        2000,
-        [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
+        2000, [this, job, remaining, program, scrcpy](int, const QString &batteryText) {
           if (!phoneIsActive(job.id)) {
             if (--(*remaining) <= 0) {
               m_geometryBusy = false;
@@ -1548,8 +1547,7 @@ void PhoneController::refreshPhoneGeometry()
           runToolAsync(
               program,
               {QStringLiteral("-s"), job.serial, QStringLiteral("shell"), QStringLiteral("wm"), QStringLiteral("size")},
-              2000,
-              [this, job, remaining, scrcpy](int, const QString &sizeText) {
+              2000, [this, job, remaining, scrcpy](int, const QString &sizeText) {
                 const auto finish = [this, remaining]() {
                   if (--(*remaining) <= 0) {
                     m_geometryBusy = false;
@@ -1824,13 +1822,48 @@ void PhoneController::spawn(const QString &id, bool show, const DockGeometry *do
   process->setProcessEnvironment(toolEnvironment());
   process->setProgram(program);
   process->setArguments(scrcpyArguments(request));
+#if defined(Q_OS_LINUX)
+  // scrcpy creates its X window before receiving video. Remapping or resizing it before the
+  // first frame can crash scrcpy with a division by zero.
+  if (m_control.findWindow) {
+    const QString stdbuf = QStandardPaths::findExecutable(QStringLiteral("stdbuf"));
+    if (!stdbuf.isEmpty()) {
+      QStringList args{QStringLiteral("-oL"), QStringLiteral("-eL"), program};
+      args.append(scrcpyArguments(request));
+      process->setProgram(stdbuf);
+      process->setArguments(args);
+      process->setProperty("deskflowWaitForVideo", true);
+      process->setProperty("deskflowVideoReady", false);
+      const auto capture = [process](bool error) {
+        const QByteArray data = error ? process->readAllStandardError() : process->readAllStandardOutput();
+        const char *bufferKey = error ? "deskflowErrorBuffer" : "deskflowOutputBuffer";
+        QByteArray buffer = process->property(bufferKey).toByteArray() + data;
+        static const QRegularExpression texture(
+            QStringLiteral(R"(INFO: Texture(?: \([^\r\n]*\))?: [1-9][0-9]*x[1-9][0-9]*)")
+        );
+        if (texture.match(QString::fromUtf8(buffer)).hasMatch()) {
+          process->setProperty("deskflowVideoReady", true);
+        }
+        process->setProperty(bufferKey, buffer.right(1024));
+        if (error) {
+          const QByteArray previous = process->property("deskflowErrorOutput").toByteArray();
+          process->setProperty("deskflowErrorOutput", (previous + data).right(8192));
+        }
+      };
+      connect(process, &QProcess::readyReadStandardOutput, this, [capture]() { capture(false); });
+      connect(process, &QProcess::readyReadStandardError, this, [capture]() { capture(true); });
+    }
+  }
+#endif
   runtime.process = process;
   runtime.spawnedByUs = true;
   runtime.adoptedPid = 0;
   connect(process, &QProcess::finished, this, [this, id, process](int exitCode, QProcess::ExitStatus status) {
     auto &runtime = runtimeFor(id);
     if (runtime.process == process) {
-      const auto stderrText = QString::fromUtf8(process->readAllStandardError()).trimmed();
+      const auto stderrText =
+          QString::fromUtf8(process->property("deskflowErrorOutput").toByteArray() + process->readAllStandardError())
+              .trimmed();
       if (runtime.stopping) {
         qInfo("phone %s hidden scrcpy stopped", qPrintable(id));
       } else {
@@ -1997,7 +2030,11 @@ void PhoneController::moveForeignWindow(
         }
         if (show) {
           for (auto it = m_runtimes.cbegin(); it != m_runtimes.cend(); ++it) {
-            if (scrcpyWindowMatch(it.key()) == title && (it->state.phase != SessionPhase::Visible || it->stopping)) {
+            const bool waitingForVideo = it->process != nullptr &&
+                                         it->process->property("deskflowWaitForVideo").toBool() &&
+                                         !it->process->property("deskflowVideoReady").toBool();
+            if (scrcpyWindowMatch(it.key()) == title &&
+                (it->state.phase != SessionPhase::Visible || it->stopping || waitingForVideo)) {
               if (done) {
                 done(false);
               }
@@ -2007,8 +2044,7 @@ void PhoneController::moveForeignWindow(
         }
         if (!show) {
           runToolAsync(
-              QStringLiteral("xdotool"), {QStringLiteral("windowunmap"), id}, 1500,
-              [done](int code, const QString &) {
+              QStringLiteral("xdotool"), {QStringLiteral("windowunmap"), id}, 1500, [done](int code, const QString &) {
                 if (done) {
                   done(code == 0);
                 }
@@ -2022,8 +2058,7 @@ void PhoneController::moveForeignWindow(
              QString::number(geometry.x()), QString::number(geometry.y()), QStringLiteral("windowsize"), id,
              QString::number(geometry.width()), QString::number(geometry.height()), QStringLiteral("windowraise"), id,
              QStringLiteral("windowactivate"), id},
-            2000,
-            [done](int code, const QString &) {
+            2000, [done](int code, const QString &) {
               if (done) {
                 done(code == 0);
               }
@@ -2045,8 +2080,7 @@ void PhoneController::injectKeys(const QString &title, const QString &combo, con
       QStringLiteral("xdotool"),
       {QStringLiteral("search"), QStringLiteral("--name"), title, QStringLiteral("windowactivate"),
        QStringLiteral("--sync"), QStringLiteral("key"), QStringLiteral("--clearmodifiers"), combo},
-      2000,
-      [done](int code, const QString &) {
+      2000, [done](int code, const QString &) {
         if (done) {
           done(code == 0);
         }
@@ -2889,8 +2923,7 @@ void PhoneController::openPinnedApps(const QString &phoneId, QWidget *dialogPare
             adbProgram(),
             {QStringLiteral("-s"), serial, QStringLiteral("shell"), QStringLiteral("pm"), QStringLiteral("list"),
              QStringLiteral("packages"), QStringLiteral("-3")},
-            4000,
-            [this, finish](int fallbackCode, const QString &fallbackListed) {
+            4000, [this, finish](int fallbackCode, const QString &fallbackListed) {
               const auto fallbackApps = parseLauncherPackages(fallbackListed);
               QString error;
               if (fallbackCode != 0) {
