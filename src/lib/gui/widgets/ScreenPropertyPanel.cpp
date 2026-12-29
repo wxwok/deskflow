@@ -91,7 +91,7 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   m_showHotEdges = new QCheckBox(tr("Show all hot edges"), overviewPage);
   m_showHotEdges->setObjectName(QStringLiteral("show-phone-hot-edges"));
   m_showHotEdges->setChecked(true);
-  m_showHotEdges->setToolTip(tr("When disabled, hot edges still open phones but the edge indicators are hidden."));
+  m_showHotEdges->setToolTip(tr("When disabled, a phone's hot edges are shown only while that phone is connecting or visible."));
   globalForm->addRow(tr("Hot edges"), m_showHotEdges);
   m_globalError = errorLabel(overviewPage);
   overviewLayout->addWidget(m_overview);

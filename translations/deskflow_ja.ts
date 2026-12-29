@@ -1459,7 +1459,7 @@ Use Place in layout to add it.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>When disabled, hot edges still open phones but the edge indicators are hidden.</source>
+        <source>When disabled, a phone&apos;s hot edges are shown only while that phone is connecting or visible.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -2372,6 +2372,10 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone window did not open in time. Use its hot edge to try again.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

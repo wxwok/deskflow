@@ -16,6 +16,11 @@ private Q_SLOTS:
   void initTestCase();
   void propertyValuesUseFullWidthBelowLabels();
   void globalHotEdgeVisibilityPersistsAndUpdatesRuntime();
+  void hotEdgesFollowEachPhonesState_data();
+  void hotEdgesFollowEachPhonesState();
+  void hiddenPhonesStopScrcpyAndReopenOnDemand_data();
+  void hiddenPhonesStopScrcpyAndReopenOnDemand();
+  void wirelessPhoneAdoptsExistingSessionAndStopsItWhenHidden();
   void validatorRejectsOutOfRangeOriginsAndSizes();
   void validatorRejectsBadNamesAndPaths();
   void modelIncludesUnplacedMonitorsAndUnregisteredPhones();

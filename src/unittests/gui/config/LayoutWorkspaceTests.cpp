@@ -40,6 +40,15 @@
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTemporaryFile>
+#include <QTemporaryDir>
+#include <QElapsedTimer>
+#include <QStandardPaths>
+#include <memory>
+#include <QProcess>
+#include <QTimer>
+#include <QScopeGuard>
+#include "common/PhoneEdgeLink.h"
+#include "gui/phone/PhoneBezelProtocol.h"
 
 using deskflow::gui::LayoutPropertyValidator;
 using deskflow::gui::LayoutSelection;
@@ -665,7 +674,7 @@ void LayoutWorkspaceTests::globalHotEdgeVisibilityPersistsAndUpdatesRuntime()
   QVERIFY((*controller.m_localEdgeBars.cbegin())->isVisible());
   const auto portal = controller.m_portalPayload;
 
-  // Clicking the global checkbox hides idle, hover and loading indicators immediately.
+  // Clicking the global checkbox immediately hides the indicators of a hidden idle phone.
   check->click();
   QVERIFY(!check->isChecked());
   QVERIFY(!Settings::value(key).toBool());
@@ -680,7 +689,13 @@ void LayoutWorkspaceTests::globalHotEdgeVisibilityPersistsAndUpdatesRuntime()
 
   for (const auto &mode : {QStringLiteral("dwell"), QStringLiteral("loading"), QStringLiteral("idle")}) {
     controller.onPhoneIndicator(edge.phoneId, static_cast<int>(edge.side), mode);
-    QVERIFY(controller.m_localEdgeBars.isEmpty());
+    if (mode == QLatin1String("idle")) {
+      QVERIFY(controller.m_localEdgeBars.isEmpty());
+    } else {
+      QCOMPARE(controller.m_localEdgeBars.size(), 1);
+      QVERIFY((*controller.m_localEdgeBars.cbegin())->isVisible());
+      QVERIFY((*controller.m_localEdgeBars.cbegin())->animating());
+    }
     QCOMPARE(controller.m_edgeBars.mode(edge.phoneId, static_cast<int>(edge.side)), mode);
   }
 
@@ -738,11 +753,537 @@ void LayoutWorkspaceTests::globalHotEdgeVisibilityPersistsAndUpdatesRuntime()
   Settings::setValue(key, false);
   QVERIFY(!check->isChecked());
   QCOMPARE(toggled.count(), 0);
+  // Still loading, so the indicator remains until the phone is hidden.
+  QCOMPARE(controller.m_localEdgeBars.size(), 1);
+  QVERIFY((*controller.m_localEdgeBars.cbegin())->animating());
+  controller.conceal(edge.phoneId);
   QVERIFY(controller.m_localEdgeBars.isEmpty());
+  QCOMPARE(controller.m_portalPayload, portal);
 
   Settings::setValue(key, QVariant());
   QVERIFY(check->isChecked());
   Settings::setValue(Settings::Gui::AndroidPhones, previousPhones);
+}
+
+
+void LayoutWorkspaceTests::hotEdgesFollowEachPhonesState_data()
+{
+  QTest::addColumn<bool>("helper");
+  QTest::addColumn<bool>("showAll");
+  QTest::newRow("local-always") << false << true;
+  QTest::newRow("local-on-demand") << false << false;
+  QTest::newRow("wayland-helper-always") << true << true;
+  QTest::newRow("wayland-helper-on-demand") << true << false;
+}
+
+void LayoutWorkspaceTests::hotEdgesFollowEachPhonesState()
+{
+  using namespace deskflow::phone;
+  QFETCH(bool, helper);
+  QFETCH(bool, showAll);
+#if !defined(Q_OS_UNIX)
+  if (helper) {
+    QSKIP("Helper transport test uses /bin/cat");
+  }
+#endif
+  const auto previousPhones = Settings::value(Settings::Gui::AndroidPhones);
+  auto restore = qScopeGuard([previousPhones]() {
+    Settings::setValue(Settings::Gui::ShowPhoneHotEdges, QVariant());
+    Settings::setValue(Settings::Gui::AndroidPhones, previousPhones);
+  });
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
+  Settings::setValue(Settings::Gui::ShowPhoneHotEdges, showAll);
+  ServerConfig config;
+  auto controller = std::make_unique<PhoneController>(config);
+  controller->m_bezelHelperFailed = !helper;
+#if defined(Q_OS_UNIX)
+  if (helper) {
+    auto *process = new QProcess(controller.get());
+    process->start(QStringLiteral("/bin/cat"));
+    QVERIFY(process->waitForStarted(2000));
+    controller->m_bezelHelper = process;
+    controller->m_bezelHelperReady = true;
+    controller->m_testUseBezelHelper = true;
+  }
+#endif
+
+  const QString a = QStringLiteral("EDGE-A");
+  const QString b = QStringLiteral("EDGE-B");
+  QTest::qWait(100);
+  QTRY_VERIFY(!controller->m_busy);
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+  LayoutComputer work;
+  work.name = QStringLiteral("work");
+  work.monitors.append({QStringLiteral("work"), 0, 0, 1920, 1080});
+  config.setUseMonitorLayout(true);
+  work.monitors.append({QStringLiteral("upper"), -3000, -1080, 3000, 1080});
+  config.setMonitorLayout({work});
+  for (const auto &id : {a, b}) {
+    PhoneRecord record;
+    record.id = id;
+    record.placed = true;
+    // Each phone touches both the top and one side of the monitor.
+    record.originX = id == a ? -1080 : 1920;
+    record.originY = id == a ? 0 : 0;
+    record.width = 1080;
+    record.height = 1080;
+    PhoneStore(Settings::store()).save(record);
+    ResolvedDevice device;
+    device.id = id;
+    device.online = true;
+    device.scrcpySerial = id;
+    controller->m_devices.append(device);
+  }
+  auto removePhones = qScopeGuard([&]() {
+    PhoneStore(Settings::store()).remove(a);
+    PhoneStore(Settings::store()).remove(b);
+  });
+  controller->refreshEdges();
+  const auto portal = controller->m_portalPayload;
+  QHash<QString, QString> helperBars;
+  QByteArray pending;
+
+
+  // Each assertion drains the Wayland helper's command stream.
+  const auto displayed = [&]() -> QHash<QString, QString> {
+    if (!helper) {
+      QHash<QString, QString> local;
+      for (auto it = controller->m_localEdgeBars.cbegin(); it != controller->m_localEdgeBars.cend(); ++it) {
+        if (it.value()->isVisible()) {
+          local.insert(it.key(), it.value()->mode());
+        }
+      }
+      return local;
+    }
+    auto *process = controller->m_bezelHelper;
+    const QByteArray marker = QByteArrayLiteral("{\"testMarker\":true}\n");
+    process->write(marker);
+    QElapsedTimer timer;
+    timer.start();
+    while (!pending.contains(marker) && timer.elapsed() < 2000) {
+      if (process->waitForReadyRead(50) || process->bytesAvailable() > 0) {
+        pending += process->readAllStandardOutput();
+      }
+    }
+    while (pending.contains('\n')) {
+      const int end = pending.indexOf('\n');
+      const auto line = pending.left(end + 1);
+      pending.remove(0, end + 1);
+      if (line == marker) {
+        break;
+      }
+      const auto command = decodeBezelHelperCommand(line);
+      if (!command.has_value()) {
+        return {{QStringLiteral("invalid-command"), QString::fromUtf8(line)}};
+      }
+      const auto key = phoneEdgeBarKey(command->phoneId, command->side);
+      if (command->cmd == QLatin1String("edge-indicator-show")) {
+        helperBars.insert(key, command->indicatorMode);
+      } else if (command->cmd == QLatin1String("edge-indicator-hide")) {
+        if (command->phoneId.isEmpty()) {
+          helperBars.clear();
+        } else {
+          helperBars.remove(key);
+        }
+      }
+    }
+    return helperBars;
+  };
+
+  const auto check = [&](bool activeA, const QString &modeA) {
+    const auto bars = displayed();
+    QHash<QString, QString> expected;
+    int countA = 0;
+    int countB = 0;
+    for (const auto &edge : controller->m_armedEdges) {
+      countA += edge.phoneId == a ? 1 : 0;
+      countB += edge.phoneId == b ? 1 : 0;
+      const bool active = edge.phoneId == a && activeA;
+      if (showAll || active) {
+        const auto mode =
+            edge.phoneId == a && edge.side == ScreenEdge::Left ? modeA : QStringLiteral("idle");
+        expected.insert(phoneEdgeBarKey(edge.phoneId, static_cast<int>(edge.side)), mode);
+      }
+    }
+    if (countA != 2 || countB != 1 || bars != expected) {
+      qWarning() << "expected edges" << expected << "actual edges" << bars << "counts" << countA << countB;
+      return false;
+    }
+    return true;
+  };
+
+  controller->syncPersistentEdgeBars();
+  QVERIFY(check(false, QStringLiteral("idle")));
+  controller->onPhoneIndicator(a, static_cast<int>(ScreenEdge::Left), QStringLiteral("dwell"));
+  QVERIFY(check(true, QStringLiteral("dwell")));
+
+  // Leaving the edge before opening returns this phone to its idle appearance.
+  controller->onPhoneIndicator(a, static_cast<int>(ScreenEdge::Left), QString());
+  QVERIFY(check(false, QStringLiteral("idle")));
+
+  controller->onPhoneIndicator(a, static_cast<int>(ScreenEdge::Left), QStringLiteral("dwell"));
+  controller->onPhoneIndicator(a, static_cast<int>(ScreenEdge::Left), QStringLiteral("loading"));
+  QVERIFY(check(true, QStringLiteral("loading")));
+  controller->runtimeFor(a).state.phase = SessionPhase::Visible;
+  controller->syncPersistentEdgeBars();
+  QVERIFY(check(true, QStringLiteral("loading")));
+  controller->finishConnection(a);
+  QVERIFY(check(true, QStringLiteral("idle")));
+
+  // A repeated visual refresh keeps all edges of the visible phone.
+  controller->syncPersistentEdgeBars();
+  QVERIFY(check(true, QStringLiteral("idle")));
+
+  // Hiding through the Wayland helper removes them immediately in on-demand mode.
+  BezelHelperEvent hide;
+  hide.event = QStringLiteral("action");
+  hide.phoneId = a;
+  hide.action = QStringLiteral("hide");
+  controller->handleBezelHelperEvent(hide);
+  QCOMPARE(controller->m_runtimes.value(a).state.phase, SessionPhase::Idle);
+  QVERIFY(check(false, QStringLiteral("idle")));
+
+  // Hiding during connection also clears a partially loaded phone.
+  controller->runtimeFor(a).state.phase = SessionPhase::Visible;
+  controller->showEdgeIndicator(a, static_cast<int>(ScreenEdge::Left), QStringLiteral("loading"));
+  QVERIFY(check(true, QStringLiteral("loading")));
+  controller->conceal(a);
+  QVERIFY(check(false, QStringLiteral("idle")));
+
+  // Switching the global option while visible never hides the active phone.
+  controller->runtimeFor(a).state.phase = SessionPhase::Visible;
+  controller->syncPersistentEdgeBars();
+  Settings::setValue(Settings::Gui::ShowPhoneHotEdges, !showAll);
+  QCOMPARE(displayed().size(), !showAll ? 3 : 2);
+  Settings::setValue(Settings::Gui::ShowPhoneHotEdges, showAll);
+  QVERIFY(check(true, QStringLiteral("idle")));
+  QCOMPARE(controller->m_armedEdges.size(), 3);
+  QCOMPARE(controller->m_portalPayload, portal);
+
+  // A stuck hover expires and disappears in on-demand mode.
+  controller->conceal(a);
+  controller->showEdgeIndicator(a, static_cast<int>(ScreenEdge::Left), QStringLiteral("dwell"));
+  int dwell = phoneEdgeSafetyTimeoutMs(QStringLiteral("dwell"));
+  if (!helper && !showAll) {
+    QTRY_VERIFY_WITH_TIMEOUT(controller->m_localEdgeBars.isEmpty(), dwell + 2000);
+  }
+  if (controller->m_bezelHelper != nullptr) {
+#if defined(Q_OS_UNIX)
+    controller->m_bezelHelper->kill();
+    controller->m_bezelHelper->waitForFinished(1000);
+#endif
+    controller->m_bezelHelper = nullptr;
+    controller->m_bezelHelperReady = false;
+    controller->m_testUseBezelHelper = false;
+    controller->m_bezelHelperFailed = true;
+  }
+  controller.reset();
+}
+
+void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand_data()
+{
+  QTest::addColumn<bool>("wireless");
+  QTest::newRow("usb") << false;
+  QTest::newRow("wireless") << true;
+}
+
+void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
+{
+#if !defined(Q_OS_UNIX)
+  QSKIP("Uses Unix test processes");
+#else
+  using namespace deskflow::phone;
+  QFETCH(bool, wireless);
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString logPath = dir.filePath(QStringLiteral("commands.log"));
+  const QString scrcpy = dir.filePath(QStringLiteral("scrcpy"));
+  const QString adb = dir.filePath(QStringLiteral("adb"));
+  const auto writeScript = [](const QString &path, const QByteArray &body) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+      return false;
+    }
+    file.write("#!/bin/sh\n" + body);
+    file.close();
+    return file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+  };
+  const QByteArray quotedLog = "'" + logPath.toUtf8() + "'";
+  QVERIFY(writeScript(
+      adb, "echo \"adb $*\" >> " + quotedLog + "\nexit 0\n"));
+  QVERIFY(writeScript(
+      scrcpy, "echo \"scrcpy $*\" >> " + quotedLog +
+                  "\nfor arg in \"$@\"; do\n if [ \"$arg\" = \"--list-displays\" ]; then exit 0; fi\ndone\n"
+                  "if [ -e '" + dir.filePath(QStringLiteral("ignore-term")).toUtf8() +
+                  "' ]; then trap '' TERM; fi\nexec /bin/sleep 300\n"));
+
+  const QStringList keys{Settings::Gui::AndroidPhones, Settings::Gui::AdbExecutable,
+                         Settings::Gui::ScrcpyExecutable, Settings::Gui::ShowPhoneHotEdges};
+  QHash<QString, QVariant> saved;
+  for (const auto &key : keys) {
+    saved.insert(key, Settings::value(key));
+  }
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
+  Settings::setValue(Settings::Gui::AdbExecutable, adb);
+  Settings::setValue(Settings::Gui::ScrcpyExecutable, scrcpy);
+  Settings::setValue(Settings::Gui::ShowPhoneHotEdges, false);
+  const QString id = wireless ? QStringLiteral("TESTWIRELESS") : QStringLiteral("TESTUSB");
+  const QString second = QStringLiteral("TESTOTHER");
+  const QString serial = wireless ? QStringLiteral("s9-test:5555") : id;
+  PhoneStore store(Settings::store());
+  auto restore = qScopeGuard([&]() {
+    PhoneStore cleanup(Settings::store());
+    cleanup.remove(id);
+    cleanup.remove(second);
+    for (const auto &key : keys) {
+      Settings::setValue(key, saved.value(key));
+    }
+  });
+  for (const auto &phone : {id, second}) {
+    PhoneRecord record;
+    record.id = phone;
+    record.placed = true;
+    record.originX = -1080;
+    record.originY = 0;
+    record.width = 1080;
+    record.height = 1920;
+    store.save(record);
+  }
+
+  ServerConfig config;
+  auto controller = std::make_unique<PhoneController>(config);
+  controller->m_pollTimer->stop();
+  controller->m_leaveTimer->stop();
+  controller->m_geometryTimer->stop();
+  controller->m_bezelHelperFailed = true;
+  controller->m_control.hideWindow = true;
+  controller->m_control.findWindow = false;
+  controller->m_control.warpPointer = false;
+
+  const auto log = [&]() {
+    QFile file(logPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+      return QString();
+    }
+    return QString::fromUtf8(file.readAll());
+  };
+  // Let the constructor's initial discovery finish before injecting the test devices.
+  QTRY_VERIFY(!controller->m_busy);
+  for (const auto &phone : {id, second}) {
+    ResolvedDevice device;
+    device.id = phone;
+    device.online = true;
+    device.usb = phone != id || !wireless;
+    device.wireless = !device.usb;
+    device.scrcpySerial = phone == id ? serial : phone;
+    controller->m_devices.append(device);
+  }
+
+  QVERIFY(!controller->sessionConfig().prewarmHidden);
+  QVERIFY(!controller->sessionConfig().hideKeepsProcess);
+  controller->syncRuntimes();
+  controller->syncRuntimes();
+  QTest::qWait(100);
+  for (const auto &phone : {id, second}) {
+    QCOMPARE(controller->runtimeFor(phone).state.phase, SessionPhase::Idle);
+    QVERIFY(controller->runtimeFor(phone).process == nullptr);
+  }
+  controller->refreshPhoneGeometry();
+  QTest::qWait(100);
+  QVERIFY(!log().contains(QStringLiteral("scrcpy")));
+  QVERIFY(!log().contains(QStringLiteral("dumpsys")));
+
+  const QRect monitor(0, 0, 1920, 1080);
+  const auto open = [&](const QString &phone) {
+    controller->enterPhone(phone, 0.5, monitor, ScreenEdge::Left, QPoint(0, 500));
+  };
+  open(id);
+  open(second);
+  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
+              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QTRY_VERIFY(controller->runtimeFor(second).process != nullptr &&
+              controller->runtimeFor(second).process->state() == QProcess::Running);
+  QPointer<QProcess> first = controller->runtimeFor(id).process;
+  QPointer<QProcess> other = controller->runtimeFor(second).process;
+  QVERIFY(first->arguments().contains(serial));
+  QVERIFY(!first->arguments().contains(QStringLiteral("--no-audio")));
+  QTRY_VERIFY(log().contains(QStringLiteral("scrcpy -s ") + serial + QStringLiteral(" --list-displays")));
+
+  // Preparing the hot edges lets us verify the published hidden state.
+  HotEdge edge;
+  edge.phoneId = id;
+  edge.side = ScreenEdge::Left;
+  edge.alongBegin = 0;
+  edge.alongEnd = 500;
+  edge.monitorWidth = 1920;
+  edge.monitorHeight = 1080;
+  const QRect originalGeometry = controller->runtimeFor(id).dock.video;
+  QVERIFY(originalGeometry.width() > 1);
+  QVERIFY(originalGeometry.height() > 1);
+
+  controller->conceal(id);
+  QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Idle);
+  QVERIFY(!controller->runtimeFor(id).phoneMapped);
+  QTRY_VERIFY(controller->runtimeFor(id).process == nullptr);
+  QVERIFY(first.isNull() || first->state() == QProcess::NotRunning);
+  QVERIFY(other && other->state() == QProcess::Running);
+  QCOMPARE(controller->runtimeFor(second).state.phase, SessionPhase::Visible);
+  controller->publishPortalEdges({edge});
+  deskflow::PhonePortalEdge hiddenEdge;
+  hiddenEdge.phoneId = edge.phoneId;
+  hiddenEdge.side = static_cast<int>(edge.side);
+  hiddenEdge.begin = edge.alongBegin;
+  hiddenEdge.end = edge.alongEnd;
+  hiddenEdge.position = edge.edgePosition;
+  hiddenEdge.visible = false;
+  QCOMPARE(controller->m_portalPayload, deskflow::encodePhoneEdges({hiddenEdge}));
+
+  // Hide the other phone through the helper, then ensure polling stays quiet.
+  BezelHelperEvent hide;
+  hide.event = QStringLiteral("action");
+  hide.phoneId = second;
+  hide.action = QStringLiteral("hide");
+  controller->handleBezelHelperEvent(hide);
+  QTRY_VERIFY(controller->runtimeFor(second).process == nullptr);
+  QTRY_VERIFY(!controller->m_geometryBusy);
+  {
+    QFile file(logPath);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  }
+  controller->syncRuntimes();
+  controller->refreshPhoneGeometry();
+  QTest::qWait(150);
+  QCOMPARE(log(), QString());
+  QVERIFY(store.phone(id).has_value());
+  QCOMPARE(store.phone(id)->width, 1080);
+  QVERIFY(store.phone(id)->placed);
+
+  // Invalid dock geometry must never launch scrcpy.
+  DockGeometry invalid;
+  invalid.video = QRect();
+  controller->runtimeFor(id).state.phase = SessionPhase::Visible;
+  controller->spawn(id, true, &invalid);
+  QVERIFY(controller->runtimeFor(id).process == nullptr);
+  QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Failed);
+  // Failed geometry remains retryable from the hot edge.
+  open(id);
+  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
+              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QPointer<QProcess> reopened = controller->runtimeFor(id).process;
+
+  // Reopen before the previous process has reported its exit: never adopt the dying one.
+  controller->conceal(id);
+  open(id);
+  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
+              controller->runtimeFor(id).process != reopened &&
+              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Visible);
+  controller->conceal(id);
+  QTRY_VERIFY(controller->runtimeFor(id).process == nullptr);
+
+  // Cancel a queued reopening by hiding again.
+  open(id);
+  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
+              controller->runtimeFor(id).process->state() == QProcess::Running);
+  controller->conceal(id);
+  open(id);
+  controller->conceal(id);
+  QTest::qWait(200);
+  QVERIFY(controller->runtimeFor(id).process == nullptr);
+  QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Idle);
+
+  // A process ignoring SIGTERM is forcibly stopped after the fallback timeout.
+  {
+    QFile file(dir.filePath(QStringLiteral("ignore-term")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+  }
+  open(id);
+  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
+              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QTest::qWait(150);
+  controller->conceal(id);
+  QTRY_VERIFY_WITH_TIMEOUT(controller->runtimeFor(id).process == nullptr, 3000);
+
+  // The eight-second connection watchdog stops a session whose window never appeared.
+  QFile::remove(dir.filePath(QStringLiteral("ignore-term")));
+  if (!wireless) {
+    open(id);
+    QTRY_VERIFY(controller->runtimeFor(id).process != nullptr);
+    controller->m_control.findWindow = false;
+    controller->m_control.findWindow = true;
+    controller->startLaunchWatchdog(id);
+    controller->m_control.findWindow = false;
+    QTest::qWait(100);
+    QVERIFY(controller->runtimeFor(id).process != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        controller->runtimeFor(id).state.phase == SessionPhase::Idle &&
+            controller->runtimeFor(id).process == nullptr,
+        10000);
+  }
+
+  // Individual mute settings remain effective.
+  auto record = store.phone(id).value();
+  record.audioMuted = true;
+  store.save(record);
+  open(id);
+  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr);
+  QVERIFY(controller->runtimeFor(id).process->arguments().contains(QStringLiteral("--no-audio")));
+  controller.reset();
+#endif
+}
+
+void LayoutWorkspaceTests::wirelessPhoneAdoptsExistingSessionAndStopsItWhenHidden()
+{
+#if !defined(Q_OS_LINUX)
+  QSKIP("Adoption reads the Linux process table");
+#else
+  using namespace deskflow::phone;
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  const QString scrcpy = dir.filePath(QStringLiteral("scrcpy"));
+  QVERIFY(QFile::copy(QStringLiteral("/bin/sleep"), scrcpy));
+  const QString id = QStringLiteral("ADOPTTEST");
+  const QString serial = QStringLiteral("adopt-test:5555");
+
+  // A shell keeps the distinctive arguments; use python to retain argv without replacing it.
+  QProcess existing;
+  const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+  if (python.isEmpty()) {
+    QSKIP("python3 is required");
+  }
+  existing.start(
+      python,
+      {QStringLiteral("-c"), QStringLiteral("import time; time.sleep(300)"), scrcpy, QStringLiteral("-s"), serial,
+       QStringLiteral("--window-title=") + scrcpyWindowTitle(id)});
+  QVERIFY(existing.waitForStarted(2000));
+  auto cleanup = qScopeGuard([&]() {
+    existing.kill();
+    existing.waitForFinished(1000);
+  });
+
+  const auto previous = Settings::value(Settings::Gui::AndroidPhones);
+  Settings::setValue(Settings::Gui::AndroidPhones, false);
+  ServerConfig config;
+  PhoneController controller(config);
+  controller.m_bezelHelperFailed = true;
+  controller.m_control.findWindow = false;
+  auto &runtime = controller.runtimeFor(id);
+  runtime.scrcpySerial = serial;
+  runtime.state.phase = SessionPhase::Visible;
+  DockGeometry dock;
+  dock.video = QRect(10, 10, 300, 600);
+  runtime.dock = dock;
+  QTRY_COMPARE(controller.findRunningScrcpy(serial, id), existing.processId());
+  controller.spawn(id, true, &dock);
+  QCOMPARE(controller.runtimeFor(id).adoptedPid, existing.processId());
+  QVERIFY(controller.runtimeFor(id).process == nullptr);
+  controller.conceal(id);
+  QVERIFY(existing.waitForFinished(3000) || existing.state() == QProcess::NotRunning);
+  QTRY_COMPARE(controller.runtimeFor(id).adoptedPid, qint64(0));
+  QCOMPARE(controller.runtimeFor(id).state.phase, SessionPhase::Idle);
+  Settings::setValue(Settings::Gui::AndroidPhones, previous);
+#endif
 }
 
 QTEST_MAIN(LayoutWorkspaceTests)

@@ -1423,8 +1423,8 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation>显示所有热边</translation>
     </message>
     <message>
-        <source>When disabled, hot edges still open phones but the edge indicators are hidden.</source>
-        <translation>关闭后，热边仍可触发手机，但不显示热边指示条。</translation>
+        <source>When disabled, a phone&apos;s hot edges are shown only while that phone is connecting or visible.</source>
+        <translation>关闭后，仅在手机连接中或显示时显示该手机的热边。</translation>
     </message>
     <message>
         <source>Screens locked together</source>
@@ -2540,6 +2540,10 @@ Enabling this setting will disable the server config GUI.</source>
     </message>
     <message>
         <source>Bottom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The phone window did not open in time. Use its hot edge to try again.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

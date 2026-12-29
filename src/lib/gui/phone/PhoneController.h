@@ -85,6 +85,10 @@ private:
     int battery = -1;
     bool batteryCharging = false;
     bool phoneMapped = false;
+    bool windowReady = false;
+    int launchGeneration = 0;
+    qint64 launchStartedAt = 0;
+    int retryGeneration = 0;
     bool optionsOpen = false;
     int popupCount = 0;
     qint64 popupClosedAt = 0;
@@ -149,6 +153,10 @@ private:
   void conceal(const QString &id);
   void stopOwned(const QString &id);
   void restartOwned(const QString &id, bool show);
+  void stopSessionProcess(const QString &id);
+  void startLaunchWatchdog(const QString &id);
+  void finishConnection(const QString &id);
+  bool phoneIsActive(const QString &id) const;
   void enterPhone(const QString &id, double fraction, const QRect &monitor, ScreenEdge side, const QPoint &trigger);
   QRect workAreaForMonitor(const QRect &monitor) const;
   QRect mapDockRectToWindowSystem(const QRect &logical) const;
@@ -200,6 +208,7 @@ private:
   deskflow::gui::CoreProcess *m_core = nullptr;
   WindowControl m_control;
   QList<HotEdge> m_armedEdges;
+  QList<HotEdge> m_pinnedVisualEdges;
   QString m_portalPayload;
   QString m_phoneLayoutPayload;
   QList<ResolvedDevice> m_devices;
@@ -211,6 +220,10 @@ private:
   PhoneEdgeBarBook m_edgeBars;
   PhoneEdgeSafetyWatch m_edgeSafety;
   QHash<QString, PhoneEdgeIndicator *> m_localEdgeBars;
+  QHash<QString, PhoneEdgeBar> m_renderedEdgeBars;
+  bool m_testUseBezelHelper = false;
+  bool m_destroying = false;
+  bool m_geometryRefreshPending = false;
   mutable QList<QRect> m_xwaylandMonitors;
   mutable qint64 m_xwaylandMonitorsAt = 0;
   mutable QList<LayoutComputer> m_cachedLayout;

@@ -592,6 +592,8 @@ private:
 };
 
 QString phoneEdgeBarKey(const QString &phoneId, int side);
+//! Show every indicator by default, or only the indicators of an active phone.
+bool phoneHotEdgesShown(bool showAll, SessionPhase phase, bool edgeActive);
 //! Safety timeout that returns a stuck dwell or loading bar to idle.
 int phoneEdgeSafetyTimeoutMs(const QString &mode);
 

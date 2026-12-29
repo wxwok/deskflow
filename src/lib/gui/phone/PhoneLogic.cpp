@@ -1640,6 +1640,11 @@ QList<PhoneEdgeBar> PhoneEdgeBarBook::bars() const
   return m_bars;
 }
 
+bool phoneHotEdgesShown(bool showAll, SessionPhase phase, bool edgeActive)
+{
+  return showAll || phase == SessionPhase::Visible || edgeActive;
+}
+
 int phoneEdgeSafetyTimeoutMs(const QString &mode)
 {
   if (mode == QLatin1String("dwell")) {
