@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -35,6 +36,15 @@ void configureOrigin(QSpinBox *box)
 {
   box->setRange(deskflow::gui::LayoutPropertyValidator::kMinOrigin, deskflow::gui::LayoutPropertyValidator::kMaxOrigin);
   box->setKeyboardTracking(false);
+}
+
+void configureStackedForm(QFormLayout *form)
+{
+  form->setRowWrapPolicy(QFormLayout::WrapAllRows);
+  form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+  form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+  form->setFormAlignment(Qt::AlignLeft | Qt::AlignTop);
+  form->setContentsMargins(0, 0, 0, 0);
 }
 
 } // namespace
@@ -66,6 +76,7 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   m_overview->setWordWrap(true);
   m_overview->setObjectName(QStringLiteral("layout-overview"));
   auto *globalForm = new QFormLayout();
+  configureStackedForm(globalForm);
   m_adb = new QLineEdit(overviewPage);
   m_adb->setObjectName(QStringLiteral("adb-executable"));
   m_adb->setPlaceholderText(tr("adb path, or empty to search PATH"));
@@ -77,6 +88,11 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   globalForm->addRow(tr("adb"), m_adb);
   globalForm->addRow(tr("scrcpy"), m_scrcpy);
   globalForm->addRow(tr("Clipboard shortcut"), m_clipboard);
+  m_showHotEdges = new QCheckBox(tr("Show all hot edges"), overviewPage);
+  m_showHotEdges->setObjectName(QStringLiteral("show-phone-hot-edges"));
+  m_showHotEdges->setChecked(true);
+  m_showHotEdges->setToolTip(tr("When disabled, hot edges still open phones but the edge indicators are hidden."));
+  globalForm->addRow(tr("Hot edges"), m_showHotEdges);
   m_globalError = errorLabel(overviewPage);
   overviewLayout->addWidget(m_overview);
   overviewLayout->addLayout(globalForm);
@@ -85,6 +101,7 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
 
   auto *computerPage = new QWidget(m_stack);
   auto *computerForm = new QFormLayout(computerPage);
+  configureStackedForm(computerForm);
   m_computerTitle = new QLabel(computerPage);
   m_computerBadge = new QLabel(computerPage);
   m_computerDisplay = new QLabel(computerPage);
@@ -115,13 +132,14 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   computerForm->addRow(tr("Y"), m_computerY);
   computerForm->addRow(tr("Size"), m_computerSize);
   computerForm->addRow(tr("Z-order"), m_computerZ);
-  computerForm->addRow(QString(), m_computerLocked);
-  computerForm->addRow(QString(), m_computerDisabled);
+  computerForm->addRow(m_computerLocked);
+  computerForm->addRow(m_computerDisabled);
   computerForm->addRow(tr("Switch edges"), m_computerEdges);
   computerForm->addRow(m_computerError);
 
   auto *phonePage = new QWidget(m_stack);
   auto *phoneForm = new QFormLayout(phonePage);
+  configureStackedForm(phoneForm);
   m_phoneName = new QLineEdit(phonePage);
   m_phoneName->setObjectName(QStringLiteral("property-phone-name"));
   m_phoneSerial = new QLabel(phonePage);
@@ -178,6 +196,40 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   m_unplaced->setWordWrap(true);
   unplacedLayout->addWidget(m_unplaced);
   unplacedLayout->addStretch(1);
+
+  for (auto *form : {globalForm, computerForm, phoneForm}) {
+    for (int row = 0; row < form->rowCount(); ++row) {
+      auto *labelItem = form->itemAt(row, QFormLayout::LabelRole);
+      if (labelItem != nullptr) {
+        if (auto *label = qobject_cast<QLabel *>(labelItem->widget())) {
+          label->setWordWrap(true);
+        }
+      }
+      for (const auto role : {QFormLayout::FieldRole, QFormLayout::SpanningRole}) {
+        auto *item = form->itemAt(row, role);
+        if (item == nullptr || item->widget() == nullptr) {
+          continue;
+        }
+        auto *field = item->widget();
+        if (auto *label = qobject_cast<QLabel *>(field)) {
+          label->setWordWrap(true);
+          label->setMinimumWidth(1);
+        } else if (auto *combo = qobject_cast<QComboBox *>(field)) {
+          combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+          combo->setMinimumContentsLength(6);
+          combo->setSizePolicy(QSizePolicy::Expanding, combo->sizePolicy().verticalPolicy());
+          connect(combo, &QComboBox::currentTextChanged, combo, [combo](const QString &text) {
+            combo->setToolTip(text);
+          });
+        } else {
+          field->setSizePolicy(QSizePolicy::Expanding, field->sizePolicy().verticalPolicy());
+        }
+      }
+    }
+  }
+  for (auto *line : {m_adb, m_scrcpy, m_clipboard, m_phoneName}) {
+    connect(line, &QLineEdit::textChanged, line, [line](const QString &text) { line->setToolTip(text); });
+  }
 
   m_stack->addWidget(overviewPage);
   m_stack->addWidget(computerPage);
@@ -286,6 +338,11 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   });
   connect(m_clipboard, &QLineEdit::editingFinished, this, [this]() {
     Q_EMIT clipboardShortcutEdited(m_clipboard->text().trimmed());
+  });
+  connect(m_showHotEdges, &QCheckBox::toggled, this, [this](bool show) {
+    if (!m_syncing) {
+      Q_EMIT showPhoneHotEdgesToggled(show);
+    }
   });
 }
 
@@ -427,6 +484,12 @@ void ScreenPropertyPanel::setGlobalPhoneSettings(
     m_clipboard->setText(clipboardShortcut);
   }
   m_syncing = false;
+}
+
+void ScreenPropertyPanel::setShowPhoneHotEdges(bool show)
+{
+  const QSignalBlocker blocker(m_showHotEdges);
+  m_showHotEdges->setChecked(show);
 }
 
 int ScreenPropertyPanel::originX() const

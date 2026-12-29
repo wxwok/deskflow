@@ -1419,6 +1419,14 @@ Additionally, check you are able to %1 the server config file: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Show all hot edges</source>
+        <translation>显示所有热边</translation>
+    </message>
+    <message>
+        <source>When disabled, hot edges still open phones but the edge indicators are hidden.</source>
+        <translation>关闭后，热边仍可触发手机，但不显示热边指示条。</translation>
+    </message>
+    <message>
         <source>Screens locked together</source>
         <translation type="unfinished"></translation>
     </message>

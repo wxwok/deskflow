@@ -32,6 +32,7 @@ public:
   void showItem(const deskflow::gui::LayoutItem *item, bool server);
   void setValidationMessage(const QString &message);
   void setGlobalPhoneSettings(const QString &adb, const QString &scrcpy, const QString &clipboardShortcut);
+  void setShowPhoneHotEdges(bool show);
 
   int originX() const;
   int originY() const;
@@ -53,6 +54,7 @@ Q_SIGNALS:
   void adbPathEdited(const QString &path);
   void scrcpyPathEdited(const QString &path);
   void clipboardShortcutEdited(const QString &shortcut);
+  void showPhoneHotEdgesToggled(bool show);
 
 private:
   void showComputer(const deskflow::gui::ComputerDisplayItem &item, bool server);
@@ -67,6 +69,7 @@ private:
   QLineEdit *m_adb = nullptr;
   QLineEdit *m_scrcpy = nullptr;
   QLineEdit *m_clipboard = nullptr;
+  QCheckBox *m_showHotEdges = nullptr;
   QLabel *m_globalError = nullptr;
 
   QLabel *m_computerTitle = nullptr;

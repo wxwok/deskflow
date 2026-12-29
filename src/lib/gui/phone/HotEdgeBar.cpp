@@ -28,6 +28,12 @@ void HotEdgeBar::place(const QRect &screenRect)
   setGeometry(screenRect);
 }
 
+void HotEdgeBar::setDrawingEnabled(bool enabled)
+{
+  m_drawingEnabled = enabled;
+  update();
+}
+
 void HotEdgeBar::enterEvent(QEnterEvent *event)
 {
   QWidget::enterEvent(event);
@@ -49,7 +55,7 @@ void HotEdgeBar::leaveEvent(QEvent *event)
 
 void HotEdgeBar::paintEvent(QPaintEvent *)
 {
-  if (!m_revealed) {
+  if (!m_revealed || !m_drawingEnabled) {
     return;
   }
   QPainter painter(this);

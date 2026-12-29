@@ -255,6 +255,12 @@ PhoneController::PhoneController(ServerConfig &config, QObject *parent) : QObjec
     refreshEdges();
     refreshPanels();
   });
+  connect(Settings::instance(), &Settings::settingsChanged, this, [this](const QString &key) {
+    if (key == Settings::Gui::ShowPhoneHotEdges) {
+      // Only redraw the indicators; keep the input edges and the portal session unchanged.
+      syncPersistentEdgeBars();
+    }
+  });
   watchActiveLayout();
   loadEndpointMap();
   const auto shortcut = Settings::value(Settings::Gui::PhoneClipboardShortcut).toString();
@@ -3148,6 +3154,21 @@ void PhoneController::syncPersistentEdgeBars()
   }
   const auto previous = m_edgeBars.bars();
   m_edgeBars.sync(edges);
+  const bool showIndicators = Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool();
+  for (auto *bar : m_edges) {
+    if (bar != nullptr) {
+      bar->setDrawingEnabled(showIndicators);
+    }
+  }
+  if (!showIndicators) {
+    clearLocalEdgeBars();
+    if (m_bezelHelper != nullptr && m_bezelHelper->state() != QProcess::NotRunning) {
+      BezelHelperCommand command;
+      command.cmd = QStringLiteral("edge-indicator-hide");
+      sendBezelHelper(command);
+    }
+    return;
+  }
   QSet<QString> live;
   const bool helper = ensureBezelHelper();
   for (const auto &bar : m_edgeBars.bars()) {
@@ -3299,6 +3320,7 @@ void PhoneController::refreshEdges()
   m_edgeSignature = signature;
   for (const auto &edge : edges) {
     auto *bar = new HotEdgeBar(edge.phoneId);
+    bar->setDrawingEnabled(Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool());
     bar->place(edgeBarRect(edge));
     bar->show();
     m_edges.append(bar);

@@ -319,6 +319,15 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
       Settings::setValue(Settings::Gui::PhoneClipboardShortcut, shortcut);
     }
   });
+  connect(m_propertyPanel, &ScreenPropertyPanel::showPhoneHotEdgesToggled, this, [](bool show) {
+    Settings::setValue(Settings::Gui::ShowPhoneHotEdges, show);
+  });
+  m_propertyPanel->setShowPhoneHotEdges(Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool());
+  connect(Settings::instance(), &Settings::settingsChanged, this, [this](const QString &key) {
+    if (key == Settings::Gui::ShowPhoneHotEdges && m_propertyPanel != nullptr) {
+      m_propertyPanel->setShowPhoneHotEdges(Settings::value(key).toBool());
+    }
+  });
   connect(m_actionPanel, &ScreenActionPanel::enableDisableRequested, this, &MonitorLayoutWidget::toggleParticipation);
   connect(m_actionPanel, &ScreenActionPanel::lockToggleRequested, this, [this]() {
     if (m_selected >= 0) {
@@ -2551,6 +2560,7 @@ void MonitorLayoutWidget::refreshWorkspace()
         Settings::value(Settings::Gui::ScrcpyExecutable).toString(),
         Settings::value(Settings::Gui::PhoneClipboardShortcut).toString()
     );
+    m_propertyPanel->setShowPhoneHotEdges(Settings::value(Settings::Gui::ShowPhoneHotEdges).toBool());
   } else {
     m_propertyPanel->showItem(item, server);
   }

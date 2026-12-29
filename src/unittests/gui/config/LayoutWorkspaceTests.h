@@ -14,6 +14,8 @@ class LayoutWorkspaceTests : public QObject
 
 private Q_SLOTS:
   void initTestCase();
+  void propertyValuesUseFullWidthBelowLabels();
+  void globalHotEdgeVisibilityPersistsAndUpdatesRuntime();
   void validatorRejectsOutOfRangeOriginsAndSizes();
   void validatorRejectsBadNamesAndPaths();
   void modelIncludesUnplacedMonitorsAndUnregisteredPhones();

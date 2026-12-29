@@ -1452,6 +1452,14 @@ Ready to register. Use Register &amp; place in layout.</source>
 Use Place in layout to add it.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Show all hot edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>When disabled, hot edges still open phones but the edge indicators are hidden.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>SearchWidget</name>

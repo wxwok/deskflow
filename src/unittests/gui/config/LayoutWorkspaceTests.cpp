@@ -19,7 +19,19 @@
 #include "gui/widgets/ScreenListPanel.h"
 #include "gui/widgets/ScreenPropertyPanel.h"
 
+#include "gui/phone/HotEdgeBar.h"
+#include "gui/phone/PhoneEdgeIndicator.h"
 #include <QApplication>
+#include <QCheckBox>
+#include <QEnterEvent>
+#include <QFont>
+#include <QFormLayout>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QSettings>
+#include <QStackedWidget>
+
 #include <QDir>
 #include <QFile>
 #include <QListWidget>
@@ -516,6 +528,221 @@ void LayoutWorkspaceTests::dragPreviewAndMousePressDoNotCommitUntilRelease()
   QTest::mouseEvent(QTest::MouseRelease, &widget, Qt::LeftButton, Qt::NoModifier, start + QPoint(12, 0));
   QApplication::processEvents();
   QCOMPARE(commits.count(), 1);
+}
+
+void LayoutWorkspaceTests::propertyValuesUseFullWidthBelowLabels()
+{
+  LayoutWorkspaceModel model;
+  PhoneWorkspaceDevice phone;
+  phone.id = QStringLiteral("PHONE1");
+  phone.label = QStringLiteral("A phone with a long display name");
+  phone.registered = true;
+  phone.online = true;
+  model.rebuild(twoComputerLayout(), QStringLiteral("work"), {QStringLiteral("client")}, {}, {phone});
+
+  ScreenPropertyPanel panel;
+  // The minimal platform uses a large fixed font; use a desktop-like size for this narrow-panel check.
+  QFont font = panel.font();
+  font.setPixelSize(6);
+  panel.setFont(font);
+  panel.resize(220, 400);
+  panel.show();
+  const QString longPath = QStringLiteral("/home/xuewen/Apps/Android development tools/very-long-directory/adb");
+  panel.setGlobalPhoneSettings(longPath, QStringLiteral("/opt/scrcpy/scrcpy"), QStringLiteral("Ctrl+Alt+Shift+E"));
+  auto *scroll = panel.findChild<QScrollArea *>(QStringLiteral("screen-property-scroll"));
+  QVERIFY(scroll != nullptr);
+  auto *stack = panel.findChild<QStackedWidget *>();
+  QVERIFY(stack != nullptr);
+
+  for (int page = 0; page < 3; ++page) {
+    if (page == 0) {
+      panel.showItem(nullptr, false);
+    } else if (page == 1) {
+      auto *computer = dynamic_cast<deskflow::gui::ComputerDisplayItem *>(
+          const_cast<deskflow::gui::LayoutItem *>(model.find(LayoutSelection::computer(QStringLiteral("client"))))
+      );
+      QVERIFY(computer != nullptr);
+      computer->displayName =
+          QStringLiteral("External display with a very long descriptive monitor name and resolution");
+      panel.showItem(computer, false);
+    } else {
+      const auto *item = model.find(LayoutSelection::registeredPhone(QStringLiteral("PHONE1")));
+      QVERIFY(item != nullptr);
+      panel.showItem(item, false);
+    }
+    QApplication::processEvents();
+    QApplication::processEvents();
+    auto *current = stack->currentWidget();
+    QFormLayout *form = nullptr;
+    for (auto *candidate : panel.findChildren<QFormLayout *>()) {
+      auto *first = candidate->itemAt(0, QFormLayout::FieldRole);
+      if (first != nullptr && first->widget() != nullptr && current->isAncestorOf(first->widget())) {
+        form = candidate;
+      }
+    }
+    QVERIFY(form != nullptr);
+    QCOMPARE(form->rowWrapPolicy(), QFormLayout::WrapAllRows);
+    QCOMPARE(form->fieldGrowthPolicy(), QFormLayout::AllNonFixedFieldsGrow);
+
+    int checked = 0;
+    for (int row = 0; row < form->rowCount(); ++row) {
+      auto *labelItem = form->itemAt(row, QFormLayout::LabelRole);
+      auto *fieldItem = form->itemAt(row, QFormLayout::FieldRole);
+      if (labelItem == nullptr || fieldItem == nullptr || labelItem->widget() == nullptr ||
+          fieldItem->widget() == nullptr) {
+        continue;
+      }
+      auto *label = labelItem->widget();
+      auto *field = fieldItem->widget();
+      const QRect lr(label->mapTo(scroll->widget(), QPoint(0, 0)), label->size());
+      const QRect fr(field->mapTo(scroll->widget(), QPoint(0, 0)), field->size());
+      const QString context = QStringLiteral("page %1 row %2: label %3,%4 %5x%6 field %7,%8 %9x%10")
+                                  .arg(page)
+                                  .arg(row)
+                                  .arg(lr.x())
+                                  .arg(lr.y())
+                                  .arg(lr.width())
+                                  .arg(lr.height())
+                                  .arg(fr.x())
+                                  .arg(fr.y())
+                                  .arg(fr.width())
+                                  .arg(fr.height());
+      QVERIFY2(fr.top() > lr.bottom(), qPrintable(context));
+      QVERIFY2(qAbs(fr.left() - lr.left()) <= 2, qPrintable(context));
+      QVERIFY2(fr.width() >= form->geometry().width() - 2, qPrintable(context));
+      QVERIFY2(fr.right() < scroll->viewport()->width(), qPrintable(context));
+      ++checked;
+    }
+    QCOMPARE(checked, page == 0 ? 4 : (page == 1 ? 8 : 11));
+    QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+    QVERIFY(!scroll->horizontalScrollBar()->isVisible());
+    QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+  }
+  auto *adb = panel.findChild<QLineEdit *>(QStringLiteral("adb-executable"));
+  QVERIFY(adb != nullptr);
+  QCOMPARE(adb->text(), longPath);
+  QCOMPARE(adb->toolTip(), longPath);
+}
+
+void LayoutWorkspaceTests::globalHotEdgeVisibilityPersistsAndUpdatesRuntime()
+{
+  using namespace deskflow::phone;
+  const auto key = Settings::Gui::ShowPhoneHotEdges;
+  Settings::setValue(key, QVariant());
+  QVERIFY(Settings::value(key).toBool());
+  QVERIFY(Settings::validKeys().contains(key));
+  const auto previousPhones = Settings::value(Settings::Gui::AndroidPhones);
+  Settings::setValue(Settings::Gui::AndroidPhones, true);
+
+  ServerConfig config;
+  PhoneController controller(config);
+  controller.m_bezelHelperFailed = true;
+  MonitorLayoutWidget widget(config);
+  controller.bind(&widget);
+  widget.selectItem(LayoutSelection::none(), false);
+
+  auto *panel = widget.screenPropertyPanel();
+  auto *check = panel->findChild<QCheckBox *>(QStringLiteral("show-phone-hot-edges"));
+  QVERIFY(check != nullptr);
+  QVERIFY(check->isChecked());
+
+  HotEdge edge;
+  edge.phoneId = QStringLiteral("VISIBILITY-TEST");
+  edge.side = ScreenEdge::Left;
+  edge.alongBegin = 20;
+  edge.alongEnd = 300;
+  edge.edgePosition = 0;
+  edge.monitorWidth = 1920;
+  edge.monitorHeight = 1080;
+  controller.m_armedEdges = {edge};
+  auto *sensor = new HotEdgeBar(edge.phoneId);
+  sensor->place(QRect(0, 20, 8, 280));
+  sensor->show();
+  controller.m_edges.append(sensor);
+  controller.syncPersistentEdgeBars();
+
+  QCOMPARE(controller.m_localEdgeBars.size(), 1);
+  QVERIFY((*controller.m_localEdgeBars.cbegin())->isVisible());
+  const auto portal = controller.m_portalPayload;
+
+  // Clicking the global checkbox hides idle, hover and loading indicators immediately.
+  check->click();
+  QVERIFY(!check->isChecked());
+  QVERIFY(!Settings::value(key).toBool());
+  {
+    QSettings disk(Settings::settingsFile(), QSettings::IniFormat);
+    QVERIFY(disk.contains(key));
+    QCOMPARE(disk.value(key).toBool(), false);
+  }
+  QVERIFY(controller.m_localEdgeBars.isEmpty());
+  QCOMPARE(controller.m_armedEdges.size(), 1);
+  QCOMPARE(controller.m_portalPayload, portal);
+
+  for (const auto &mode : {QStringLiteral("dwell"), QStringLiteral("loading"), QStringLiteral("idle")}) {
+    controller.onPhoneIndicator(edge.phoneId, static_cast<int>(edge.side), mode);
+    QVERIFY(controller.m_localEdgeBars.isEmpty());
+    QCOMPARE(controller.m_edgeBars.mode(edge.phoneId, static_cast<int>(edge.side)), mode);
+  }
+
+  // The non-portal input sensor remains active, but draws nothing.
+  QSignalSpy entered(sensor, &HotEdgeBar::entered);
+  const QPointF local(1, 20);
+  QEnterEvent enter(local, local, local);
+  QApplication::sendEvent(sensor, &enter);
+  QCOMPARE(entered.count(), 1);
+  QVERIFY(sensor->isVisible());
+  const auto paintedPixels = [sensor]() {
+    QImage image(sensor->size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    sensor->render(&image, QPoint(), QRegion(), QWidget::RenderFlag(0));
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y) {
+      for (int x = 0; x < image.width(); ++x) {
+        if (qAlpha(image.pixel(x, y)) != 0) {
+          ++count;
+        }
+      }
+    }
+    return count;
+  };
+  QCOMPARE(paintedPixels(), 0);
+
+  const auto file = Settings::settingsFile();
+  Settings::store().sync();
+  QVERIFY(!Settings::value(key).toBool());
+  {
+    MonitorLayoutWidget reopened(config);
+    reopened.selectItem(LayoutSelection::none(), false);
+    auto *again = reopened.screenPropertyPanel()->findChild<QCheckBox *>(QStringLiteral("show-phone-hot-edges"));
+    QVERIFY(again != nullptr);
+    QVERIFY(!again->isChecked());
+  }
+
+  controller.onPhoneIndicator(edge.phoneId, static_cast<int>(edge.side), QStringLiteral("loading"));
+  check->click();
+  QVERIFY(check->isChecked());
+  QVERIFY(Settings::value(key).toBool());
+  {
+    QSettings disk(file, QSettings::IniFormat);
+    QCOMPARE(disk.value(key).toBool(), true);
+  }
+  QCOMPARE(controller.m_localEdgeBars.size(), 1);
+  auto *indicator = *controller.m_localEdgeBars.cbegin();
+  QVERIFY(indicator->isVisible());
+  QVERIFY(indicator->animating());
+  QVERIFY(paintedPixels() > 0);
+  QCOMPARE(controller.m_portalPayload, portal);
+
+  // External setting changes are reflected without triggering another write.
+  QSignalSpy toggled(panel, &ScreenPropertyPanel::showPhoneHotEdgesToggled);
+  Settings::setValue(key, false);
+  QVERIFY(!check->isChecked());
+  QCOMPARE(toggled.count(), 0);
+  QVERIFY(controller.m_localEdgeBars.isEmpty());
+
+  Settings::setValue(key, QVariant());
+  QVERIFY(check->isChecked());
+  Settings::setValue(Settings::Gui::AndroidPhones, previousPhones);
 }
 
 QTEST_MAIN(LayoutWorkspaceTests)

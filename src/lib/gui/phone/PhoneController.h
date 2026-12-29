@@ -22,6 +22,7 @@
 
 #include <functional>
 
+class LayoutWorkspaceTests;
 class MonitorLayoutDialog;
 class MonitorLayoutWidget;
 class QFileSystemWatcher;
@@ -46,6 +47,7 @@ class PhoneExitSensor;
 class PhoneController : public QObject
 {
   Q_OBJECT
+  friend class ::LayoutWorkspaceTests;
 
 public:
   PhoneController(ServerConfig &config, QObject *parent = nullptr);
