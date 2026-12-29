@@ -172,6 +172,7 @@ private Q_SLOTS:
   void dockedPhoneLeavesTheHotEdgeBarUncoveredOnEverySide();
   void persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates();
   void stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved();
+  void hiddenPhoneEdgeIsNotVisibleAndDwellOpensAgain();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -2467,6 +2468,46 @@ void PhoneLogicTests::stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved()
   indicator.showIndicator(indicator.geometry(), 1, QStringLiteral("idle"));
   QVERIFY(indicator.isVisible());
   QCOMPARE(indicator.mode(), QStringLiteral("idle"));
+}
+
+void PhoneLogicTests::hiddenPhoneEdgeIsNotVisibleAndDwellOpensAgain()
+{
+  SessionConfig config;
+  config.hideKeepsProcess = true;
+  SessionState shown;
+  shown.phase = SessionPhase::Visible;
+  const auto hidden = phoneSessionAfterHide(shown, config);
+  QCOMPARE(hidden.phase, SessionPhase::HiddenReady);
+
+  QVERIFY(phoneEdgeReportsVisible(true, false));
+  QVERIFY(phoneEdgeReportsVisible(false, true));
+  QVERIFY(!phoneEdgeReportsVisible(false, false));
+
+  PhoneEdgeHit afterHide;
+  afterHide.hasBridge = true;
+  afterHide.phoneVisible = phoneEdgeReportsVisible(false, false);
+  QCOMPARE(decidePhoneEdgeHit(afterHide).intent, PhoneEdgeIntent::Popup);
+
+  PhoneEdgeHit stillShown;
+  stillShown.hasBridge = true;
+  stillShown.phoneVisible = phoneEdgeReportsVisible(true, false);
+  QCOMPARE(decidePhoneEdgeHit(stillShown).intent, PhoneEdgeIntent::PassThrough);
+
+  PhoneEdgeHit shiftHidden;
+  shiftHidden.hasBridge = true;
+  shiftHidden.shiftHeld = true;
+  shiftHidden.phoneVisible = phoneEdgeReportsVisible(false, false);
+  QCOMPARE(decidePhoneEdgeHit(shiftHidden).intent, PhoneEdgeIntent::PassThrough);
+
+  const auto reopen = reduceSession(hidden, config, SessionEvent::EdgeEntered);
+  QCOMPARE(reopen.state.phase, SessionPhase::Visible);
+  QCOMPARE(reopen.action, SessionAction::Show);
+
+  SessionState staleVisible;
+  staleVisible.phase = SessionPhase::Visible;
+  QVERIFY(!phoneEdgeReportsVisible(false, false));
+  const auto ignored = reduceSession(staleVisible, config, SessionEvent::EdgeEntered);
+  QCOMPARE(ignored.action, SessionAction::None);
 }
 
 QTEST_MAIN(PhoneLogicTests)

@@ -614,10 +614,8 @@ void PhoneController::handleBezelHelperEvent(const BezelHelperEvent &event)
     }
     if (phoneHideModeHidesOnFocusLoss(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
-      runtime.state.phase = SessionPhase::Visible;
     } else if (phoneHideModeHidesOnPointerLeave(runtime.hideMode) && runtime.state.phase == SessionPhase::Visible) {
       conceal(event.phoneId);
-      runtime.state.phase = SessionPhase::Visible;
     }
     return;
   }
@@ -2180,6 +2178,7 @@ void PhoneController::present(const QString &id)
 void PhoneController::conceal(const QString &id)
 {
   auto &runtime = runtimeFor(id);
+  runtime.state = phoneSessionAfterHide(runtime.state, sessionConfig());
   if (runtime.bezel != nullptr) {
     runtime.bezel->hide();
   }
@@ -2261,7 +2260,7 @@ void PhoneController::handlePhoneEdgeHit(
 )
 {
   auto &runtime = runtimeFor(id);
-  const bool visible = runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible;
+  const bool visible = phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(id));
   const bool pinned = phoneHideModeKeepsVisible(runtime.hideMode);
   const bool hasBridge = phoneBridgeFor(currentBridges(), id).has_value();
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -2381,7 +2380,6 @@ void PhoneController::watchBezelFocus()
               video.contains(latest) || again.pointerInBezel || again.pointerInOptions || runtime.bezel->optionsOpen();
           if (!stillInside) {
             conceal(id);
-            runtime.state.phase = SessionPhase::Visible;
           }
         }
       }
@@ -2406,7 +2404,6 @@ void PhoneController::watchBezelFocus()
       continue;
     }
     conceal(id);
-    runtime.state.phase = SessionPhase::Visible;
   }
 }
 
@@ -3039,7 +3036,7 @@ void PhoneController::publishPortalEdges(const QList<HotEdge> &edges)
       item.bridgeTarget = bridge->computerB;
     }
     const auto runtime = m_runtimes.value(edge.phoneId);
-    const bool visible = runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible;
+    const bool visible = phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(edge.phoneId));
     item.visible = visible && !phonePassThroughGraceActive(now, runtime.bezelShownAt);
     item.pinned = phoneHideModeKeepsVisible(runtime.hideMode);
     portal.push_back(item);
@@ -3208,7 +3205,7 @@ void PhoneController::onPhonePassThrough(const QString &phoneId)
   if (phoneHideModeKeepsVisible(runtime.hideMode)) {
     return;
   }
-  if (runtime.phoneMapped || runtime.state.phase == SessionPhase::Visible) {
+  if (phoneEdgeReportsVisible(runtime.phoneMapped, m_presenting.contains(phoneId))) {
     conceal(phoneId);
   }
 }

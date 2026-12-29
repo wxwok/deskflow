@@ -1029,6 +1029,13 @@ void MonitorLayoutWidget::moveMonitor(int computerIndex, int monitorIndex, int p
       stationary.push_back({global.x(), global.y(), global.width(), global.height(), other});
     }
   }
+  for (int index = 0; index < m_phones.size(); ++index) {
+    if (!m_phones.at(index).placed) {
+      continue;
+    }
+    const auto &phone = m_phones.at(index);
+    stationary.push_back({phone.originX, phone.originY, phone.width, phone.height, -2 - index});
+  }
   const auto result = deskflow::snapMonitorPlacement(moving, stationary, snapThreshold(viewTransform()), enableSnap);
   auto &target = computer.monitors[monitorIndex];
   target.hasPlace = true;
@@ -1051,6 +1058,13 @@ void MonitorLayoutWidget::moveComputer(int index, int originX, int originY, bool
     }
     const auto part = rectsFor(other, m_layout.at(other).originX, m_layout.at(other).originY);
     stationary.insert(stationary.end(), part.begin(), part.end());
+  }
+  for (int phoneIndex = 0; phoneIndex < m_phones.size(); ++phoneIndex) {
+    if (!m_phones.at(phoneIndex).placed) {
+      continue;
+    }
+    const auto &phone = m_phones.at(phoneIndex);
+    stationary.push_back({phone.originX, phone.originY, phone.width, phone.height, -2 - phoneIndex});
   }
   const auto result = deskflow::snapMonitorPlacement(
       rectsFor(index, originX, originY), stationary, snapThreshold(viewTransform()), enableSnap

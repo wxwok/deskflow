@@ -313,4 +313,99 @@ void LayoutWorkspaceTests::screenListDelegateKeepsSelectionVisible()
   widget->viewport()->repaint();
 }
 
+void LayoutWorkspaceTests::draggingComputersSnapToPlacedPhones()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+
+  LayoutComputer work;
+  work.name = QStringLiteral("work");
+  work.monitors.append({QStringLiteral("work"), 0, 0, 800, 600});
+  LayoutComputer client;
+  client.name = QStringLiteral("client");
+  client.originX = 800;
+  client.monitors.append({QStringLiteral("client"), 0, 0, 400, 300});
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout({work, client});
+
+  deskflow::phone::PhoneLayoutItem phone;
+  phone.id = QStringLiteral("S10");
+  phone.label = QStringLiteral("S10");
+  phone.placed = true;
+  phone.online = true;
+  phone.originX = 1210;
+  phone.originY = 0;
+  phone.width = 200;
+  phone.height = 400;
+
+  MonitorLayoutWidget widget(config);
+  widget.resize(1400, 900);
+  widget.setPhoneLayouts({phone});
+  widget.show();
+  QApplication::processEvents();
+
+  const QPoint start = widget.placedComputerCenter(QStringLiteral("client"));
+  QVERIFY(widget.rect().contains(start));
+  QTest::mouseEvent(QTest::MousePress, &widget, Qt::LeftButton, Qt::NoModifier, start);
+  QTest::mouseEvent(QTest::MouseMove, &widget, Qt::LeftButton, Qt::NoModifier, start + QPoint(8, 0));
+  QApplication::processEvents();
+  QVERIFY(widget.snapGuideCount() > 0);
+  int clientOrigin = -1;
+  for (const auto &computer : widget.layout()) {
+    if (computer.name == QLatin1String("client")) {
+      clientOrigin = computer.originX;
+    }
+  }
+  QCOMPARE(clientOrigin + 400, phone.originX);
+  QTest::mouseEvent(QTest::MouseRelease, &widget, Qt::LeftButton, Qt::NoModifier, start + QPoint(8, 0));
+
+  client.separated = true;
+  client.originX = 800;
+  client.monitors[0].hasPlace = true;
+  client.monitors[0].placeX = 800;
+  client.monitors[0].placeY = 0;
+  config.setMonitorLayout({work, client});
+  widget.reloadFromConfig();
+  widget.setPhoneLayouts({phone});
+  QApplication::processEvents();
+
+  const QRect monitor = widget.placedMonitorRect(QStringLiteral("client"));
+  QVERIFY(monitor.isValid());
+  const QPoint monitorStart = monitor.center();
+  QTest::mouseEvent(QTest::MousePress, &widget, Qt::LeftButton, Qt::NoModifier, monitorStart);
+  QTest::mouseEvent(QTest::MouseMove, &widget, Qt::LeftButton, Qt::NoModifier, monitorStart + QPoint(8, 0));
+  QApplication::processEvents();
+  QVERIFY(widget.snapGuideCount() > 0);
+  int placeX = -1;
+  for (const auto &computer : widget.layout()) {
+    if (computer.name == QLatin1String("client")) {
+      placeX = computer.monitors.first().placeX;
+    }
+  }
+  QCOMPARE(placeX + 400, phone.originX);
+  QTest::mouseEvent(QTest::MouseRelease, &widget, Qt::LeftButton, Qt::NoModifier, monitorStart + QPoint(8, 0));
+
+  phone.placed = false;
+  client.separated = false;
+  client.originX = 800;
+  config.setMonitorLayout({work, client});
+  widget.reloadFromConfig();
+  widget.setPhoneLayouts({phone});
+  QApplication::processEvents();
+  const QPoint unplacedStart = widget.placedComputerCenter(QStringLiteral("client"));
+  QTest::mouseEvent(QTest::MousePress, &widget, Qt::LeftButton, Qt::NoModifier, unplacedStart);
+  QTest::mouseEvent(QTest::MouseMove, &widget, Qt::LeftButton, Qt::NoModifier, unplacedStart + QPoint(8, 0));
+  QApplication::processEvents();
+  int unplacedOrigin = -1;
+  for (const auto &computer : widget.layout()) {
+    if (computer.name == QLatin1String("client")) {
+      unplacedOrigin = computer.originX;
+    }
+  }
+  QVERIFY(unplacedOrigin + 400 != phone.originX);
+  QTest::mouseEvent(QTest::MouseRelease, &widget, Qt::LeftButton, Qt::NoModifier, unplacedStart + QPoint(8, 0));
+}
+
 QTEST_MAIN(LayoutWorkspaceTests)

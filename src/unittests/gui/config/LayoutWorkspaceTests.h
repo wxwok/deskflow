@@ -22,4 +22,5 @@ private Q_SLOTS:
   void propertyAndActionPanelsScrollAndListKeepsScrollPosition();
   void newlyBoundLayoutReceivesPhonesAfterAnEarlierRefresh();
   void screenListDelegateKeepsSelectionVisible();
+  void draggingComputersSnapToPlacedPhones();
 };

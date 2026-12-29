@@ -77,6 +77,12 @@ public:
   //! Widget rectangle of a placed phone. Invalid when that phone is not on the canvas.
   QRect placedPhoneRect(const QString &id) const;
 
+  //! Snap guides from the current computer or monitor drag.
+  int snapGuideCount() const
+  {
+    return static_cast<int>(m_guides.size());
+  }
+
   //! Hover card for a stacked computer. Invalid unless that stack is fanned open.
   QRect stackFanCard(const QString &name) const;
 

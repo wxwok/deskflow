@@ -823,6 +823,19 @@ PhoneEdgeDecision decidePhoneEdgeHit(const PhoneEdgeHit &hit)
   return decision;
 }
 
+bool phoneEdgeReportsVisible(bool phoneMapped, bool presenting)
+{
+  return phoneMapped || presenting;
+}
+
+SessionState phoneSessionAfterHide(SessionState state, const SessionConfig &config)
+{
+  if (state.phase == SessionPhase::Visible || state.phase == SessionPhase::Prewarming) {
+    return reduceSession(state, config, SessionEvent::HideRequested).state;
+  }
+  return state;
+}
+
 int phonePassThroughGraceMs()
 {
   return 400;

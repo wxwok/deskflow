@@ -503,6 +503,10 @@ QList<PhoneBridge> phoneBridges(const QList<LayoutScreen> &screens, const QList<
 std::optional<PhoneBridge> phoneBridgeFor(const QList<PhoneBridge> &bridges, const QString &phoneId);
 //! First hit pops the phone. A later hit, or Shift, crosses to the far computer.
 PhoneEdgeDecision decidePhoneEdgeHit(const PhoneEdgeHit &hit);
+//! True when a portal edge should treat the phone window as currently shown.
+bool phoneEdgeReportsVisible(bool phoneMapped, bool presenting);
+//! Hide a visible or prewarming session so the next edge hit can open the phone again.
+SessionState phoneSessionAfterHide(SessionState state, const SessionConfig &config);
 //! After the phone pops up, ignore a second pass-through on the same swipe.
 int phonePassThroughGraceMs();
 bool phonePassThroughGraceActive(qint64 nowMs, qint64 shownAtMs, int graceMs = phonePassThroughGraceMs());
