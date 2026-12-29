@@ -1625,6 +1625,12 @@ bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible)
   return showCommand || wasVisible;
 }
 
+bool phoneHelperUpdateMayShowBezel(bool showCommand, bool currentlyVisible)
+{
+  Q_UNUSED(currentlyVisible);
+  return showCommand;
+}
+
 bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode)
 {
   return phoneMapped && phoneHideModeKeepsVisible(hideMode);

@@ -439,6 +439,21 @@ bool PhoneController::ensureBezelHelper()
 
 void PhoneController::sendBezelHelper(const BezelHelperCommand &command)
 {
+  auto &runtime = runtimeFor(command.phoneId);
+  if (command.cmd == QLatin1String("hide")) {
+    runtime.helperBezelShown = false;
+  } else if (command.cmd == QLatin1String("show")) {
+    runtime.helperBezelShown = true;
+  } else if (command.cmd == QLatin1String("update")) {
+    if (!runtime.helperBezelShown) {
+      runtime.lastHelperCommand = command;
+      return;
+    }
+    if (sameBezelHelperPayload(command, runtime.lastHelperCommand)) {
+      return;
+    }
+  }
+  runtime.lastHelperCommand = command;
   const auto line = encodeBezelHelperCommand(command);
   if (!m_bezelHelperReady) {
     m_bezelHelperQueue.append(line);
@@ -1404,7 +1419,7 @@ void PhoneController::refreshPhoneGeometry()
           if (auto *bezel = runtimeFor(job.id).bezel) {
             bezel->setBattery(battery, runtimeFor(job.id).batteryCharging);
           }
-          if (m_bezelHelperReady) {
+          if (m_bezelHelperReady && runtimeFor(job.id).helperBezelShown) {
             sendBezelHelper(bezelHelperCommand(job.id, QStringLiteral("update")));
           }
           runToolAsync(
@@ -2813,6 +2828,30 @@ void PhoneController::refreshPanels()
       devices.append(row);
     }
   }
+
+  QString signature = featureEnabled() ? QStringLiteral("on") : QStringLiteral("off");
+  for (const auto &item : placed) {
+    signature += QStringLiteral("|p:%1:%2:%3:%4:%5:%6")
+                     .arg(item.id)
+                     .arg(item.originX)
+                     .arg(item.originY)
+                     .arg(item.width)
+                     .arg(item.height)
+                     .arg(item.online ? 1 : 0);
+  }
+  for (const auto &row : devices) {
+    signature += QStringLiteral("|d:%1:%2:%3:%4:%5:%6:%7:%8:%9")
+                     .arg(row.id, row.label, row.transport, row.stateDetail)
+                     .arg(row.online ? 1 : 0)
+                     .arg(row.placed ? 1 : 0)
+                     .arg(row.pinned ? 1 : 0)
+                     .arg(row.battery)
+                     .arg(row.pinnedApps);
+  }
+  if (signature == m_panelSignature) {
+    return;
+  }
+  m_panelSignature = signature;
 
   for (auto &panel : m_panels) {
     if (panel.widget == nullptr) {

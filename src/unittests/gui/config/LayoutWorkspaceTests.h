@@ -19,4 +19,5 @@ private Q_SLOTS:
   void modelIncludesUnplacedMonitorsAndUnregisteredPhones();
   void undoRedoRestoresPropertyAndMoveSnapshots();
   void listInspectorAndCanvasStayInSync();
+  void propertyAndActionPanelsScrollAndListKeepsScrollPosition();
 };

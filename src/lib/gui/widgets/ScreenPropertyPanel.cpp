@@ -11,8 +11,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QVBoxLayout>
@@ -39,13 +41,22 @@ void configureOrigin(QSpinBox *box)
 ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
 {
   setObjectName(QStringLiteral("screen-property-panel"));
-  auto *layout = new QVBoxLayout(this);
+  auto *outer = new QVBoxLayout(this);
+  outer->setContentsMargins(0, 0, 0, 0);
+  auto *scroll = new QScrollArea(this);
+  scroll->setObjectName(QStringLiteral("screen-property-scroll"));
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  auto *content = new QWidget(scroll);
+  auto *layout = new QVBoxLayout(content);
   layout->setContentsMargins(8, 8, 8, 8);
-  auto *heading = new QLabel(tr("Properties"), this);
+  auto *heading = new QLabel(tr("Properties"), content);
   heading->setObjectName(QStringLiteral("screen-property-heading"));
-  m_status = new QLabel(this);
+  m_status = new QLabel(content);
   m_status->setWordWrap(true);
-  m_stack = new QStackedWidget(this);
+  m_stack = new QStackedWidget(content);
 
   auto *overviewPage = new QWidget(m_stack);
   auto *overviewLayout = new QVBoxLayout(overviewPage);
@@ -175,6 +186,8 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   layout->addWidget(heading);
   layout->addWidget(m_status);
   layout->addWidget(m_stack, 1);
+  scroll->setWidget(content);
+  outer->addWidget(scroll);
 
   const auto emitComputerOrigin = [this](int) {
     if (m_syncing) {

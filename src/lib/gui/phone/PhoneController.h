@@ -90,6 +90,8 @@ private:
     qint64 bezelShownAt = 0;
     qint64 prewarmHideStartedAt = 0;
     int prewarmHideGeneration = 0;
+    bool helperBezelShown = false;
+    BezelHelperCommand lastHelperCommand;
   };
 
   struct Panel
@@ -213,6 +215,7 @@ private:
   int m_pollGeneration = 0;
   QString m_status;
   QSet<QString> m_presenting;
+  QString m_panelSignature;
 };
 
 } // namespace deskflow::phone

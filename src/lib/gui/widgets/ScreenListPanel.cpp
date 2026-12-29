@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QScrollBar>
 #include <QVBoxLayout>
 
 namespace {
@@ -129,6 +130,7 @@ void ScreenListPanel::refresh()
 void ScreenListPanel::rebuild()
 {
   m_syncing = true;
+  const int scrollValue = m_list->verticalScrollBar() != nullptr ? m_list->verticalScrollBar()->value() : 0;
   m_list->clear();
   if (m_model == nullptr) {
     m_syncing = false;
@@ -159,7 +161,9 @@ void ScreenListPanel::rebuild()
   }
   if (auto *current = itemFor(m_selection)) {
     m_list->setCurrentItem(current);
-    m_list->scrollToItem(current);
+  }
+  if (m_list->verticalScrollBar() != nullptr) {
+    m_list->verticalScrollBar()->setValue(scrollValue);
   }
   m_syncing = false;
 }

@@ -236,7 +236,11 @@ private:
       m_bezels.insert(command->phoneId, bezel);
       wire(bezel);
     }
-    applyHelperTheme(bezel, *command);
+    const auto previous = m_commands.value(command->phoneId);
+    const bool first = !m_commands.contains(command->phoneId);
+    if (first || !sameBezelHelperTheme(previous, *command)) {
+      applyHelperTheme(bezel, *command);
+    }
     bezel->setDisplayName(command->title);
     bezel->setPinned(command->pinned);
     bezel->setMuted(command->muted);
@@ -246,14 +250,16 @@ private:
     if (!bezel->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
       bezel->setWindowFlag(Qt::WindowStaysOnTopHint, true);
     }
-    const auto previous = m_commands.value(command->phoneId);
     const bool appsChanged = previous.apps != command->apps;
-    bezel->setApps(command->apps);
+    if (appsChanged) {
+      bezel->setApps(command->apps);
+    }
     m_titles.insert(command->phoneId, command->phoneTitle);
     const bool popupClosed = previous.popupOpen && !command->popupOpen;
     const bool leftPin = phoneHideModeLeftPin(previous.hideMode, command->hideMode);
     m_commands.insert(command->phoneId, *command);
-    if (command->cmd == QLatin1String("show")) {
+    const bool showCommand = command->cmd == QLatin1String("show");
+    if (showCommand) {
       m_wanted.insert(command->phoneId);
       m_shownAt.insert(command->phoneId, QDateTime::currentMSecsSinceEpoch());
       m_blurSentAt.remove(command->phoneId);
@@ -265,13 +271,18 @@ private:
       m_pointerOutsideMs.insert(command->phoneId, 0);
       m_blurSentAt.remove(command->phoneId);
     }
-    if (m_wanted.contains(command->phoneId) &&
-        (appsChanged || phoneHelperUpdateKeepsBezelVisible(command->cmd == QLatin1String("show"), wasVisible))) {
+    if (!showCommand && !wasVisible) {
+      return;
+    }
+    if (m_wanted.contains(command->phoneId) && (showCommand || wasVisible)) {
       const QRect nativeAnchor = command->video.isValid() ? command->video : command->geometry;
       const auto screens = currentXcbScreens();
       const QRect logical = compactHelperGeometry(bezel, *command, screens);
+      const QRect previousLogical = bezel->geometry();
       m_bezelNative.insert(command->phoneId, qtLogicalRectToXwaylandNative(logical, screens, nativeAnchor));
-      placeHelperBezel(bezel, logical, nativeAnchor);
+      if (showCommand || !wasVisible || previousLogical != logical) {
+        placeHelperBezel(bezel, logical, nativeAnchor);
+      }
     }
   }
 

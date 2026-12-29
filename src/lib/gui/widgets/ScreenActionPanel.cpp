@@ -6,18 +6,29 @@
 
 #include "gui/widgets/ScreenActionPanel.h"
 
+#include <QFrame>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 ScreenActionPanel::ScreenActionPanel(QWidget *parent) : QWidget(parent)
 {
   setObjectName(QStringLiteral("screen-action-panel"));
-  auto *layout = new QVBoxLayout(this);
+  auto *outer = new QVBoxLayout(this);
+  outer->setContentsMargins(0, 0, 0, 0);
+  auto *scroll = new QScrollArea(this);
+  scroll->setObjectName(QStringLiteral("screen-action-scroll"));
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  auto *content = new QWidget(scroll);
+  auto *layout = new QVBoxLayout(content);
   layout->setContentsMargins(8, 8, 8, 8);
-  m_title = new QLabel(tr("Actions"), this);
+  m_title = new QLabel(tr("Actions"), content);
   m_title->setObjectName(QStringLiteral("screen-action-heading"));
-  m_hint = new QLabel(tr("Select a screen or phone to see actions."), this);
+  m_hint = new QLabel(tr("Select a screen or phone to see actions."), content);
   m_hint->setWordWrap(true);
   m_buttons = new QVBoxLayout();
   m_buttons->setContentsMargins(0, 0, 0, 0);
@@ -61,6 +72,8 @@ ScreenActionPanel::ScreenActionPanel(QWidget *parent) : QWidget(parent)
   layout->addWidget(m_hint);
   layout->addLayout(m_buttons);
   layout->addStretch(1);
+  scroll->setWidget(content);
+  outer->addWidget(scroll);
   hideAll();
 }
 
@@ -72,11 +85,18 @@ QPushButton *ScreenActionPanel::makeButton(const QString &text, const QString &o
   return button;
 }
 
+void ScreenActionPanel::setButtonVisible(QPushButton *button, bool visible)
+{
+  if (button != nullptr && button->isVisible() != visible) {
+    button->setVisible(visible);
+  }
+}
+
 void ScreenActionPanel::hideAll()
 {
   const auto buttons = findChildren<QPushButton *>();
   for (auto *button : buttons) {
-    button->hide();
+    setButtonVisible(button, false);
   }
 }
 
@@ -85,10 +105,10 @@ void ScreenActionPanel::showItem(
 )
 {
   hideAll();
-  m_front->show();
-  m_up->show();
-  m_down->show();
-  m_back->show();
+  setButtonVisible(m_front, true);
+  setButtonVisible(m_up, true);
+  setButtonVisible(m_down, true);
+  setButtonVisible(m_back, true);
   m_front->setEnabled(canFront);
   m_up->setEnabled(canUp);
   m_down->setEnabled(canDown);
@@ -96,52 +116,56 @@ void ScreenActionPanel::showItem(
 
   if (item == nullptr) {
     m_title->setText(tr("Actions"));
-    m_hint->show();
+    if (!m_hint->isVisible()) {
+      m_hint->show();
+    }
     return;
   }
 
-  m_hint->hide();
+  if (m_hint->isVisible()) {
+    m_hint->hide();
+  }
   m_title->setText(tr("Actions · %1").arg(item->title()));
   switch (item->kind()) {
   case deskflow::gui::LayoutItemKind::ComputerDisplay: {
     const auto *computer = static_cast<const deskflow::gui::ComputerDisplayItem *>(item);
     if (!server) {
       m_disable->setText(computer->disabled ? tr("Enable") : tr("Disable"));
-      m_disable->show();
+      setButtonVisible(m_disable, true);
       m_lock->setText(computer->locked ? tr("Unlock screens") : tr("Lock screens"));
-      m_lock->show();
-      m_snap->show();
+      setButtonVisible(m_lock, true);
+      setButtonVisible(m_snap, true);
     }
-    m_center->show();
-    m_refresh->show();
+    setButtonVisible(m_center, true);
+    setButtonVisible(m_refresh, true);
     break;
   }
   case deskflow::gui::LayoutItemKind::UnplacedComputer:
     m_place->setText(tr("Place in layout"));
-    m_place->show();
+    setButtonVisible(m_place, true);
     break;
   case deskflow::gui::LayoutItemKind::RegisteredPhone: {
     const auto *phone = static_cast<const deskflow::gui::RegisteredPhoneItem *>(item);
     if (phone->isOnline) {
-      m_showPhone->show();
-      m_controls->show();
+      setButtonVisible(m_showPhone, true);
+      setButtonVisible(m_controls, true);
     }
-    m_apps->show();
-    m_clip->show();
+    setButtonVisible(m_apps, true);
+    setButtonVisible(m_clip, true);
     m_pin->setText(phone->pinned ? tr("Unpin") : tr("Pin"));
-    m_pin->show();
+    setButtonVisible(m_pin, true);
     if (phone->isPlaced) {
-      m_unplace->show();
-      m_center->show();
+      setButtonVisible(m_unplace, true);
+      setButtonVisible(m_center, true);
     } else {
       m_place->setText(tr("Place in layout"));
-      m_place->show();
+      setButtonVisible(m_place, true);
     }
-    m_unregister->show();
+    setButtonVisible(m_unregister, true);
     break;
   }
   case deskflow::gui::LayoutItemKind::DiscoveredPhone:
-    m_register->show();
+    setButtonVisible(m_register, true);
     break;
   case deskflow::gui::LayoutItemKind::None:
     break;

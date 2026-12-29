@@ -49,6 +49,7 @@ Q_SIGNALS:
 private:
   QPushButton *makeButton(const QString &text, const QString &objectName);
   void hideAll();
+  void setButtonVisible(QPushButton *button, bool visible);
 
   QLabel *m_title = nullptr;
   QLabel *m_hint = nullptr;

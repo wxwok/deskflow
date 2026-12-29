@@ -21,6 +21,8 @@
 #include <QDir>
 #include <QFile>
 #include <QListWidget>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QTemporaryFile>
 
@@ -212,6 +214,52 @@ void LayoutWorkspaceTests::listInspectorAndCanvasStayInSync()
   QApplication::processEvents();
   QCOMPARE(layout->currentSelection().id(), QStringLiteral("client"));
   QCOMPARE(layout->screenListPanel()->selection().id(), QStringLiteral("client"));
+}
+
+void LayoutWorkspaceTests::propertyAndActionPanelsScrollAndListKeepsScrollPosition()
+{
+  ScreenPropertyPanel properties;
+  properties.resize(240, 120);
+  properties.show();
+  QApplication::processEvents();
+  auto *propertyScroll = properties.findChild<QScrollArea *>(QStringLiteral("screen-property-scroll"));
+  QVERIFY(propertyScroll != nullptr);
+  QCOMPARE(propertyScroll->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+  QVERIFY(propertyScroll->verticalScrollBar()->maximum() >= 0);
+
+  ScreenActionPanel actions;
+  actions.resize(240, 80);
+  actions.show();
+  QApplication::processEvents();
+  auto *actionScroll = actions.findChild<QScrollArea *>(QStringLiteral("screen-action-scroll"));
+  QVERIFY(actionScroll != nullptr);
+  QCOMPARE(actionScroll->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+
+  LayoutWorkspaceModel model;
+  QList<PhoneWorkspaceDevice> phones;
+  for (int index = 0; index < 24; ++index) {
+    PhoneWorkspaceDevice phone;
+    phone.id = QStringLiteral("phone-%1").arg(index);
+    phone.label = phone.id;
+    phone.registered = true;
+    phone.online = true;
+    phones.append(phone);
+  }
+  model.rebuild(twoComputerLayout(), QStringLiteral("work"), {QStringLiteral("client")}, {}, phones);
+  ScreenListPanel list;
+  list.resize(220, 160);
+  list.setModel(&model);
+  list.show();
+  QApplication::processEvents();
+  auto *widget = list.findChild<QListWidget *>(QStringLiteral("screen-list"));
+  QVERIFY(widget != nullptr);
+  QVERIFY(widget->verticalScrollBar()->maximum() > 0);
+  widget->verticalScrollBar()->setValue(widget->verticalScrollBar()->maximum());
+  const int kept = widget->verticalScrollBar()->value();
+  QVERIFY(kept > 0);
+  list.refresh();
+  QApplication::processEvents();
+  QCOMPARE(widget->verticalScrollBar()->value(), kept);
 }
 
 QTEST_MAIN(LayoutWorkspaceTests)

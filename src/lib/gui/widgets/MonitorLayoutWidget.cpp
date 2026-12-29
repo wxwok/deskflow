@@ -2099,6 +2099,24 @@ void MonitorLayoutWidget::setPhoneLayouts(const QList<deskflow::phone::PhoneLayo
 
 void MonitorLayoutWidget::setPhoneDevices(const QList<deskflow::gui::PhoneWorkspaceDevice> &devices)
 {
+  if (m_phoneDevices.size() == devices.size()) {
+    bool same = true;
+    for (int index = 0; index < devices.size(); ++index) {
+      const auto &left = m_phoneDevices.at(index);
+      const auto &right = devices.at(index);
+      if (left.id != right.id || left.label != right.label || left.online != right.online ||
+          left.placed != right.placed || left.pinned != right.pinned || left.battery != right.battery ||
+          left.originX != right.originX || left.originY != right.originY || left.width != right.width ||
+          left.height != right.height || left.pinnedApps != right.pinnedApps || left.hotEdges != right.hotEdges ||
+          left.passThroughTarget != right.passThroughTarget || left.transport != right.transport) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      return;
+    }
+  }
   m_phoneDevices = devices;
   rebuildWorkspaceModel();
   refreshWorkspace();

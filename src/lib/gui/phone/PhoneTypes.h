@@ -597,6 +597,8 @@ PhoneRecord applyPhonePinButton(PhoneRecord record, bool pinned);
 PhoneRecord applyPhoneHideModeChoice(PhoneRecord record, const QString &mode, int autoHideDelayMs);
 //! A helper update must re-show a bezel that setWindowFlag hid.
 bool phoneHelperUpdateKeepsBezelVisible(bool showCommand, bool wasVisible);
+//! An update command must never show a currently hidden bezel.
+bool phoneHelperUpdateMayShowBezel(bool showCommand, bool currentlyVisible);
 //! A visible pinned phone does not arm its hot edge.
 bool phonePinnedSessionIgnoresHotEdge(bool phoneMapped, const QString &hideMode);
 //! Keep a pinned phone edge armed when a bridged computer sits behind it.

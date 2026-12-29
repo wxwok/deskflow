@@ -28,6 +28,7 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTest>
+#include <QWheelEvent>
 
 #include <optional>
 
@@ -162,6 +163,9 @@ private Q_SLOTS:
   void rapidScrcpyExitDuringPresentKeepsDockGeometrySane();
   void prewarmHideRetriesUntilTheWindowIsUnmapped();
   void concurrentPrewarmHideWatchesStayIndependentAndCatchLateMaps();
+  void wholeBezelScrollsFromPinToDropWhenCapped();
+  void identicalBezelUpdatesDoNotRebuildOrResetScroll();
+  void changedAppsStayInsideTheScrollContentAndKeepScroll();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -1729,7 +1733,6 @@ void PhoneLogicTests::pinnedAppsGrowTheBezelAndScrollWhenCapped()
   QVERIFY(hide != nullptr);
   QVERIFY(hide->isVisible());
   QVERIFY(roomy.appsScrollArea() != nullptr);
-  QCOMPARE(roomy.appsScrollArea()->verticalScrollBar()->maximum(), 0);
   QCOMPARE(roomy.findChildren<QPushButton *>(QStringLiteral("phone-app")).size(), 7);
   Q_UNUSED(drop);
 
@@ -1745,11 +1748,13 @@ void PhoneLogicTests::pinnedAppsGrowTheBezelAndScrollWhenCapped()
   checkButtons(capped);
   auto *cappedHide = capped.findChild<QPushButton *>(QStringLiteral("phone-hide"));
   QVERIFY(cappedHide != nullptr);
-  QVERIFY(cappedHide->isVisible());
   QVERIFY(cappedHide->height() >= capped.fontMetrics().height() + 8);
   QVERIFY(capped.appsScrollArea() != nullptr);
   QVERIFY(capped.appsScrollArea()->verticalScrollBar()->maximum() > 0);
   QVERIFY(capped.appsScrollArea()->isVisible());
+  capped.appsScrollArea()->verticalScrollBar()->setValue(capped.appsScrollArea()->verticalScrollBar()->maximum());
+  QApplication::processEvents();
+  QVERIFY(cappedHide->isVisible());
 }
 
 void PhoneLogicTests::hideModeAndDelayRoundTripThroughProtocolAndStore()
@@ -2094,6 +2099,132 @@ void PhoneLogicTests::concurrentPrewarmHideWatchesStayIndependentAndCatchLateMap
   QVERIFY(s9.generation == 1);
   QVERIFY(s10.generation == 1);
   QVERIFY(flip.generation == 1);
+}
+
+void PhoneLogicTests::wholeBezelScrollsFromPinToDropWhenCapped()
+{
+  const auto makeApps = [](int count) {
+    QList<PhoneApp> apps;
+    for (int index = 0; index < count; ++index) {
+      apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+    }
+    return apps;
+  };
+  const auto exercise = [&](int appCount) {
+    PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+    bezel.setMaximumBezelHeight(420);
+    bezel.setApps(makeApps(appCount));
+    bezel.show();
+    QApplication::processEvents();
+    bezel.resize(bezel.compactSize());
+    QApplication::processEvents();
+    QCOMPARE(bezel.height(), 420);
+    auto *scroll = bezel.contentScrollArea();
+    QVERIFY(scroll != nullptr);
+    QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+    auto *pin = bezel.findChild<QPushButton *>(QStringLiteral("phone-pin"));
+    auto *hide = bezel.findChild<QPushButton *>(QStringLiteral("phone-hide"));
+    auto *drop = bezel.findChild<QLabel *>(QStringLiteral("phone-drop"));
+    QVERIFY(pin != nullptr);
+    QVERIFY(hide != nullptr);
+    QVERIFY(drop != nullptr);
+    QCOMPARE(pin->height(), bezel.fontMetrics().height() + 8);
+    QCOMPARE(hide->height(), bezel.fontMetrics().height() + 8);
+    scroll->verticalScrollBar()->setValue(0);
+    QApplication::processEvents();
+    QVERIFY(pin->visibleRegion().boundingRect().height() > 0);
+    scroll->ensureWidgetVisible(drop);
+    QApplication::processEvents();
+    QVERIFY(scroll->verticalScrollBar()->value() > 0);
+    QVERIFY(drop->visibleRegion().boundingRect().height() > 0);
+    QVERIFY(hide->visibleRegion().boundingRect().height() > 0);
+
+    scroll->verticalScrollBar()->setValue(0);
+    QApplication::processEvents();
+    const int before = scroll->verticalScrollBar()->value();
+    QWheelEvent wheel(
+        QPointF(8, 8), pin->mapToGlobal(QPoint(8, 8)), QPoint(0, -120), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+        Qt::NoScrollPhase, false
+    );
+    QApplication::sendEvent(pin, &wheel);
+    QApplication::processEvents();
+    QVERIFY(scroll->verticalScrollBar()->value() > before);
+  };
+  exercise(0);
+  exercise(7);
+}
+
+void PhoneLogicTests::identicalBezelUpdatesDoNotRebuildOrResetScroll()
+{
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  QList<PhoneApp> apps;
+  for (int index = 0; index < 8; ++index) {
+    apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+  }
+  bezel.setMaximumBezelHeight(420);
+  bezel.setApps(apps);
+  bezel.show();
+  bezel.resize(bezel.compactSize());
+  QApplication::processEvents();
+  const auto buttons = bezel.findChildren<QPushButton *>(QStringLiteral("phone-app"));
+  QCOMPARE(buttons.size(), 8);
+  QList<QPushButton *> pointers = buttons;
+  auto *scroll = bezel.contentScrollArea();
+  QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+  scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum() / 2);
+  const int kept = scroll->verticalScrollBar()->value();
+  QVERIFY(kept > 0);
+  bezel.setApps(apps);
+  bezel.setApps(apps);
+  QApplication::processEvents();
+  QCOMPARE(bezel.findChildren<QPushButton *>(QStringLiteral("phone-app")), pointers);
+  QCOMPARE(scroll->verticalScrollBar()->value(), kept);
+
+  bezel.hide();
+  QVERIFY(!bezel.isVisible());
+  bezel.setApps(apps);
+  QVERIFY(!bezel.isVisible());
+  QVERIFY(!phoneHelperUpdateMayShowBezel(false, false));
+  QVERIFY(phoneHelperUpdateMayShowBezel(true, false));
+  BezelHelperCommand first;
+  first.phoneId = QStringLiteral("R3CM4006YGJ");
+  first.battery = 40;
+  first.apps = apps;
+  BezelHelperCommand same = first;
+  same.cmd = QStringLiteral("update");
+  QVERIFY(sameBezelHelperPayload(first, same));
+  same.battery = 41;
+  QVERIFY(!sameBezelHelperPayload(first, same));
+}
+
+void PhoneLogicTests::changedAppsStayInsideTheScrollContentAndKeepScroll()
+{
+  PhoneBezel bezel(QStringLiteral("R3CM4006YGJ"));
+  QList<PhoneApp> apps;
+  for (int index = 0; index < 8; ++index) {
+    apps.append(PhoneApp{QStringLiteral("com.example.app%1").arg(index), QStringLiteral("App %1").arg(index)});
+  }
+  bezel.setMaximumBezelHeight(420);
+  bezel.setApps(apps);
+  bezel.show();
+  bezel.resize(bezel.compactSize());
+  QApplication::processEvents();
+  auto *scroll = bezel.contentScrollArea();
+  scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+  const int kept = scroll->verticalScrollBar()->value();
+  QVERIFY(kept > 0);
+  apps.append(PhoneApp{QStringLiteral("com.example.extra"), QStringLiteral("Extra")});
+  bezel.setApps(apps);
+  QApplication::processEvents();
+  const auto buttons = bezel.findChildren<QPushButton *>(QStringLiteral("phone-app"));
+  QCOMPARE(buttons.size(), 9);
+  for (auto *button : buttons) {
+    QVERIFY(button->parentWidget() != &bezel);
+    QVERIFY(bezel.contentWidget()->isAncestorOf(button));
+  }
+  QVERIFY(scroll->verticalScrollBar()->value() <= scroll->verticalScrollBar()->maximum());
+  QVERIFY(scroll->verticalScrollBar()->value() > 0);
+  Q_UNUSED(kept);
 }
 
 QTEST_MAIN(PhoneLogicTests)

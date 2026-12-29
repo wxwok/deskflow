@@ -72,7 +72,19 @@ public:
   }
   QScrollArea *appsScrollArea() const
   {
-    return m_appsScroll;
+    return m_scroll;
+  }
+  QScrollArea *contentScrollArea() const
+  {
+    return m_scroll;
+  }
+  QWidget *contentWidget() const
+  {
+    return m_content;
+  }
+  QList<PhoneApp> apps() const
+  {
+    return m_apps;
   }
   bool dragActive() const
   {
@@ -109,6 +121,8 @@ private:
   int desiredHeight() const;
   int buttonHeight() const;
   void syncAppsScrollHeight();
+  void installWheelFilters(QWidget *root);
+  bool appsMatch(const QList<PhoneApp> &apps) const;
 
   QString m_phoneId;
   bool m_userPlaced = false;
@@ -126,8 +140,10 @@ private:
   QDialog *m_optionsDialog = nullptr;
   QPushButton *m_mute = nullptr;
   QVBoxLayout *m_appsLayout = nullptr;
-  QScrollArea *m_appsScroll = nullptr;
+  QScrollArea *m_scroll = nullptr;
+  QWidget *m_content = nullptr;
   QWidget *m_appsHost = nullptr;
+  bool m_forwardingWheel = false;
   int m_maximumBezelHeight = 0;
   QList<PhoneApp> m_apps;
 };
