@@ -255,36 +255,16 @@ MonitorLayoutWidget::MonitorLayoutWidget(ServerConfig &config, QWidget *parent) 
       m_screenList, &ScreenListPanel::selectionChosen, this,
       [this](const deskflow::gui::LayoutSelection &selection) { selectItem(selection, true); }
   );
+  connect(m_propertyPanel, &ScreenPropertyPanel::originPreviewed, this, [this](int x, int y) {
+    applyPropertyOrigin(x, y, false);
+  });
   connect(m_propertyPanel, &ScreenPropertyPanel::originEdited, this, [this](int x, int y) {
-    if (m_syncingWorkspace) {
-      return;
-    }
-    beginGesture();
-    if (!m_selectedPhone.isEmpty()) {
-      moveSelectedPhone(x, y, false, true);
-    } else if (m_selected >= 0 && m_selected < m_layout.size()) {
-      const auto &computer = m_layout.at(m_selected);
-      if (computer.separated && m_selectedMonitor >= 0 && m_selectedMonitor < computer.monitors.size()) {
-        moveMonitor(m_selected, m_selectedMonitor, x, y, false);
-      } else {
-        moveComputer(m_selected, x, y, false);
-      }
-      store();
-      update();
-    }
-    endGesture(tr("Edit position"));
+    applyPropertyOrigin(x, y, true);
   });
-  connect(m_propertyPanel, &ScreenPropertyPanel::zOrderEdited, this, [this](int z) {
-    if (m_selected < 0 || m_selected >= m_layout.size()) {
-      return;
-    }
-    beginGesture();
-    m_layout[m_selected].z = z;
-    store();
-    refreshWorkspace();
-    update();
-    endGesture(tr("Edit z-order"));
+  connect(m_propertyPanel, &ScreenPropertyPanel::zOrderPreviewed, this, [this](int z) {
+    applyPropertyZOrder(z, false);
   });
+  connect(m_propertyPanel, &ScreenPropertyPanel::zOrderEdited, this, [this](int z) { applyPropertyZOrder(z, true); });
   connect(m_propertyPanel, &ScreenPropertyPanel::lockedToggled, this, [this](bool locked) {
     if (m_selected < 0 || m_selected >= m_layout.size()) {
       return;
@@ -617,6 +597,109 @@ void MonitorLayoutWidget::applyReportedGeometry(const QString &computerName, con
   // A new client stays in the discovery list until Add places it.
   refreshDiscovery();
   update();
+}
+
+void MonitorLayoutWidget::applyPropertyOrigin(int x, int y, bool commit)
+{
+  if (m_syncingWorkspace) {
+    return;
+  }
+  if (m_suppressPropertyCommit) {
+    commit = false;
+  }
+  beginGesture();
+  if (!m_selectedPhone.isEmpty()) {
+    m_pendingPropertyPhone = m_selectedPhone;
+    moveSelectedPhone(x, y, false, commit);
+  } else if (m_selected >= 0 && m_selected < m_layout.size()) {
+    m_pendingPropertyPhone.clear();
+    const auto &computer = m_layout.at(m_selected);
+    if (computer.separated && m_selectedMonitor >= 0 && m_selectedMonitor < computer.monitors.size()) {
+      moveMonitor(m_selected, m_selectedMonitor, x, y, false);
+    } else {
+      moveComputer(m_selected, x, y, false);
+    }
+    if (commit) {
+      store();
+    }
+    update();
+  }
+  m_propertyEditPending = !commit;
+  if (commit) {
+    m_pendingPropertyPhone.clear();
+    endGesture(tr("Edit position"));
+  }
+}
+
+void MonitorLayoutWidget::applyPropertyZOrder(int z, bool commit)
+{
+  if (m_selected < 0 || m_selected >= m_layout.size()) {
+    return;
+  }
+  if (m_suppressPropertyCommit) {
+    commit = false;
+  }
+  beginGesture();
+  m_pendingPropertyPhone.clear();
+  m_layout[m_selected].z = z;
+  m_propertyEditPending = !commit;
+  if (commit) {
+    store();
+    refreshWorkspace();
+    endGesture(tr("Edit z-order"));
+  }
+  update();
+}
+
+void MonitorLayoutWidget::finishPropertyEditingWithoutCommit()
+{
+  if (m_propertyPanel != nullptr) {
+    m_propertyPanel->finishEditingWithoutCommit();
+  }
+}
+
+void MonitorLayoutWidget::commitPendingPropertyEdit()
+{
+  if (!m_propertyEditPending) {
+    return;
+  }
+  m_propertyEditPending = false;
+  if (!m_pendingPropertyPhone.isEmpty()) {
+    for (const auto &phone : m_phones) {
+      if (phone.id == m_pendingPropertyPhone) {
+        Q_EMIT phoneMoved(phone.id, phone.originX, phone.originY);
+        break;
+      }
+    }
+    m_pendingPropertyPhone.clear();
+  } else {
+    store();
+  }
+  refreshWorkspace();
+  update();
+  endGesture(tr("Edit position"));
+}
+
+std::vector<deskflow::SnapRect> MonitorLayoutWidget::contactRects() const
+{
+  std::vector<deskflow::SnapRect> placed;
+  for (int index = 0; index < m_layout.size(); ++index) {
+    const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
+    placed.insert(placed.end(), part.begin(), part.end());
+  }
+  for (int index = 0; index < m_phones.size(); ++index) {
+    const auto &phone = m_phones.at(index);
+    if (!phone.placed) {
+      continue;
+    }
+    placed.push_back({phone.originX, phone.originY, phone.width, phone.height, -2 - index});
+  }
+  return placed;
+}
+
+std::vector<deskflow::SwitchSegment> MonitorLayoutWidget::contactEdges() const
+{
+  return deskflow::switchEdgeSegments(contactRects());
 }
 
 void MonitorLayoutWidget::store()
@@ -1278,11 +1361,7 @@ void MonitorLayoutWidget::paintEvent(QPaintEvent *)
     }
   }
 
-  std::vector<deskflow::SnapRect> placed;
-  for (int index = 0; index < m_layout.size(); ++index) {
-    const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
-    placed.insert(placed.end(), part.begin(), part.end());
-  }
+  const auto placed = contactRects();
   QPen switchPen(QColor(255, 160, 0));
   switchPen.setWidth(3);
   painter.setPen(switchPen);
@@ -1311,6 +1390,12 @@ void MonitorLayoutWidget::mousePressEvent(QMouseEvent *event)
     QWidget::mousePressEvent(event);
     return;
   }
+  // Focus leaving a property spin box must not write the layout at drag start.
+  m_suppressPropertyCommit = true;
+  if (m_propertyPanel != nullptr) {
+    m_propertyPanel->setCommitSuppressed(true);
+  }
+  finishPropertyEditingWithoutCommit();
   const auto selectAt = [this](const QPointF &point, bool drag) {
     m_selected = computerAt(point, true);
     m_dragIndex = drag ? computerAt(point, false) : -1;
@@ -1466,6 +1551,7 @@ void MonitorLayoutWidget::mouseMoveEvent(QMouseEvent *event)
 
 void MonitorLayoutWidget::mouseReleaseEvent(QMouseEvent *)
 {
+  const bool dragged = (m_phoneDrag >= 0 && m_phoneDrag < m_phones.size()) || m_dragIndex >= 0;
   if (m_phoneDrag >= 0 && m_phoneDrag < m_phones.size()) {
     commitPhoneMove();
   } else if (m_dragIndex >= 0) {
@@ -1478,6 +1564,16 @@ void MonitorLayoutWidget::mouseReleaseEvent(QMouseEvent *)
   endGesture(tr("Move screen"));
   refreshWorkspace();
   update();
+  m_suppressPropertyCommit = false;
+  if (m_propertyPanel != nullptr) {
+    m_propertyPanel->setCommitSuppressed(false);
+  }
+  if (dragged) {
+    m_propertyEditPending = false;
+    m_pendingPropertyPhone.clear();
+  } else {
+    commitPendingPropertyEdit();
+  }
 }
 
 void MonitorLayoutWidget::keyPressEvent(QKeyEvent *event)
@@ -1520,6 +1616,16 @@ void MonitorLayoutWidget::keyPressEvent(QKeyEvent *event)
 
 bool MonitorLayoutWidget::event(QEvent *event)
 {
+  if (event->type() == QEvent::MouseButtonPress) {
+    const auto *mouse = static_cast<QMouseEvent *>(event);
+    if (canvasContains(mouse->position())) {
+      m_suppressPropertyCommit = true;
+      if (m_propertyPanel != nullptr) {
+        m_propertyPanel->setCommitSuppressed(true);
+      }
+      finishPropertyEditingWithoutCommit();
+    }
+  }
   if (event->type() == QEvent::ToolTip) {
     auto *help = static_cast<QHelpEvent *>(event);
     const int computer = lockIconComputerAt(help->pos());
@@ -2720,11 +2826,7 @@ bool MonitorLayoutWidget::canRedoLayout() const
 QString MonitorLayoutWidget::switchEdgesSummary(const QString &computer) const
 {
   QStringList parts;
-  std::vector<deskflow::SnapRect> placed;
-  for (int index = 0; index < m_layout.size(); ++index) {
-    const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
-    placed.insert(placed.end(), part.begin(), part.end());
-  }
+  const auto placed = contactRects();
   const int self = computerIndexByName(computer);
   if (self < 0) {
     return {};
@@ -2764,11 +2866,7 @@ QString MonitorLayoutWidget::hoverEdgeToolTip(const QPoint &widgetPoint) const
     return {};
   }
   const auto transform = viewTransform();
-  std::vector<deskflow::SnapRect> placed;
-  for (int index = 0; index < m_layout.size(); ++index) {
-    const auto part = rectsFor(index, m_layout.at(index).originX, m_layout.at(index).originY);
-    placed.insert(placed.end(), part.begin(), part.end());
-  }
+  const auto placed = contactRects();
   for (const auto &segment : deskflow::switchEdgeSegments(placed)) {
     const QPointF start = mapLayout(
         transform, segment.vertical ? segment.position : segment.begin,

@@ -23,4 +23,6 @@ private Q_SLOTS:
   void newlyBoundLayoutReceivesPhonesAfterAnEarlierRefresh();
   void screenListDelegateKeepsSelectionVisible();
   void draggingComputersSnapToPlacedPhones();
+  void placedPhoneTouchingAClientDrawsAContactEdge();
+  void dragPreviewAndMousePressDoNotCommitUntilRelease();
 };

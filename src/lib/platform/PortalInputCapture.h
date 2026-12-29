@@ -9,9 +9,11 @@
 #pragma once
 
 #include "common/PhoneEdgeDwell.h"
+#include "common/PhoneEdgeLink.h"
 #include "deskflow/MonitorGeometry.h"
 #include "mt/Thread.h"
 #include "platform/EiComputer.h"
+#include "platform/InputCaptureBarriers.h"
 #include "platform/InputCaptureRecovery.h"
 
 #include <QByteArray>
@@ -251,6 +253,9 @@ private:
   std::vector<guint> m_phoneBarrierIds;
   mutable std::mutex m_edgeMutex;
   std::vector<deskflow::EdgeSpan> m_switchEdges;
+  std::vector<deskflow::EdgeSpan> m_appliedSwitchEdges;
+  std::vector<deskflow::PhonePortalEdge> m_appliedPhoneEdges;
+  bool m_barriersApplied = false;
   bool m_monitorEdges = false;
   bool m_rebuildQueued = false;
   guint m_rebuildIdle = 0;

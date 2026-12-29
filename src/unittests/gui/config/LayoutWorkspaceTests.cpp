@@ -25,6 +25,7 @@
 #include <QListWidget>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QTemporaryFile>
 
@@ -184,6 +185,7 @@ void LayoutWorkspaceTests::listInspectorAndCanvasStayInSync()
   QVERIFY(x != nullptr);
   QCOMPARE(x->value(), 1920);
   x->setValue(2000);
+  Q_EMIT x->editingFinished();
   QApplication::processEvents();
   int origin = -1;
   for (const auto &computer : layout->layout()) {
@@ -406,6 +408,114 @@ void LayoutWorkspaceTests::draggingComputersSnapToPlacedPhones()
   }
   QVERIFY(unplacedOrigin + 400 != phone.originX);
   QTest::mouseEvent(QTest::MouseRelease, &widget, Qt::LeftButton, Qt::NoModifier, unplacedStart + QPoint(8, 0));
+}
+
+void LayoutWorkspaceTests::placedPhoneTouchingAClientDrawsAContactEdge()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+
+  LayoutComputer work;
+  work.name = QStringLiteral("work");
+  work.monitors.append({QStringLiteral("work"), 0, 0, 1920, 1080});
+  LayoutComputer client;
+  client.name = QStringLiteral("workwin");
+  client.originX = 4709;
+  client.originY = 1920;
+  client.monitors.append({QStringLiteral("DELL"), 0, 0, 1920, 1080});
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout({work, client});
+
+  deskflow::phone::PhoneLayoutItem phone;
+  phone.id = QStringLiteral("Flip5");
+  phone.label = QStringLiteral("Flip5");
+  phone.placed = true;
+  phone.online = true;
+  phone.originX = 3629;
+  phone.originY = 1920;
+  phone.width = 1080;
+  phone.height = 2640;
+
+  MonitorLayoutWidget widget(config);
+  widget.setPhoneLayouts({phone});
+
+  const auto touching = widget.contactEdges();
+  bool found = false;
+  for (const auto &segment : touching) {
+    if (segment.vertical && segment.position == 4709 && segment.begin == 1920 && segment.end == 3000) {
+      found = true;
+    }
+  }
+  QVERIFY(found);
+
+  phone.placed = false;
+  widget.setPhoneLayouts({phone});
+  for (const auto &segment : widget.contactEdges()) {
+    QVERIFY(!(segment.vertical && segment.position == 4709 && segment.begin >= 1920 && segment.end <= 3000));
+  }
+}
+
+void LayoutWorkspaceTests::dragPreviewAndMousePressDoNotCommitUntilRelease()
+{
+  Settings::setValue(Settings::Core::ComputerName, QStringLiteral("work"));
+  Settings::setValue(Settings::Server::ExternalConfig, false);
+
+  LayoutComputer work;
+  work.name = QStringLiteral("work");
+  work.monitors.append({QStringLiteral("work"), 0, 0, 800, 600});
+  LayoutComputer client;
+  client.name = QStringLiteral("client");
+  client.originX = 800;
+  client.monitors.append({QStringLiteral("client"), 0, 0, 400, 300});
+
+  ServerConfig config;
+  config.setUseMonitorLayout(true);
+  config.setMonitorLayout({work, client});
+
+  MonitorLayoutWidget widget(config);
+  widget.resize(1400, 900);
+  widget.show();
+  QApplication::processEvents();
+  widget.selectItem(LayoutSelection::computer(QStringLiteral("client")), false);
+  QApplication::processEvents();
+
+  QSignalSpy commits(&widget, &MonitorLayoutWidget::layoutChanged);
+  auto *x = widget.screenPropertyPanel()->findChild<QSpinBox *>(QStringLiteral("property-origin-x"));
+  QVERIFY(x != nullptr);
+  x->setFocus();
+  x->stepBy(10);
+  QApplication::processEvents();
+  QCOMPARE(commits.count(), 0);
+  int previewOrigin = -1;
+  for (const auto &computer : widget.layout()) {
+    if (computer.name == QLatin1String("client")) {
+      previewOrigin = computer.originX;
+    }
+  }
+  QCOMPARE(previewOrigin, 810);
+
+  const QPoint start = widget.placedComputerCenter(QStringLiteral("client"));
+  QVERIFY(widget.rect().contains(start));
+  QTest::mouseEvent(QTest::MousePress, &widget, Qt::LeftButton, Qt::NoModifier, start);
+  QApplication::processEvents();
+  QCOMPARE(commits.count(), 0);
+
+  QTest::mouseEvent(QTest::MouseMove, &widget, Qt::LeftButton, Qt::NoModifier, start + QPoint(12, 0));
+  QApplication::processEvents();
+  QCOMPARE(commits.count(), 0);
+  int draggedOrigin = -1;
+  for (const auto &computer : widget.layout()) {
+    if (computer.name == QLatin1String("client")) {
+      draggedOrigin = computer.originX;
+    }
+  }
+  QVERIFY(draggedOrigin != 800);
+
+  QTest::mouseEvent(QTest::MouseRelease, &widget, Qt::LeftButton, Qt::NoModifier, start + QPoint(12, 0));
+  QApplication::processEvents();
+  QCOMPARE(commits.count(), 1);
 }
 
 QTEST_MAIN(LayoutWorkspaceTests)

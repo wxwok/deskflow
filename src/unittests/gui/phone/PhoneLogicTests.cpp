@@ -13,6 +13,7 @@
 #include "gui/phone/PhoneEdgeIndicator.h"
 #include "gui/phone/PhoneStore.h"
 #include "gui/phone/PhoneTypes.h"
+#include "platform/InputCaptureBarriers.h"
 
 #include <QApplication>
 #include <QDir>
@@ -173,6 +174,7 @@ private Q_SLOTS:
   void persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates();
   void stuckDwellAndLoadingBarsReturnToIdleWithoutBeingRemoved();
   void hiddenPhoneEdgeIsNotVisibleAndDwellOpensAgain();
+  void identicalSwitchEdgesDoNotReapplyCaptureBarriers();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -2508,6 +2510,37 @@ void PhoneLogicTests::hiddenPhoneEdgeIsNotVisibleAndDwellOpensAgain()
   QVERIFY(!phoneEdgeReportsVisible(false, false));
   const auto ignored = reduceSession(staleVisible, config, SessionEvent::EdgeEntered);
   QCOMPARE(ignored.action, SessionAction::None);
+}
+
+void PhoneLogicTests::identicalSwitchEdgesDoNotReapplyCaptureBarriers()
+{
+  deskflow::EdgeSpan edge;
+  edge.side = Direction::Right;
+  edge.position = 1919;
+  edge.begin = 0;
+  edge.end = 1079;
+
+  deskflow::PhonePortalEdge phone;
+  phone.phoneId = QStringLiteral("Flip5");
+  phone.side = 1;
+  phone.position = 1919;
+  phone.begin = 192;
+  phone.end = 840;
+
+  QVERIFY(deskflow::inputCaptureBarriersNeedRebuild(false, {edge}, {}, {phone}, {}));
+  QVERIFY(!deskflow::inputCaptureBarriersNeedRebuild(true, {edge}, {edge}, {phone}, {phone}));
+
+  auto moved = edge;
+  moved.end = 900;
+  QVERIFY(deskflow::inputCaptureBarriersNeedRebuild(true, {moved}, {edge}, {phone}, {phone}));
+
+  auto shiftedPhone = phone;
+  shiftedPhone.end = 900;
+  QVERIFY(deskflow::inputCaptureBarriersNeedRebuild(true, {edge}, {edge}, {shiftedPhone}, {phone}));
+
+  auto visiblePhone = phone;
+  visiblePhone.visible = true;
+  QVERIFY(!deskflow::inputCaptureBarriersNeedRebuild(true, {edge}, {edge}, {visiblePhone}, {phone}));
 }
 
 QTEST_MAIN(PhoneLogicTests)

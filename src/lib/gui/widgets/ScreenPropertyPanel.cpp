@@ -8,6 +8,7 @@
 
 #include "gui/layout/LayoutPropertyValidator.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -189,27 +190,43 @@ ScreenPropertyPanel::ScreenPropertyPanel(QWidget *parent) : QWidget(parent)
   scroll->setWidget(content);
   outer->addWidget(scroll);
 
-  const auto emitComputerOrigin = [this](int) {
+  const auto previewOrigin = [this](int) {
     if (m_syncing) {
       return;
     }
-    applyOriginFromFields();
+    applyOriginFromFields(false);
   };
-  connect(m_computerX, &QSpinBox::valueChanged, this, emitComputerOrigin);
-  connect(m_computerY, &QSpinBox::valueChanged, this, emitComputerOrigin);
-  connect(m_phoneX, &QSpinBox::valueChanged, this, emitComputerOrigin);
-  connect(m_phoneY, &QSpinBox::valueChanged, this, emitComputerOrigin);
-  connect(m_computerZ, &QSpinBox::valueChanged, this, [this](int value) {
+  const auto commitOrigin = [this]() {
+    if (m_syncing || m_suppressCommit || (QApplication::mouseButtons() & Qt::LeftButton) != 0) {
+      if (!m_syncing) {
+        applyOriginFromFields(false);
+      }
+      return;
+    }
+    applyOriginFromFields(true);
+  };
+  connect(m_computerX, &QSpinBox::valueChanged, this, previewOrigin);
+  connect(m_computerY, &QSpinBox::valueChanged, this, previewOrigin);
+  connect(m_phoneX, &QSpinBox::valueChanged, this, previewOrigin);
+  connect(m_phoneY, &QSpinBox::valueChanged, this, previewOrigin);
+  connect(m_computerX, &QSpinBox::editingFinished, this, commitOrigin);
+  connect(m_computerY, &QSpinBox::editingFinished, this, commitOrigin);
+  connect(m_phoneX, &QSpinBox::editingFinished, this, commitOrigin);
+  connect(m_phoneY, &QSpinBox::editingFinished, this, commitOrigin);
+  connect(m_computerZ, &QSpinBox::valueChanged, this, [this](int) {
     if (m_syncing) {
       return;
     }
-    const auto check = deskflow::gui::LayoutPropertyValidator::zOrder(value);
-    if (!check.ok) {
-      setValidationMessage(check.message);
+    applyZOrderFromFields(false);
+  });
+  connect(m_computerZ, &QSpinBox::editingFinished, this, [this]() {
+    if (m_syncing || m_suppressCommit || (QApplication::mouseButtons() & Qt::LeftButton) != 0) {
+      if (!m_syncing) {
+        applyZOrderFromFields(false);
+      }
       return;
     }
-    setValidationMessage({});
-    Q_EMIT zOrderEdited(value);
+    applyZOrderFromFields(true);
   });
   connect(m_computerLocked, &QCheckBox::toggled, this, [this](bool locked) {
     if (!m_syncing) {
@@ -432,7 +449,24 @@ QString ScreenPropertyPanel::editedName() const
   return m_phoneName->text();
 }
 
-bool ScreenPropertyPanel::applyOriginFromFields()
+void ScreenPropertyPanel::setCommitSuppressed(bool suppressed)
+{
+  m_suppressCommit = suppressed;
+}
+
+void ScreenPropertyPanel::finishEditingWithoutCommit()
+{
+  const bool wasSuppressed = m_suppressCommit;
+  m_suppressCommit = true;
+  m_computerX->interpretText();
+  m_computerY->interpretText();
+  m_computerZ->interpretText();
+  m_phoneX->interpretText();
+  m_phoneY->interpretText();
+  m_suppressCommit = wasSuppressed;
+}
+
+bool ScreenPropertyPanel::applyOriginFromFields(bool commit)
 {
   const int x = originX();
   const int y = originY();
@@ -443,6 +477,27 @@ bool ScreenPropertyPanel::applyOriginFromFields()
     return false;
   }
   setValidationMessage({});
-  Q_EMIT originEdited(x, y);
+  if (commit) {
+    Q_EMIT originEdited(x, y);
+  } else {
+    Q_EMIT originPreviewed(x, y);
+  }
+  return true;
+}
+
+bool ScreenPropertyPanel::applyZOrderFromFields(bool commit)
+{
+  const int value = m_computerZ->value();
+  const auto check = deskflow::gui::LayoutPropertyValidator::zOrder(value);
+  if (!check.ok) {
+    setValidationMessage(check.message);
+    return false;
+  }
+  setValidationMessage({});
+  if (commit) {
+    Q_EMIT zOrderEdited(value);
+  } else {
+    Q_EMIT zOrderPreviewed(value);
+  }
   return true;
 }

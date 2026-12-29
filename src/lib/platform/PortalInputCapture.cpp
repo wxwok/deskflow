@@ -201,8 +201,15 @@ void PortalInputCapture::setSwitchEdges(std::vector<deskflow::EdgeSpan> edges)
   bool schedule = false;
   {
     std::lock_guard lock(m_edgeMutex);
+    const auto phoneEdges = PhoneEdgeHub::instance().edges();
+    const bool rebuild = inputCaptureBarriersNeedRebuild(
+        m_barriersApplied, edges, m_appliedSwitchEdges, phoneEdges, m_appliedPhoneEdges
+    );
     m_switchEdges = std::move(edges);
     m_monitorEdges = !m_switchEdges.empty();
+    if (!rebuild) {
+      return;
+    }
     if (m_glibMainLoop != nullptr && m_portalAlive.load() && !m_rebuildQueued) {
       m_rebuildQueued = true;
       schedule = true;
@@ -2120,6 +2127,13 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
     );
   } else {
     LOG_WARN("no input capture pointer barriers found");
+  }
+
+  {
+    std::lock_guard lock(m_edgeMutex);
+    m_appliedSwitchEdges = m_switchEdges;
+    m_appliedPhoneEdges = PhoneEdgeHub::instance().edges();
+    m_barriersApplied = true;
   }
 }
 

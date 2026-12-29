@@ -83,6 +83,9 @@ public:
     return static_cast<int>(m_guides.size());
   }
 
+  //! Persistent contact edges between computers and placed phones.
+  std::vector<deskflow::SwitchSegment> contactEdges() const;
+
   //! Hover card for a stacked computer. Invalid unless that stack is fanned open.
   QRect stackFanCard(const QString &name) const;
 
@@ -190,6 +193,11 @@ private:
   void syncOriginFields();
   void nudge(int dx, int dy, bool enableSnap);
   void store();
+  void applyPropertyOrigin(int x, int y, bool commit);
+  void applyPropertyZOrder(int z, bool commit);
+  void finishPropertyEditingWithoutCommit();
+  void commitPendingPropertyEdit();
+  std::vector<deskflow::SnapRect> contactRects() const;
   void reloadReported();
   QList<LayoutMonitor> parseMonitors(const QString &body) const;
   void ensureGridComputers();
@@ -305,6 +313,9 @@ private:
   QPointF m_dragLast;
   bool m_updatingOrigin = false;
   bool m_syncingWorkspace = false;
+  bool m_suppressPropertyCommit = false;
+  bool m_propertyEditPending = false;
+  QString m_pendingPropertyPhone;
   double m_viewPanX = 0.0;
   double m_viewPanY = 0.0;
   QTimer *m_pulseTimer = nullptr;

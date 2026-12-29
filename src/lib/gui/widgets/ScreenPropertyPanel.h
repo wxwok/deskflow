@@ -37,9 +37,14 @@ public:
   int originY() const;
   int zOrder() const;
   QString editedName() const;
+  //! Interpret in-progress spin boxes without emitting a layout commit.
+  void finishEditingWithoutCommit();
+  void setCommitSuppressed(bool suppressed);
 
 Q_SIGNALS:
+  void originPreviewed(int x, int y);
   void originEdited(int x, int y);
+  void zOrderPreviewed(int z);
   void zOrderEdited(int z);
   void nameEdited(const QString &name);
   void lockedToggled(bool locked);
@@ -54,7 +59,8 @@ private:
   void showRegisteredPhone(const deskflow::gui::RegisteredPhoneItem &item);
   void showDiscoveredPhone(const deskflow::gui::DiscoveredPhoneItem &item);
   void showUnplaced(const deskflow::gui::UnplacedComputerItem &item);
-  bool applyOriginFromFields();
+  bool applyOriginFromFields(bool commit);
+  bool applyZOrderFromFields(bool commit);
 
   QStackedWidget *m_stack = nullptr;
   QLabel *m_overview = nullptr;
@@ -93,4 +99,5 @@ private:
   QLabel *m_status = nullptr;
   bool m_syncing = false;
   bool m_editingPhone = false;
+  bool m_suppressCommit = false;
 };
