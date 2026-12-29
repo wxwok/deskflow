@@ -1939,7 +1939,6 @@ void PhoneController::hideHiddenScrcpy(const QString &id, int generation)
   );
 }
 
-
 void PhoneController::retryPresentMove(const QString &id, int attempt)
 {
   auto &runtime = runtimeFor(id);
@@ -1954,8 +1953,8 @@ void PhoneController::retryPresentMove(const QString &id, int attempt)
   const int retryGeneration = runtime.retryGeneration;
   moveForeignWindow(scrcpyWindowMatch(id), placed, true, [this, id, attempt, generation, retryGeneration](bool moved) {
     auto &current = runtimeFor(id);
-    if (current.state.phase != SessionPhase::Visible || current.stopping ||
-        current.launchGeneration != generation || current.retryGeneration != retryGeneration) {
+    if (current.state.phase != SessionPhase::Visible || current.stopping || current.launchGeneration != generation ||
+        current.retryGeneration != retryGeneration) {
       return;
     }
     if (moved) {
@@ -1998,8 +1997,7 @@ void PhoneController::moveForeignWindow(
         }
         if (show) {
           for (auto it = m_runtimes.cbegin(); it != m_runtimes.cend(); ++it) {
-            if (scrcpyWindowMatch(it.key()) == title &&
-                (it->state.phase != SessionPhase::Visible || it->stopping)) {
+            if (scrcpyWindowMatch(it.key()) == title && (it->state.phase != SessionPhase::Visible || it->stopping)) {
               if (done) {
                 done(false);
               }
@@ -2079,8 +2077,8 @@ void PhoneController::positionForeign(const QString &id)
   const int retryGeneration = ++runtime.retryGeneration;
   moveForeignWindow(scrcpyWindowMatch(id), placed, true, [this, id, generation, retryGeneration](bool moved) {
     auto &current = runtimeFor(id);
-    if (current.state.phase != SessionPhase::Visible || current.stopping ||
-        current.launchGeneration != generation || current.retryGeneration != retryGeneration) {
+    if (current.state.phase != SessionPhase::Visible || current.stopping || current.launchGeneration != generation ||
+        current.retryGeneration != retryGeneration) {
       return;
     }
     if (!moved) {
@@ -2447,8 +2445,8 @@ void PhoneController::startLaunchWatchdog(const QString &id)
   }
   QTimer::singleShot(phoneEdgeSafetyTimeoutMs(QStringLiteral("loading")), this, [this, id, generation]() {
     auto it = m_runtimes.find(id);
-    if (it == m_runtimes.end() || it->launchGeneration != generation ||
-        it->state.phase != SessionPhase::Visible || it->windowReady) {
+    if (it == m_runtimes.end() || it->launchGeneration != generation || it->state.phase != SessionPhase::Visible ||
+        it->windowReady) {
       return;
     }
     qWarning("phone %s window did not appear within 8 seconds; stopping scrcpy", qPrintable(id));
@@ -3473,7 +3471,6 @@ void PhoneController::syncPersistentEdgeBars()
   m_renderedEdgeBars = live;
 }
 
-
 void PhoneController::onPhoneIndicator(const QString &phoneId, int side, const QString &mode)
 {
   if (mode.isEmpty()) {
@@ -3547,7 +3544,8 @@ void PhoneController::refreshEdges()
       pinnedVisualPhones.append(item);
     }
   }
-  m_pinnedVisualEdges = pinnedVisualPhones.isEmpty() ? QList<HotEdge>() : hotEdges(currentScreens(), pinnedVisualPhones);
+  m_pinnedVisualEdges =
+      pinnedVisualPhones.isEmpty() ? QList<HotEdge>() : hotEdges(currentScreens(), pinnedVisualPhones);
   const auto edges = hotEdges(currentScreens(), phones);
   m_armedEdges = edges;
   syncPersistentEdgeBars();

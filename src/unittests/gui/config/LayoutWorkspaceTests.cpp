@@ -32,23 +32,23 @@
 #include <QSettings>
 #include <QStackedWidget>
 
+#include "common/PhoneEdgeLink.h"
+#include "gui/phone/PhoneBezelProtocol.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QListWidget>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
-#include <QTemporaryFile>
-#include <QTemporaryDir>
-#include <QElapsedTimer>
 #include <QStandardPaths>
-#include <memory>
-#include <QProcess>
+#include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QTimer>
-#include <QScopeGuard>
-#include "common/PhoneEdgeLink.h"
-#include "gui/phone/PhoneBezelProtocol.h"
+#include <memory>
 
 using deskflow::gui::LayoutPropertyValidator;
 using deskflow::gui::LayoutSelection;
@@ -765,7 +765,6 @@ void LayoutWorkspaceTests::globalHotEdgeVisibilityPersistsAndUpdatesRuntime()
   Settings::setValue(Settings::Gui::AndroidPhones, previousPhones);
 }
 
-
 void LayoutWorkspaceTests::hotEdgesFollowEachPhonesState_data()
 {
   QTest::addColumn<bool>("helper");
@@ -847,7 +846,6 @@ void LayoutWorkspaceTests::hotEdgesFollowEachPhonesState()
   QHash<QString, QString> helperBars;
   QByteArray pending;
 
-
   // Each assertion drains the Wayland helper's command stream.
   const auto displayed = [&]() -> QHash<QString, QString> {
     if (!helper) {
@@ -904,8 +902,7 @@ void LayoutWorkspaceTests::hotEdgesFollowEachPhonesState()
       countB += edge.phoneId == b ? 1 : 0;
       const bool active = edge.phoneId == a && activeA;
       if (showAll || active) {
-        const auto mode =
-            edge.phoneId == a && edge.side == ScreenEdge::Left ? modeA : QStringLiteral("idle");
+        const auto mode = edge.phoneId == a && edge.side == ScreenEdge::Left ? modeA : QStringLiteral("idle");
         expected.insert(phoneEdgeBarKey(edge.phoneId, static_cast<int>(edge.side)), mode);
       }
     }
@@ -1013,16 +1010,19 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
     return file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
   };
   const QByteArray quotedLog = "'" + logPath.toUtf8() + "'";
-  QVERIFY(writeScript(
-      adb, "echo \"adb $*\" >> " + quotedLog + "\nexit 0\n"));
+  QVERIFY(writeScript(adb, "echo \"adb $*\" >> " + quotedLog + "\nexit 0\n"));
   QVERIFY(writeScript(
       scrcpy, "echo \"scrcpy $*\" >> " + quotedLog +
                   "\nfor arg in \"$@\"; do\n if [ \"$arg\" = \"--list-displays\" ]; then exit 0; fi\ndone\n"
-                  "if [ -e '" + dir.filePath(QStringLiteral("ignore-term")).toUtf8() +
-                  "' ]; then trap '' TERM; fi\nexec /bin/sleep 300\n"));
+                  "if [ -e '" +
+                  dir.filePath(QStringLiteral("ignore-term")).toUtf8() +
+                  "' ]; then trap '' TERM; fi\nexec /bin/sleep 300\n"
+  ));
 
-  const QStringList keys{Settings::Gui::AndroidPhones, Settings::Gui::AdbExecutable,
-                         Settings::Gui::ScrcpyExecutable, Settings::Gui::ShowPhoneHotEdges};
+  const QStringList keys{
+      Settings::Gui::AndroidPhones, Settings::Gui::AdbExecutable, Settings::Gui::ScrcpyExecutable,
+      Settings::Gui::ShowPhoneHotEdges
+  };
   QHash<QString, QVariant> saved;
   for (const auto &key : keys) {
     saved.insert(key, Settings::value(key));
@@ -1106,10 +1106,13 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
   };
   open(id);
   open(second);
-  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
-              controller->runtimeFor(id).process->state() == QProcess::Running);
-  QTRY_VERIFY(controller->runtimeFor(second).process != nullptr &&
-              controller->runtimeFor(second).process->state() == QProcess::Running);
+  QTRY_VERIFY(
+      controller->runtimeFor(id).process != nullptr && controller->runtimeFor(id).process->state() == QProcess::Running
+  );
+  QTRY_VERIFY(
+      controller->runtimeFor(second).process != nullptr &&
+      controller->runtimeFor(second).process->state() == QProcess::Running
+  );
   QPointer<QProcess> first = controller->runtimeFor(id).process;
   QPointer<QProcess> other = controller->runtimeFor(second).process;
   QVERIFY(first->arguments().contains(serial));
@@ -1174,24 +1177,27 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
   QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Failed);
   // Failed geometry remains retryable from the hot edge.
   open(id);
-  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
-              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QTRY_VERIFY(
+      controller->runtimeFor(id).process != nullptr && controller->runtimeFor(id).process->state() == QProcess::Running
+  );
   QPointer<QProcess> reopened = controller->runtimeFor(id).process;
 
   // Reopen before the previous process has reported its exit: never adopt the dying one.
   controller->conceal(id);
   open(id);
-  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
-              controller->runtimeFor(id).process != reopened &&
-              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QTRY_VERIFY(
+      controller->runtimeFor(id).process != nullptr && controller->runtimeFor(id).process != reopened &&
+      controller->runtimeFor(id).process->state() == QProcess::Running
+  );
   QCOMPARE(controller->runtimeFor(id).state.phase, SessionPhase::Visible);
   controller->conceal(id);
   QTRY_VERIFY(controller->runtimeFor(id).process == nullptr);
 
   // Cancel a queued reopening by hiding again.
   open(id);
-  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
-              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QTRY_VERIFY(
+      controller->runtimeFor(id).process != nullptr && controller->runtimeFor(id).process->state() == QProcess::Running
+  );
   controller->conceal(id);
   open(id);
   controller->conceal(id);
@@ -1205,8 +1211,9 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
     QVERIFY(file.open(QIODevice::WriteOnly));
   }
   open(id);
-  QTRY_VERIFY(controller->runtimeFor(id).process != nullptr &&
-              controller->runtimeFor(id).process->state() == QProcess::Running);
+  QTRY_VERIFY(
+      controller->runtimeFor(id).process != nullptr && controller->runtimeFor(id).process->state() == QProcess::Running
+  );
   QTest::qWait(150);
   controller->conceal(id);
   QTRY_VERIFY_WITH_TIMEOUT(controller->runtimeFor(id).process == nullptr, 3000);
@@ -1222,9 +1229,9 @@ void LayoutWorkspaceTests::hiddenPhonesStopScrcpyAndReopenOnDemand()
     QTest::qWait(100);
     QVERIFY(controller->runtimeFor(id).process != nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(
-        controller->runtimeFor(id).state.phase == SessionPhase::Idle &&
-            controller->runtimeFor(id).process == nullptr,
-        10000);
+        controller->runtimeFor(id).state.phase == SessionPhase::Idle && controller->runtimeFor(id).process == nullptr,
+        10000
+    );
   }
 
   // Individual mute settings remain effective.
@@ -1258,9 +1265,9 @@ void LayoutWorkspaceTests::wirelessPhoneAdoptsExistingSessionAndStopsItWhenHidde
     QSKIP("python3 is required");
   }
   existing.start(
-      python,
-      {QStringLiteral("-c"), QStringLiteral("import time; time.sleep(300)"), scrcpy, QStringLiteral("-s"), serial,
-       QStringLiteral("--window-title=") + scrcpyWindowTitle(id)});
+      python, {QStringLiteral("-c"), QStringLiteral("import time; time.sleep(300)"), scrcpy, QStringLiteral("-s"),
+               serial, QStringLiteral("--window-title=") + scrcpyWindowTitle(id)}
+  );
   QVERIFY(existing.waitForStarted(2000));
   auto cleanup = qScopeGuard([&]() {
     existing.kill();
