@@ -14,7 +14,7 @@ class QTimer;
 
 namespace deskflow::phone {
 
-//! Borderless hot-edge bar used while a phone is dwelling or connecting.
+//! Borderless persistent hot-edge bar with idle, dwell, and loading states.
 class PhoneEdgeIndicator : public QWidget
 {
   Q_OBJECT
@@ -44,7 +44,7 @@ private:
   int m_phase = 0;
 };
 
-//! 8px bar along a hot-edge segment. Side is 0 left, 1 right, 2 top, 3 bottom.
-QRect phoneEdgeIndicatorRect(int side, int edgePosition, int alongBegin, int alongEnd, int thickness = 8);
+//! Bar along a hot-edge segment. Side is 0 left, 1 right, 2 top, 3 bottom.
+QRect phoneEdgeIndicatorRect(int side, int edgePosition, int alongBegin, int alongEnd, int thickness = 6);
 
 } // namespace deskflow::phone

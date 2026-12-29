@@ -116,6 +116,34 @@ QRect qtLogicalRectToXwaylandNative(
   return QRect(x, y, qMax(1, qRound(logical.width() * dpr)), qMax(1, qRound(logical.height() * dpr)));
 }
 
+void placeEdgeIndicator(PhoneEdgeIndicator *indicator, const QRect &native, int side, const QString &mode)
+{
+  if (indicator == nullptr) {
+    return;
+  }
+  const auto screens = currentXcbScreens();
+  const QRect logical = mapXwaylandNativeRectToQtLogical(native, screens);
+  const QRect placed = logical.isValid() ? logical : native;
+  const int screenIndex = xcbScreenIndexForNativeRect(native.isValid() ? native : placed, screens);
+  indicator->setAttribute(Qt::WA_NativeWindow, true);
+  indicator->winId();
+  if (screenIndex >= 0) {
+    const auto liveScreens = QGuiApplication::screens();
+    if (screenIndex < liveScreens.size() && indicator->windowHandle() != nullptr) {
+      indicator->windowHandle()->setScreen(liveScreens.at(screenIndex));
+    }
+  }
+  indicator->showIndicator(placed, side, mode);
+  indicator->setGeometry(placed);
+  indicator->move(placed.topLeft());
+  indicator->raise();
+}
+
+QString edgeIndicatorKey(const QString &phoneId, int side)
+{
+  return phoneEdgeBarKey(phoneId, side);
+}
+
 BezelDesktopSample sampleHelperGroup(quintptr active)
 {
   BezelDesktopSample sample;
@@ -123,6 +151,9 @@ BezelDesktopSample sampleHelperGroup(quintptr active)
   bool underMouse = false;
   for (auto *widget : QApplication::topLevelWidgets()) {
     if (widget == nullptr || !widget->isVisible()) {
+      continue;
+    }
+    if (qobject_cast<PhoneEdgeIndicator *>(widget) != nullptr) {
       continue;
     }
     const quintptr window = static_cast<quintptr>(widget->winId());
@@ -221,20 +252,31 @@ private:
       return;
     }
     if (command->cmd == QLatin1String("edge-indicator-hide")) {
-      if (m_indicator != nullptr) {
-        m_indicator->hideIndicator();
+      if (command->phoneId.isEmpty()) {
+        for (auto *indicator : m_indicators) {
+          if (indicator != nullptr) {
+            indicator->hideIndicator();
+            indicator->deleteLater();
+          }
+        }
+        m_indicators.clear();
+        return;
+      }
+      const QString key = edgeIndicatorKey(command->phoneId, command->side);
+      if (auto *indicator = m_indicators.take(key)) {
+        indicator->hideIndicator();
+        indicator->deleteLater();
       }
       return;
     }
     if (command->cmd == QLatin1String("edge-indicator-show")) {
-      if (m_indicator == nullptr) {
-        m_indicator = new PhoneEdgeIndicator();
+      const QString key = edgeIndicatorKey(command->phoneId, command->side);
+      auto *indicator = m_indicators.value(key, nullptr);
+      if (indicator == nullptr) {
+        indicator = new PhoneEdgeIndicator();
+        m_indicators.insert(key, indicator);
       }
-      const auto screens = currentXcbScreens();
-      const QRect logical = mapXwaylandNativeRectToQtLogical(command->geometry, screens);
-      m_indicator->showIndicator(
-          logical.isValid() ? logical : command->geometry, command->side, command->indicatorMode
-      );
+      placeEdgeIndicator(indicator, command->geometry, command->side, command->indicatorMode);
       return;
     }
     if (command->cmd == QLatin1String("hide")) {
@@ -523,7 +565,7 @@ private:
   QHash<QString, int> m_pointerOutsideMs;
   QSet<QString> m_wanted;
   QHash<QString, qint64> m_blurSentAt;
-  PhoneEdgeIndicator *m_indicator = nullptr;
+  QHash<QString, PhoneEdgeIndicator *> m_indicators;
 };
 
 } // namespace

@@ -37,6 +37,7 @@ namespace deskflow::phone {
 class ClipboardEditor;
 class HotEdgeBar;
 class PhoneBezel;
+class PhoneEdgeIndicator;
 class PhoneExitSensor;
 
 //! Discovers phones, registers them on the monitor layout, and docks official scrcpy.
@@ -122,7 +123,11 @@ private:
   void onPhonePassThrough(const QString &phoneId);
   void onPhoneIndicator(const QString &phoneId, int side, const QString &mode);
   void showEdgeIndicator(const QString &phoneId, int side, const QString &mode);
+  void settleEdgeIndicator(const QString &phoneId, int side = -1);
   void hideEdgeIndicator();
+  void syncPersistentEdgeBars();
+  void refreshXwaylandMonitors() const;
+  void clearLocalEdgeBars();
   void publishPhoneLayout(const QList<PhoneLayoutItem> &phones);
   void noteStatus(const QString &text);
   void poll();
@@ -196,6 +201,10 @@ private:
   QList<Panel> m_panels;
   QList<HotEdgeBar *> m_edges;
   QString m_edgeSignature;
+  PhoneEdgeBarBook m_edgeBars;
+  QHash<QString, PhoneEdgeIndicator *> m_localEdgeBars;
+  mutable QList<QRect> m_xwaylandMonitors;
+  mutable qint64 m_xwaylandMonitorsAt = 0;
   QTimer *m_pollTimer = nullptr;
   QTimer *m_leaveTimer = nullptr;
   QTimer *m_geometryTimer = nullptr;

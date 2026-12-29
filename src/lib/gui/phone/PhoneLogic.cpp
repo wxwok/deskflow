@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace deskflow::phone {
 
@@ -941,11 +942,49 @@ DockGeometry placeBezelBesideVideo(DockGeometry dock, const QRect &available)
   return dock;
 }
 
+int phoneHotEdgeBarThickness()
+{
+  return 6;
+}
+
+int phoneHotEdgeReservePx()
+{
+  return phoneHotEdgeBarThickness() + 4;
+}
+
+QRect insetRectForHotEdge(const QRect &area, ScreenEdge side, int reservePx)
+{
+  if (!area.isValid()) {
+    return area;
+  }
+  const int reserve = reservePx >= 0 ? reservePx : phoneHotEdgeReservePx();
+  if (reserve <= 0) {
+    return area;
+  }
+  QRect inset = area;
+  switch (side) {
+  case ScreenEdge::Left:
+    inset.setLeft(std::min(area.right(), area.left() + reserve));
+    break;
+  case ScreenEdge::Right:
+    inset.setRight(std::max(area.left(), area.right() - reserve));
+    break;
+  case ScreenEdge::Top:
+    inset.setTop(std::min(area.bottom(), area.top() + reserve));
+    break;
+  case ScreenEdge::Bottom:
+    inset.setBottom(std::max(area.top(), area.bottom() - reserve));
+    break;
+  }
+  return inset.isValid() ? inset : area;
+}
+
 DockGeometry dockOnMonitor(
     const QRect &monitor, ScreenEdge side, int phoneWidth, int phoneHeight, double alongFraction, int bezelThickness,
-    double maxAlongFraction
+    double maxAlongFraction, int hotEdgeReservePx
 )
 {
+  const QRect area = insetRectForHotEdge(monitor, side, hotEdgeReservePx);
   DockGeometry dock;
   dock.side = side;
   const int bezel = std::max(32, bezelThickness);
@@ -953,8 +992,8 @@ DockGeometry dockOnMonitor(
   const double alongCap = std::clamp(maxAlongFraction, 0.30, 1.0);
   const bool verticalEdge = side == ScreenEdge::Left || side == ScreenEdge::Right;
   // The bezel is a vertical strip beside the picture on every edge, so it always consumes width.
-  const int alongAvailable = verticalEdge ? monitor.height() : std::max(1, monitor.width() - bezel);
-  const int thickAvailable = std::max(1, verticalEdge ? monitor.width() - bezel : monitor.height());
+  const int alongAvailable = verticalEdge ? area.height() : std::max(1, area.width() - bezel);
+  const int thickAvailable = std::max(1, verticalEdge ? area.width() - bezel : area.height());
   const int safePhoneW = std::max(1, phoneWidth);
   const int safePhoneH = std::max(1, phoneHeight);
   int along = std::max(1, static_cast<int>(std::lround(alongAvailable * alongCap)));
@@ -970,19 +1009,19 @@ DockGeometry dockOnMonitor(
   const int alongOffset = std::max(0, (alongAvailable - along) / 2);
 
   if (side == ScreenEdge::Left || side == ScreenEdge::Right) {
-    const int x = side == ScreenEdge::Left ? monitor.left() : monitor.left() + monitor.width() - thick - bezel;
-    const int y = monitor.top() + alongOffset;
+    const int x = side == ScreenEdge::Left ? area.left() : area.left() + area.width() - thick - bezel;
+    const int y = area.top() + alongOffset;
     const int videoX = side == ScreenEdge::Left ? x : x + bezel;
     const int bezelX = side == ScreenEdge::Left ? x + thick : x;
     dock.video = QRect(videoX, y, thick, along);
     dock.bezel = QRect(bezelX, y, bezel, along);
   } else {
-    const int videoY = side == ScreenEdge::Top ? monitor.top() : monitor.top() + monitor.height() - thick;
-    const int x = monitor.left() + alongOffset;
+    const int videoY = side == ScreenEdge::Top ? area.top() : area.top() + area.height() - thick;
+    const int x = area.left() + alongOffset;
     dock.video = QRect(x, videoY, along, thick);
     dock.bezel = QRect(x, videoY, bezel, thick);
   }
-  dock = placeBezelBesideVideo(dock, monitor);
+  dock = placeBezelBesideVideo(dock, area);
   dock.combined = dock.video.united(dock.bezel);
   const int alongPos = verticalEdge
                            ? dock.video.top() + static_cast<int>(std::lround(fraction * (dock.video.height() - 1)))
@@ -999,6 +1038,7 @@ DockGeometry dockOnMonitor(
 
 DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &monitor)
 {
+  const QRect area = insetRectForHotEdge(monitor, dock.side);
   const bool verticalEdge = dock.side == ScreenEdge::Left || dock.side == ScreenEdge::Right;
   int delta = verticalEdge ? cursor.y() - dock.pointer.y() : cursor.x() - dock.pointer.x();
   auto shift = [&](int amount) {
@@ -1015,21 +1055,21 @@ DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &
   };
   shift(delta);
   if (verticalEdge) {
-    if (dock.combined.top() < monitor.top()) {
-      shift(monitor.top() - dock.combined.top());
+    if (dock.combined.top() < area.top()) {
+      shift(area.top() - dock.combined.top());
     }
-    if (dock.combined.bottom() > monitor.bottom()) {
-      shift(monitor.bottom() - dock.combined.bottom());
+    if (dock.combined.bottom() > area.bottom()) {
+      shift(area.bottom() - dock.combined.bottom());
     }
   } else {
-    if (dock.combined.left() < monitor.left()) {
-      shift(monitor.left() - dock.combined.left());
+    if (dock.combined.left() < area.left()) {
+      shift(area.left() - dock.combined.left());
     }
-    if (dock.combined.right() > monitor.right()) {
-      shift(monitor.right() - dock.combined.right());
+    if (dock.combined.right() > area.right()) {
+      shift(area.right() - dock.combined.right());
     }
   }
-  dock = placeBezelBesideVideo(dock, monitor);
+  dock = placeBezelBesideVideo(dock, area);
   return dock;
 }
 
@@ -1117,7 +1157,8 @@ DockGeometry placePhoneDock(
   if (!area.isValid()) {
     area = monitor;
   }
-  auto dock = dockOnMonitor(area, side, phoneWidth, phoneHeight, 0.5, bezelThickness);
+  area = insetRectForHotEdge(area, side);
+  auto dock = dockOnMonitor(area, side, phoneWidth, phoneHeight, 0.5, bezelThickness, 0.90, 0);
   return alignDockToTrigger(dock, trigger, area);
 }
 
@@ -1401,6 +1442,189 @@ QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScr
   const int bottom = mapY(logicalRect.y() + logicalRect.height());
   QRect mapped(left, top, std::max(1, right - left), std::max(1, bottom - top));
   return mapped.intersected(xwaylandScreen);
+}
+
+qreal xwaylandScaleForPixelRatios(const QList<qreal> &pixelRatios)
+{
+  qreal scale = 1.0;
+  for (const qreal ratio : pixelRatios) {
+    const qreal usable = ratio > 0.0 ? ratio : 1.0;
+    scale = std::max(scale, std::ceil(usable));
+  }
+  return scale;
+}
+
+QRect scaleLogicalRectToXwayland(const QRect &logical, qreal scale)
+{
+  const qreal usable = scale > 0.0 ? scale : 1.0;
+  return QRect(
+      static_cast<int>(std::lround(logical.x() * usable)), static_cast<int>(std::lround(logical.y() * usable)),
+      std::max(1, static_cast<int>(std::lround(logical.width() * usable))),
+      std::max(1, static_cast<int>(std::lround(logical.height() * usable)))
+  );
+}
+
+QList<QRect> xwaylandMonitorsFromLogical(const QList<QRect> &logicalMonitors, qreal scale)
+{
+  QList<QRect> mapped;
+  mapped.reserve(logicalMonitors.size());
+  for (const auto &logical : logicalMonitors) {
+    mapped.append(scaleLogicalRectToXwayland(logical, scale));
+  }
+  return mapped;
+}
+
+QList<QRect> parseXrandrMonitorGeometries(const QString &xrandrOutput)
+{
+  QList<QRect> monitors;
+  const QRegularExpression connected(
+      QStringLiteral(R"((?:^|\n)[^\s]+ connected(?: primary)? (\d+)x(\d+)\+(-?\d+)\+(-?\d+))")
+  );
+  auto matches = connected.globalMatch(xrandrOutput);
+  while (matches.hasNext()) {
+    const auto match = matches.next();
+    monitors.append(QRect(
+        match.captured(3).toInt(), match.captured(4).toInt(), match.captured(1).toInt(), match.captured(2).toInt()
+    ));
+  }
+  if (!monitors.isEmpty()) {
+    return monitors;
+  }
+  const QRegularExpression listed(QStringLiteral(R"((\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+))"));
+  matches = listed.globalMatch(xrandrOutput);
+  while (matches.hasNext()) {
+    const auto match = matches.next();
+    monitors.append(QRect(
+        match.captured(3).toInt(), match.captured(4).toInt(), match.captured(1).toInt(), match.captured(2).toInt()
+    ));
+  }
+  return monitors;
+}
+
+QRect matchXwaylandMonitor(const QRect &logicalMonitor, const QList<QRect> &xwaylandMonitors, qreal scale)
+{
+  const QRect expected = scaleLogicalRectToXwayland(logicalMonitor, scale);
+  if (xwaylandMonitors.isEmpty()) {
+    return expected;
+  }
+  int best = 0;
+  qint64 bestScore = std::numeric_limits<qint64>::max();
+  for (int index = 0; index < xwaylandMonitors.size(); ++index) {
+    const QRect &candidate = xwaylandMonitors.at(index);
+    const qint64 score = qAbs(candidate.x() - expected.x()) + qAbs(candidate.y() - expected.y()) +
+                         qAbs(candidate.width() - expected.width()) + qAbs(candidate.height() - expected.height());
+    if (score < bestScore) {
+      bestScore = score;
+      best = index;
+    }
+  }
+  return xwaylandMonitors.at(best);
+}
+
+QRect mapLogicalRectToXwaylandDesktop(
+    const QRect &logicalRect, const QList<QRect> &logicalMonitors, const QList<QRect> &xwaylandMonitors, qreal scale
+)
+{
+  if (!logicalRect.isValid() || logicalMonitors.isEmpty()) {
+    return scaleLogicalRectToXwayland(logicalRect, scale > 0.0 ? scale : 1.0);
+  }
+  int best = 0;
+  int bestOverlap = -1;
+  qint64 bestDistance = std::numeric_limits<qint64>::max();
+  const QPoint center = logicalRect.center();
+  for (int index = 0; index < logicalMonitors.size(); ++index) {
+    const QRect &monitor = logicalMonitors.at(index);
+    const QRect overlap = monitor.intersected(logicalRect);
+    const int area = overlap.isValid() ? overlap.width() * overlap.height() : 0;
+    const qint64 dx = static_cast<qint64>(center.x()) - monitor.center().x();
+    const qint64 dy = static_cast<qint64>(center.y()) - monitor.center().y();
+    const qint64 distance = dx * dx + dy * dy;
+    if (area > bestOverlap || (area == bestOverlap && distance < bestDistance)) {
+      bestOverlap = area;
+      bestDistance = distance;
+      best = index;
+    }
+  }
+  const QRect logicalMonitor = logicalMonitors.at(best);
+  const QRect xwaylandMonitor = matchXwaylandMonitor(logicalMonitor, xwaylandMonitors, scale);
+  return mapLogicalRectToXwayland(logicalRect, logicalMonitor, xwaylandMonitor);
+}
+
+QString phoneEdgeBarKey(const QString &phoneId, int side)
+{
+  return phoneId + QLatin1Char(':') + QString::number(side);
+}
+
+void PhoneEdgeBarBook::sync(const QList<PhoneEdgeBar> &edges)
+{
+  QList<PhoneEdgeBar> next;
+  next.reserve(edges.size());
+  for (const auto &edge : edges) {
+    PhoneEdgeBar bar = edge;
+    const QString previous = mode(edge.phoneId, edge.side);
+    if (!previous.isEmpty() && bar.mode == QLatin1String("idle")) {
+      bar.mode = previous;
+    }
+    if (bar.mode.isEmpty()) {
+      bar.mode = QStringLiteral("idle");
+    }
+    next.append(bar);
+  }
+  m_bars = next;
+}
+
+void PhoneEdgeBarBook::setMode(const QString &phoneId, int side, const QString &mode)
+{
+  for (auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && bar.side == side) {
+      bar.mode = mode.isEmpty() ? QStringLiteral("idle") : mode;
+      return;
+    }
+  }
+  PhoneEdgeBar bar;
+  bar.phoneId = phoneId;
+  bar.side = side;
+  bar.mode = mode.isEmpty() ? QStringLiteral("idle") : mode;
+  m_bars.append(bar);
+}
+
+void PhoneEdgeBarBook::settle(const QString &phoneId, int side)
+{
+  for (auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && (side < 0 || bar.side == side)) {
+      bar.mode = QStringLiteral("idle");
+    }
+  }
+}
+
+void PhoneEdgeBarBook::clear()
+{
+  m_bars.clear();
+}
+
+bool PhoneEdgeBarBook::contains(const QString &phoneId, int side) const
+{
+  for (const auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && bar.side == side) {
+      return true;
+    }
+  }
+  return false;
+}
+
+QString PhoneEdgeBarBook::mode(const QString &phoneId, int side) const
+{
+  for (const auto &bar : m_bars) {
+    if (bar.phoneId == phoneId && bar.side == side) {
+      return bar.mode;
+    }
+  }
+  return {};
+}
+
+QList<PhoneEdgeBar> PhoneEdgeBarBook::bars() const
+{
+  return m_bars;
 }
 
 bool phoneBezelAutoShows(const QString &platformName)

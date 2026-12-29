@@ -168,6 +168,9 @@ private Q_SLOTS:
   void identicalBezelUpdatesDoNotRebuildOrResetScroll();
   void changedAppsStayInsideTheScrollContentAndKeepScroll();
   void edgeIndicatorShowsAnimatesAndHidesOnEverySide();
+  void mixedDpiWaylandRectsMapToUniformXwaylandDesktop();
+  void dockedPhoneLeavesTheHotEdgeBarUncoveredOnEverySide();
+  void persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates();
 
 private:
   QTemporaryDir m_settingsDir;
@@ -431,8 +434,8 @@ void PhoneLogicTests::dockStaysOnTheEdgeWhenTheAspectChanges()
   const QRect monitor(0, 0, 1920, 1080);
   const auto tall = dockOnMonitor(monitor, ScreenEdge::Left, 1080, 2640, 0.4, 56);
   const auto wide = dockOnMonitor(monitor, ScreenEdge::Left, 2640, 1080, 0.4, 56);
-  QCOMPARE(tall.video.left(), monitor.left());
-  QCOMPARE(wide.video.left(), monitor.left());
+  QCOMPARE(tall.video.left(), monitor.left() + phoneHotEdgeReservePx());
+  QCOMPARE(wide.video.left(), monitor.left() + phoneHotEdgeReservePx());
   QVERIFY(tall.video.height() > tall.video.width());
   QVERIFY(wide.video.width() > wide.video.height());
   QVERIFY(tall.bezel.left() >= tall.video.right());
@@ -1190,7 +1193,7 @@ void PhoneLogicTests::waylandTopRightTriggerDocksFlushAndKeepsTheBezelInside()
   const auto dock = placePhoneDock(monitor, work, ScreenEdge::Top, 1080, 2280, trigger, 148);
   const auto centered = dockOnMonitor(work, ScreenEdge::Top, 1080, 2280, 0.5, 148);
   QVERIFY(dock.video.left() != centered.video.left());
-  QCOMPARE(dock.video.top(), work.top());
+  QCOMPARE(dock.video.top(), work.top() + phoneHotEdgeReservePx());
   QCOMPARE(dock.video.right(), work.right());
   QVERIFY(dock.video.right() != work.center().x());
   QCOMPARE(dock.bezel.right() + 1, dock.video.left());
@@ -2237,12 +2240,17 @@ void PhoneLogicTests::edgeIndicatorShowsAnimatesAndHidesOnEverySide()
     const QRect rect = phoneEdgeIndicatorRect(side, side < 2 ? 100 : 50, 10, 210);
     QVERIFY(rect.isValid());
     if (side < 2) {
-      QCOMPARE(rect.width(), 8);
+      QCOMPARE(rect.width(), phoneHotEdgeBarThickness());
       QCOMPARE(rect.height(), 200);
     } else {
-      QCOMPARE(rect.height(), 8);
+      QCOMPARE(rect.height(), phoneHotEdgeBarThickness());
       QCOMPARE(rect.width(), 200);
     }
+    indicator.showIndicator(rect, side, QStringLiteral("idle"));
+    QApplication::processEvents();
+    QVERIFY(indicator.isVisible());
+    QVERIFY(!indicator.animating());
+    QCOMPARE(indicator.mode(), QStringLiteral("idle"));
     indicator.showIndicator(rect, side, QStringLiteral("dwell"));
     QApplication::processEvents();
     QVERIFY(indicator.isVisible());
@@ -2252,13 +2260,163 @@ void PhoneLogicTests::edgeIndicatorShowsAnimatesAndHidesOnEverySide()
         indicator.testAttribute(Qt::WA_ShowWithoutActivating)
     );
     QVERIFY(indicator.testAttribute(Qt::WA_TransparentForMouseEvents));
+    QVERIFY(indicator.windowFlags().testFlag(Qt::WindowTransparentForInput));
     QCOMPARE(indicator.mode(), QStringLiteral("dwell"));
     indicator.showIndicator(rect, side, QStringLiteral("loading"));
     QCOMPARE(indicator.mode(), QStringLiteral("loading"));
+    indicator.showIndicator(rect, side, QStringLiteral("idle"));
+    QVERIFY(indicator.isVisible());
+    QCOMPARE(indicator.mode(), QStringLiteral("idle"));
+    QVERIFY(!indicator.animating());
     indicator.hideIndicator();
     QVERIFY(!indicator.isVisible());
     QVERIFY(!indicator.animating());
   }
+}
+
+void PhoneLogicTests::mixedDpiWaylandRectsMapToUniformXwaylandDesktop()
+{
+  const QList<QRect> logical = {
+      QRect(4152, 840, 1920, 1080),
+      QRect(1709, 1920, 1920, 1080),
+      QRect(1080, 192, 3072, 1728),
+      QRect(0, 0, 1080, 1920),
+  };
+  const QList<qreal> ratios = {1.0, 2.0, 2.0, 1.0};
+  const qreal scale = xwaylandScaleForPixelRatios(ratios);
+  QCOMPARE(scale, 2.0);
+
+  const QList<QRect> fallback = xwaylandMonitorsFromLogical(logical, scale);
+  QCOMPARE(fallback.at(0), QRect(8304, 1680, 3840, 2160));
+  QCOMPARE(fallback.at(1), QRect(3418, 3840, 3840, 2160));
+  QCOMPARE(fallback.at(2), QRect(2160, 384, 6144, 3456));
+  QCOMPARE(fallback.at(3), QRect(0, 0, 2160, 3840));
+
+  const QString xrandr = QStringLiteral(
+      "Screen 0: minimum 16 x 16, current 12144 x 6000, maximum 32767 x 32767\n"
+      "HDMI-1 connected 2160x3840+0+0 (normal left inverted right x axis y axis) 600mm x 340mm\n"
+      "DP-1 connected 6144x3456+2160+384 (normal left inverted right x axis y axis) 700mm x 390mm\n"
+      "eDP-1 connected primary 3840x2160+3418+3840 (normal left inverted right x axis y axis) 340mm x 190mm\n"
+      "DP-5 connected 3840x2160+8304+1680 (normal left inverted right x axis y axis) 600mm x 340mm\n"
+  );
+  const QList<QRect> queried = parseXrandrMonitorGeometries(xrandr);
+  QCOMPARE(queried.size(), 4);
+  QVERIFY(queried.contains(QRect(8304, 1680, 3840, 2160)));
+  QVERIFY(queried.contains(QRect(2160, 384, 6144, 3456)));
+
+  const QRect dellDock = mapLogicalRectToXwaylandDesktop(QRect(4152, 840, 442, 1080), logical, queried, scale);
+  QCOMPARE(dellDock, QRect(8304, 1680, 884, 2160));
+  const QRect dellTop = mapLogicalRectToXwaylandDesktop(QRect(4152, 840, 1080, 8), logical, queried, scale);
+  QCOMPARE(dellTop, QRect(8304, 1680, 2160, 16));
+  const QRect samsungRight = mapLogicalRectToXwaylandDesktop(QRect(4144, 192, 8, 648), logical, queried, scale);
+  QCOMPARE(samsungRight, QRect(8288, 384, 16, 1296));
+
+  const QRect dellDockFallback = mapLogicalRectToXwaylandDesktop(QRect(4152, 840, 442, 1080), logical, {}, scale);
+  QCOMPARE(dellDockFallback, QRect(8304, 1680, 884, 2160));
+  const QRect samsungRightFallback =
+      mapLogicalRectToXwaylandDesktop(QRect(4144, 192, 8, 648), logical, fallback, scale);
+  QCOMPARE(samsungRightFallback, QRect(8288, 384, 16, 1296));
+}
+
+void PhoneLogicTests::dockedPhoneLeavesTheHotEdgeBarUncoveredOnEverySide()
+{
+  const QRect monitor(1080, 192, 3072, 1728);
+  const QRect work(1080, 224, 3072, 1696);
+  const int thickness = phoneHotEdgeBarThickness();
+  const ScreenEdge sides[] = {ScreenEdge::Left, ScreenEdge::Right, ScreenEdge::Top, ScreenEdge::Bottom};
+  for (const ScreenEdge side : sides) {
+    const auto dock = placePhoneDock(monitor, work, side, 1080, 2280, work.center(), 148);
+    QRect bar;
+    switch (side) {
+    case ScreenEdge::Left:
+      bar = phoneEdgeIndicatorRect(0, monitor.left(), monitor.top(), monitor.top() + monitor.height(), thickness);
+      QCOMPARE(dock.combined.left() >= work.left() + phoneHotEdgeReservePx(), true);
+      break;
+    case ScreenEdge::Right:
+      bar = phoneEdgeIndicatorRect(
+          1, monitor.left() + monitor.width() - 1, monitor.top(), monitor.top() + monitor.height(), thickness
+      );
+      QCOMPARE(dock.combined.right() <= work.right() - phoneHotEdgeReservePx(), true);
+      break;
+    case ScreenEdge::Top:
+      bar = phoneEdgeIndicatorRect(2, monitor.top(), monitor.left(), monitor.left() + monitor.width(), thickness);
+      QCOMPARE(dock.combined.top() >= work.top() + phoneHotEdgeReservePx(), true);
+      break;
+    case ScreenEdge::Bottom:
+      bar = phoneEdgeIndicatorRect(
+          3, monitor.top() + monitor.height() - 1, monitor.left(), monitor.left() + monitor.width(), thickness
+      );
+      QCOMPARE(dock.combined.bottom() <= work.bottom() - phoneHotEdgeReservePx(), true);
+      break;
+    }
+    QVERIFY(bar.isValid());
+    QVERIFY(!dock.video.intersects(bar));
+    QVERIFY(!dock.bezel.intersects(bar));
+    QVERIFY(!dock.combined.intersects(bar));
+    QVERIFY(work.contains(dock.video.topLeft()));
+    QVERIFY(dock.combined.left() >= work.left());
+    QVERIFY(dock.combined.top() >= work.top());
+    QVERIFY(dock.combined.right() <= work.right());
+    QVERIFY(dock.combined.bottom() <= work.bottom());
+  }
+}
+
+void PhoneLogicTests::persistentEdgeBarsKeepIndependentIdleDwellAndLoadingStates()
+{
+  PhoneEdgeBarBook book;
+  PhoneEdgeBar dell;
+  dell.phoneId = QStringLiteral("R5CWB21DYYX");
+  dell.side = 2;
+  dell.geometry = QRect(4152, 840, 1080, 6);
+  PhoneEdgeBar samsung;
+  samsung.phoneId = QStringLiteral("R5CWB21DYYX");
+  samsung.side = 1;
+  samsung.geometry = QRect(4146, 192, 6, 648);
+  book.sync({dell, samsung});
+  QCOMPARE(book.bars().size(), 2);
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("idle"));
+  QCOMPARE(book.mode(samsung.phoneId, samsung.side), QStringLiteral("idle"));
+
+  book.setMode(dell.phoneId, dell.side, QStringLiteral("dwell"));
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("dwell"));
+  QCOMPARE(book.mode(samsung.phoneId, samsung.side), QStringLiteral("idle"));
+
+  book.setMode(dell.phoneId, dell.side, QStringLiteral("loading"));
+  book.sync({dell, samsung});
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("loading"));
+  QCOMPARE(book.bars().size(), 2);
+
+  book.settle(dell.phoneId, dell.side);
+  QCOMPARE(book.mode(dell.phoneId, dell.side), QStringLiteral("idle"));
+  QVERIFY(book.contains(dell.phoneId, dell.side));
+  QVERIFY(book.contains(samsung.phoneId, samsung.side));
+
+  book.sync({samsung});
+  QVERIFY(!book.contains(dell.phoneId, dell.side));
+  QVERIFY(book.contains(samsung.phoneId, samsung.side));
+  QCOMPARE(book.bars().size(), 1);
+
+  book.clear();
+  QVERIFY(book.bars().isEmpty());
+
+  PhoneEdgeIndicator first;
+  PhoneEdgeIndicator second;
+  first.showIndicator(QRect(8304, 1680, 2160, 12), 2, QStringLiteral("idle"));
+  second.showIndicator(QRect(8288, 384, 12, 1296), 1, QStringLiteral("dwell"));
+  QApplication::processEvents();
+  QVERIFY(first.isVisible());
+  QVERIFY(second.isVisible());
+  QCOMPARE(first.mode(), QStringLiteral("idle"));
+  QCOMPARE(second.mode(), QStringLiteral("dwell"));
+  first.showIndicator(first.geometry(), 2, QStringLiteral("loading"));
+  QCOMPARE(first.mode(), QStringLiteral("loading"));
+  QVERIFY(second.isVisible());
+  first.showIndicator(first.geometry(), 2, QStringLiteral("idle"));
+  QVERIFY(first.isVisible());
+  QVERIFY(second.isVisible());
+  first.hideIndicator();
+  QVERIFY(!first.isVisible());
+  QVERIFY(second.isVisible());
 }
 
 QTEST_MAIN(PhoneLogicTests)

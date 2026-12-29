@@ -509,9 +509,15 @@ bool phonePassThroughGraceActive(qint64 nowMs, qint64 shownAtMs, int graceMs = p
 std::optional<EdgeHit> hitTestEdge(const HotEdge &edge, const QPoint &localPointer, int zone);
 double alongFraction(const HotEdge &edge, const QPoint &localPointer);
 
+//! Logical thickness of a persistent hot-edge bar.
+int phoneHotEdgeBarThickness();
+//! Space reserved on the triggered edge so the docked phone never covers the bar.
+int phoneHotEdgeReservePx();
+//! Shrink a monitor or work area on one edge by the reserved hot-edge strip.
+QRect insetRectForHotEdge(const QRect &area, ScreenEdge side, int reservePx = -1);
 DockGeometry dockOnMonitor(
     const QRect &monitor, ScreenEdge side, int phoneWidth, int phoneHeight, double alongFraction, int bezelThickness,
-    double maxAlongFraction = 0.90
+    double maxAlongFraction = 0.90, int hotEdgeReservePx = -1
 );
 DockGeometry alignPointer(DockGeometry dock, const QPoint &cursor, const QRect &monitor);
 //! Slide the dock along its edge so the picture sits under the trigger, then clamp to the work area.
@@ -541,6 +547,47 @@ QStringList scrcpyArguments(const ScrcpyRequest &request);
 bool scrcpyPrefersXwayland(const QString &platformName, const QString &display);
 //! Map a Wayland logical dock rectangle into the XWayland pixel rectangle for the same monitor.
 QRect mapLogicalRectToXwayland(const QRect &logicalRect, const QRect &logicalScreen, const QRect &xwaylandScreen);
+//! Global XWayland scale: the largest ceil(devicePixelRatio) among the Wayland screens.
+qreal xwaylandScaleForPixelRatios(const QList<qreal> &pixelRatios);
+//! Scale one logical rectangle by the uniform XWayland desktop scale.
+QRect scaleLogicalRectToXwayland(const QRect &logical, qreal scale);
+//! Build fallback XWayland monitor rectangles from Wayland logical monitors.
+QList<QRect> xwaylandMonitorsFromLogical(const QList<QRect> &logicalMonitors, qreal scale);
+//! Parse `xrandr --current` or `xrandr --listmonitors` output into XWayland pixel rectangles.
+QList<QRect> parseXrandrMonitorGeometries(const QString &xrandrOutput);
+//! Match a logical monitor to the XWayland output that occupies the same desktop slot.
+QRect matchXwaylandMonitor(const QRect &logicalMonitor, const QList<QRect> &xwaylandMonitors, qreal scale);
+//! Map a logical rectangle through the mixed-DPI Wayland → XWayland desktop.
+QRect mapLogicalRectToXwaylandDesktop(
+    const QRect &logicalRect, const QList<QRect> &logicalMonitors, const QList<QRect> &xwaylandMonitors, qreal scale
+);
+
+//! One persistent hot-edge bar, keyed by phone and side.
+struct PhoneEdgeBar
+{
+  QString phoneId;
+  int side = 0;
+  QString mode = QStringLiteral("idle");
+  QRect geometry;
+};
+
+//! Tracks independent per-edge bars and their idle/dwell/loading modes.
+class PhoneEdgeBarBook
+{
+public:
+  void sync(const QList<PhoneEdgeBar> &edges);
+  void setMode(const QString &phoneId, int side, const QString &mode);
+  void settle(const QString &phoneId, int side = -1);
+  void clear();
+  bool contains(const QString &phoneId, int side) const;
+  QString mode(const QString &phoneId, int side) const;
+  QList<PhoneEdgeBar> bars() const;
+
+private:
+  QList<PhoneEdgeBar> m_bars;
+};
+
+QString phoneEdgeBarKey(const QString &phoneId, int side);
 bool phoneBezelAutoShows(const QString &platformName);
 bool phoneBezelShouldShow(bool sessionVisible, bool userOpened, bool autoShow);
 //! Native Wayland can host the toolbar in an XWayland helper when DISPLAY is set.
